@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blob Brawl · TV</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body class="tv">
+<canvas id="game"></canvas>
+
+<div id="lobby" class="overlay">
+  <h1 class="logo">BLOB<span>BRAWL</span></h1>
+  <div class="lobby-grid">
+    <div class="join-card">
+      <div id="qr" class="qr"></div>
+      <div class="join-text">
+        <div class="muted">Scan with your phone, or go to</div>
+        <div id="join-url" class="url">…</div>
+        <div class="muted">and enter code</div>
+        <div id="room-code" class="code">····</div>
+      </div>
+    </div>
+    <div class="players-card">
+      <h2>Players <span id="count" class="muted"></span></h2>
+      <ul id="player-list"></ul>
+      <p id="lobby-hint" class="hint">Waiting for players to join…</p>
+    </div>
+  </div>
+  <p class="howto">Steer with the joystick · <b>DASH</b> to slam people · Knock everyone off the shrinking floor · First to 3 round wins</p>
+</div>
+
+<div id="banner" class="banner hidden"></div>
+<div id="sound-hint" class="sound-hint">Click anywhere to turn on sound · F for fullscreen</div>
+<div id="conn" class="conn hidden">Reconnecting to server…</div>
+
+<script type="module" src="/tv.js"></script>
+</body>
+</html>

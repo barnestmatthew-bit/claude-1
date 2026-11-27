@@ -1,0 +1,15 @@
+{
+  "name": "blob-brawl",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Couch party game: the TV shows the arena, everyone's phone is a controller.",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "qrcode": "1.5.4",
+    "ws": "8.18.0"
+  }
+}
