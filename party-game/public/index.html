@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0d0b1e">
 <title>Blob Brawl · Controller</title>
-<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="./style.css">
 </head>
 <body class="phone">
 
@@ -15,9 +15,9 @@
   <h1 class="logo small">BLOB<span>BRAWL</span></h1>
   <label>Your name<input id="name" maxlength="12" autocomplete="nickname" placeholder="e.g. Sam" required></label>
   <label>Room code<input id="code" maxlength="4" autocapitalize="characters" autocomplete="off" placeholder="ABCD" required></label>
-  <button type="submit" class="big-btn">JOIN</button>
+  <button id="join-btn" type="submit" class="big-btn">JOIN</button>
   <p id="join-error" class="error"></p>
-  <p class="muted tip">The code is on the TV. Make sure you're on the same Wi-Fi.</p>
+  <p class="muted tip">The 4-letter code is on the TV.</p>
 </form>
 
 <div id="pad" class="screen pad hidden">
@@ -46,6 +46,7 @@
 </div>
 
 <div id="conn" class="conn hidden">Reconnecting…</div>
-<script type="module" src="/controller.js"></script>
+<script src="./vendor/peerjs.min.js"></script>
+<script type="module" src="./controller.js"></script>
 </body>
 </html>

@@ -2,27 +2,162 @@
 import {
   createGame, addPlayer, removePlayer, setConnected, setInput, dash, step,
   startMatch, canStart, backToLobby, vipId, radiusOf, ARENA_START, WINS_TO_WIN,
-} from '/game.js';
-import { Sfx } from '/sfx.js';
+} from './game.js';
+import { Sfx } from './sfx.js';
+import { RoomManager } from './rooms.js';
+import { openPeer, wrapConn, config, PEER_PREFIX, sleep } from './net.js';
+import { setupStick, setupDash, keepAwake } from './pad.js';
+import qrcode from './vendor/qrcode.mjs';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('game');
 const ctx = canvas.getContext('2d');
 const g = createGame();
 const sfx = new Sfx();
-let ws = null;
-let roomCode = sessionStorage.getItem('bb-room') || '';
+let roomCode = '';
 const leftAt = new Map(); // id -> time a player disconnected (lobby cleanup)
 
 // ---------- networking ----------
-function connect() {
-  ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
-  ws.onopen = () => { $('conn').classList.add('hidden'); send({ t: 'host', code: roomCode }); };
-  ws.onclose = () => { $('conn').classList.remove('hidden'); setTimeout(connect, 1000); };
-  ws.onmessage = (e) => onMessage(JSON.parse(e.data));
-}
-const send = (m) => ws && ws.readyState === 1 && ws.send(JSON.stringify(m));
+// The room logic runs right here in the TV's browser. Phones connect to this
+// page directly (WebRTC); `hostWs` is how the room talks back to the TV itself.
+const rm = new RoomManager();
+const hostWs = { readyState: 1, send: (s) => onMessage(JSON.parse(s)), close() {} };
+const send = (m) => rm.handle(hostWs, m);
 const toPhone = (id, msg) => send({ t: 'to', id, msg });
+let peer = null;
+const links = new Set(); // open phone connections
+
+function netStatus(text) {
+  $('conn').textContent = text || '';
+  $('conn').classList.toggle('hidden', !text);
+}
+
+async function startHosting() {
+  const saved = sessionStorage.getItem('bb-room');
+  let code = saved || rm.newCode();
+  let reclaimTries = saved ? 4 : 0; // after a refresh, wait for our old code to free up
+  netStatus('Connecting…');
+  for (;;) {
+    try { peer = await openPeer(PEER_PREFIX + code); break; }
+    catch (e) {
+      if (e.type === 'unavailable-id') {
+        if (reclaimTries-- > 0) await sleep(2500); else code = rm.newCode();
+        continue;
+      }
+      netStatus("Can't reach the game network — check this device's internet. Retrying…");
+      await sleep(3000);
+    }
+  }
+  netStatus('');
+  rm.handle(hostWs, { t: 'host', code });
+
+  peer.on('connection', (c) => c.on('open', () => attach(c)));
+  peer.on('disconnected', reconnectBroker);
+  peer.on('open', () => netStatus(''));
+  peer.on('error', (e) => { if (['network', 'server-error', 'socket-error', 'socket-closed'].includes(e.type)) reconnectBroker(); });
+
+  const localName = sessionStorage.getItem('bb-local-name');
+  if (localName) joinLocal(localName);
+}
+
+// Lost touch with the broker: games in progress keep working, but new phones can't join until it's back.
+let reconnecting = false;
+async function reconnectBroker() {
+  if (reconnecting || peer.destroyed) return;
+  reconnecting = true;
+  netStatus('Reconnecting… (players already in can keep playing)');
+  while (peer.disconnected && !peer.destroyed) {
+    try { peer.reconnect(); } catch { /* retry */ }
+    await sleep(3000);
+  }
+  reconnecting = false;
+  if (!peer.disconnected) netStatus('');
+}
+
+function attach(c) {
+  const w = wrapConn(c);
+  w.lastSeen = performance.now();
+  w.conn = c;
+  links.add(w);
+  c.on('data', (d) => {
+    w.lastSeen = performance.now();
+    let m;
+    try { m = JSON.parse(d); } catch { return; }
+    rm.handle(w, m);
+  });
+  const gone = () => { if (links.delete(w)) rm.disconnect(w); };
+  c.on('close', gone);
+  c.on('error', gone);
+}
+
+// Phones send input at least twice a second. If one goes quiet (screen locked,
+// walked out of Wi-Fi), drop it; it rejoins its seat when it comes back.
+setInterval(() => {
+  const now = performance.now();
+  for (const w of links) {
+    if (now - w.lastSeen > 6000) { links.delete(w); rm.disconnect(w); w.conn.close(); }
+  }
+}, 1000);
+
+async function showJoinInfo() {
+  const cfg = await config();
+  const base = cfg.joinBase || new URL('./', location.href).href;
+  const full = `${base}?room=${roomCode}`;
+  $('join-url').textContent = base.replace(/^https?:\/\//, '').replace(/\/$/, '');
+  const qr = qrcode(0, 'M');
+  qr.addData(full);
+  qr.make();
+  $('qr').innerHTML = qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
+}
+
+// ---------- the player holding this screen (phone plugged into the TV) ----------
+let localId = null;
+const localWs = { readyState: 1, send: (s) => onLocal(JSON.parse(s)), close() { localId = null; $('local-pad').classList.add('hidden'); } };
+const localStick = setupStick($('l-zone'), $('l-base'), $('l-knob'), { max: 50 });
+const localCooldown = setupDash($('l-dash'), $('l-ring'), () => rm.handle(localWs, { t: 'dash' }));
+
+function joinLocal(name) {
+  sessionStorage.setItem('bb-local-name', name);
+  rm.handle(localWs, { t: 'join', code: roomCode, name, cid: 'this-screen' });
+}
+function onLocal(m) {
+  if (m.t === 'joined') { localId = m.id; $('local-pad').classList.remove('hidden'); renderLobby(); }
+  if (m.t === 'buzz') navigator.vibrate?.(m.ms);
+  if (m.t === 'dashed') localCooldown(1400);
+  if (m.t === 'you') $('local-pad').style.setProperty('--me', m.color);
+  if (m.t === 'kicked' || m.t === 'error') localWs.close();
+}
+
+$('local-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const name = $('local-name').value.trim();
+  if (!name) return;
+  bigScreen();
+  joinLocal(name);
+});
+$('local-join').addEventListener('click', () => {
+  $('local-join').classList.add('hidden');
+  $('local-form').classList.remove('hidden');
+  $('local-name').value = sessionStorage.getItem('bb-local-name') || '';
+  $('local-name').focus();
+});
+$('start-btn').addEventListener('click', () => { bigScreen(); tryStart(); });
+$('again-btn').addEventListener('click', () => tryStart());
+$('lobby-btn').addEventListener('click', () => toLobby());
+$('fs-btn').addEventListener('click', () => bigScreen(true));
+
+// Fullscreen + landscape + screen stays on: what you want on a phone plugged into a TV.
+function bigScreen(toggle = false) {
+  sfx.unlock();
+  keepAwake();
+  const el = document.documentElement;
+  if (document.fullscreenElement) { if (toggle) document.exitFullscreen(); return; }
+  const req = el.requestFullscreen || el.webkitRequestFullscreen;
+  if (!req) return; // iPhone Safari: no fullscreen for pages (Add to Home Screen gets close)
+  Promise.resolve(req.call(el))
+    .then(() => screen.orientation?.lock?.('landscape'))
+    .catch(() => {});
+}
 
 async function onMessage(m) {
   switch (m.t) {
@@ -30,9 +165,7 @@ async function onMessage(m) {
       roomCode = m.code;
       sessionStorage.setItem('bb-room', roomCode);
       $('room-code').textContent = roomCode;
-      const info = await fetch(`/api/join-info?code=${roomCode}`).then((r) => r.json());
-      $('join-url').textContent = info.url.replace(/^https?:\/\//, '').replace(/\/$/, '');
-      $('qr').innerHTML = info.qr;
+      showJoinInfo();
       break;
     }
     case 'join': {
@@ -87,6 +220,7 @@ function syncPhones() {
 function renderLobby() {
   const inLobby = g.phase === 'lobby';
   $('lobby').classList.toggle('hidden', !inLobby);
+  document.body.classList.toggle('in-lobby', inLobby);
   if (!inLobby) return;
   const vip = vipId(g);
   const list = $('player-list');
@@ -103,7 +237,10 @@ function renderLobby() {
   $('count').textContent = n ? `${n}/8` : '';
   $('lobby-hint').innerHTML = !n
     ? 'Waiting for players to join…'
-    : `<b>${escapeHtml(g.players.get(vip)?.name || '')}</b> (VIP) presses <b>START</b> on their phone${n === 1 ? ' — or wait for friends!' : ''}<br><span class="muted">or press Enter here</span>`;
+    : `<b>${escapeHtml(g.players.get(vip)?.name || '')}</b> ${vip === localId ? ' (VIP) taps <b>START</b> below' : ' (VIP) can press <b>START</b> on their phone'}${n === 1 ? ' — or wait for friends!' : ''}`;
+  $('start-btn').disabled = !canStart(g);
+  $('local-join').classList.toggle('hidden', localId !== null || !$('local-form').classList.contains('hidden'));
+  if (localId !== null) $('local-form').classList.add('hidden');
 }
 const escapeHtml = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -169,7 +306,7 @@ function handleEvents(events) {
       }
       case 'matchover': {
         const w = P(e.id);
-        banner(`<div class="big" style="color:${w.color}">${escapeHtml(w.name)} WINS!</div>${scoreTable()}<div class="sub">VIP: tap PLAY AGAIN on your phone (Enter here) · new players can join now</div>`, 0, 'final');
+        banner(`<div class="big" style="color:${w.color}">${escapeHtml(w.name)} WINS!</div>${scoreTable()}<div class="sub">VIP: tap PLAY AGAIN on your phone · new players can join now</div>`, 0, 'final');
         sync = true;
         break;
       }
@@ -389,6 +526,8 @@ function frame(now) {
     }
   }
   if (now - lastSync > 3000) { lastSync = now; syncPhones(); } // keeps late/rejoining phones honest
+  $('match-actions').classList.toggle('hidden', g.phase !== 'matchover');
+  if (localId !== null) setInput(g, localId, localStick.x, localStick.y);
 
   draw(now);
   requestAnimationFrame(frame);
@@ -396,6 +535,7 @@ function frame(now) {
 
 // ---------- keyboard / mouse on the TV computer ----------
 addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT') return;
   sfx.unlock();
   if (e.key === 'Enter') tryStart();
   if (e.key === 'Escape' && g.phase === 'matchover') toLobby();
@@ -403,6 +543,6 @@ addEventListener('keydown', (e) => {
 });
 addEventListener('pointerdown', () => { sfx.unlock(); $('sound-hint').classList.add('hidden'); });
 
-connect();
+startHosting();
 renderLobby();
 requestAnimationFrame(frame);

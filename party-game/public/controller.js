@@ -1,4 +1,7 @@
 // Phone controller: joystick + dash button, plus lobby / status screens.
+import { openPeer, PEER_PREFIX, sleep } from './net.js';
+import { setupStick, setupDash, keepAwake } from './pad.js';
+
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 
@@ -13,42 +16,93 @@ $('name').value = store.get('bb-name') || '';
 $('code').value = (params.get('room') || store.get('bb-code') || '').toUpperCase();
 if (params.get('room')) $('name').focus();
 
-let ws = null;
+let peer = null;
+let conn = null;
 let joined = null;   // {name, code} once we've pressed JOIN
+let seated = false;  // the TV accepted us at least once
 let me = null;       // latest 'you' state from the TV
 let hostHere = true;
+let connecting = false;
 
 // ---------- connection ----------
-function connect() {
-  ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
-  ws.onopen = () => { $('conn').classList.add('hidden'); if (joined) sendJoin(); };
-  ws.onclose = () => { if (joined) $('conn').classList.remove('hidden'); setTimeout(connect, 1000); };
-  ws.onmessage = (e) => onMessage(JSON.parse(e.data));
+const send = (m) => conn && conn.open && conn.send(JSON.stringify(m));
+
+async function connect() {
+  if (connecting || !joined) return;
+  connecting = true;
+  const want = joined;
+  try {
+    if (!peer || peer.destroyed || peer.disconnected) {
+      peer?.destroy();
+      peer = await openPeer();
+      peer.on('error', (e) => { if (e.type === 'peer-unavailable') onUnavailable(); });
+      peer.on('disconnected', () => { if (!peer.destroyed) peer.reconnect(); });
+    }
+    if (joined !== want) return;
+    const c = peer.connect(PEER_PREFIX + want.code, { serialization: 'raw', reliable: true });
+    conn = c;
+    const timer = setTimeout(() => { if (!c.open) { c.close(); retry(); } }, 10000);
+    c.on('open', () => {
+      clearTimeout(timer);
+      $('conn').classList.add('hidden');
+      send({ t: 'join', code: want.code, name: want.name, cid });
+    });
+    c.on('data', (d) => { try { onMessage(JSON.parse(d)); } catch { /* ignore */ } });
+    c.on('close', () => { clearTimeout(timer); if (conn === c) retry(); });
+    c.on('error', () => { if (conn === c) retry(); });
+  } catch (e) {
+    if (!seated) joinFailed(e.type === 'timeout' || e.type === 'network' || e.type === 'server-error'
+      ? "Can't reach the game network. Check your internet connection."
+      : `Couldn't connect (${e.type || 'error'}). Try again.`);
+    else retry();
+  } finally {
+    connecting = false;
+  }
 }
-const send = (m) => ws && ws.readyState === 1 && ws.send(JSON.stringify(m));
-const sendJoin = () => send({ t: 'join', code: joined.code, name: joined.name, cid });
+
+let retrying = false;
+async function retry() {
+  if (!joined || retrying) return;
+  retrying = true;
+  conn = null;
+  if (seated) $('conn').classList.remove('hidden');
+  await sleep(1500);
+  retrying = false;
+  connect();
+}
+
+function onUnavailable() {
+  if (!seated) joinFailed('No game with that code. Check the TV.');
+  else { hostHere = false; render(); retry(); }
+}
+
+function joinFailed(reason) {
+  joined = null;
+  conn?.close(); conn = null;
+  $('join-error').textContent = reason;
+  $('join-btn').disabled = false;
+  $('join-btn').textContent = 'JOIN';
+  $('join').classList.remove('hidden');
+  $('pad').classList.add('hidden');
+  $('conn').classList.add('hidden');
+}
 
 function onMessage(m) {
   switch (m.t) {
     case 'joined':
+      seated = true;
+      hostHere = true;
       store.set('bb-code', m.code);
       $('join').classList.add('hidden');
       $('pad').classList.remove('hidden');
       $('me-name').textContent = joined.name;
       if (!me) showMsg('Joined!', 'Look at the TV…');
+      else render();
       keepAwake();
       break;
-    case 'error':
-      $('join-error').textContent = m.reason;
-      joined = null;
-      $('join').classList.remove('hidden');
-      $('pad').classList.add('hidden');
-      break;
-    case 'kicked':
-      joined = null; me = null;
-      $('join').classList.remove('hidden'); $('pad').classList.add('hidden');
-      break;
-    case 'you': me = m; render(); break;
+    case 'error': joinFailed(m.reason); break;
+    case 'kicked': seated = false; me = null; joinFailed(''); break;
+    case 'you': me = m; hostHere = true; render(); break;
     case 'buzz': navigator.vibrate?.(m.ms); break;
     case 'dashed': cooldown(1400); break;
     case 'hostgone': hostHere = false; render(); break;
@@ -63,8 +117,11 @@ $('join').addEventListener('submit', (e) => {
   if (!name || code.length !== 4) { $('join-error').textContent = 'Enter your name and the 4-letter code.'; return; }
   store.set('bb-name', name);
   $('join-error').textContent = '';
+  $('join-btn').disabled = true;
+  $('join-btn').textContent = 'Connecting…';
+  seated = false;
   joined = { name, code };
-  sendJoin();
+  connect();
 });
 $('code').addEventListener('input', (e) => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z]/g, ''); });
 
@@ -122,44 +179,29 @@ function render() {
   }
 }
 
-// ---------- joystick ----------
-const zone = $('stick-zone'), base = $('stick-base'), knob = $('stick-knob');
-let stickId = null, cx = 0, cy = 0, sx = 0, sy = 0;
-const MAX = 60;
+// ---------- controls ----------
+const stick = setupStick($('stick-zone'), $('stick-base'), $('stick-knob'), { onRelease: () => pushInput(true) });
+const cooldown = setupDash($('dash'), $('cool-ring'), () => { send({ t: 'dash' }); navigator.vibrate?.(15); });
 
-zone.addEventListener('pointerdown', (e) => {
-  if (stickId !== null) return;
-  stickId = e.pointerId;
-  zone.setPointerCapture(e.pointerId);
-  const r = zone.getBoundingClientRect();
-  cx = e.clientX; cy = e.clientY;
-  base.style.left = `${cx - r.left}px`; base.style.top = `${cy - r.top}px`;
-  base.classList.add('on');
-  moveStick(e);
+// Keyboard (for testing on a computer): WASD/arrows + space.
+const keys = new Set();
+const kb = { x: 0, y: 0 };
+addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT') return;
+  if (e.code === 'Space') { if (!e.repeat) send({ t: 'dash' }); e.preventDefault(); return; }
+  keys.add(e.code); keyStick();
 });
-zone.addEventListener('pointermove', (e) => { if (e.pointerId === stickId) moveStick(e); });
-const endStick = (e) => {
-  if (e.pointerId !== stickId) return;
-  stickId = null; sx = 0; sy = 0;
-  base.classList.remove('on');
-  knob.style.transform = 'translate(-50%, -50%)';
-  pushInput(true);
-};
-zone.addEventListener('pointerup', endStick);
-zone.addEventListener('pointercancel', endStick);
-
-function moveStick(e) {
-  let dx = e.clientX - cx, dy = e.clientY - cy;
-  const d = Math.hypot(dx, dy);
-  if (d > MAX) { dx = (dx / d) * MAX; dy = (dy / d) * MAX; }
-  knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
-  const dead = 8;
-  if (d < dead) { sx = 0; sy = 0; } else { sx = dx / MAX; sy = dy / MAX; }
+addEventListener('keyup', (e) => { keys.delete(e.code); keyStick(); });
+function keyStick() {
+  const k = (...c) => c.some((x) => keys.has(x));
+  kb.x = (k('KeyD', 'ArrowRight') ? 1 : 0) - (k('KeyA', 'ArrowLeft') ? 1 : 0);
+  kb.y = (k('KeyS', 'ArrowDown') ? 1 : 0) - (k('KeyW', 'ArrowUp') ? 1 : 0);
 }
 
-// Send joystick ~30 times a second while it changes, plus a slow heartbeat.
+// Send the joystick ~30 times a second while it changes, plus a slow heartbeat.
 let lastSent = '', lastAt = 0;
 function pushInput(force = false) {
+  const sx = stick.active ? stick.x : kb.x, sy = stick.active ? stick.y : kb.y;
   const x = Math.round(sx * 100) / 100, y = Math.round(sy * 100) / 100;
   const key = `${x},${y}`;
   const now = performance.now();
@@ -168,52 +210,11 @@ function pushInput(force = false) {
     lastSent = key; lastAt = now;
   }
 }
-setInterval(() => { if (joined) pushInput(); }, 33);
+setInterval(() => { if (seated) pushInput(); }, 33);
 
-// ---------- dash ----------
-const dashBtn = $('dash');
-dashBtn.addEventListener('pointerdown', (e) => {
-  e.preventDefault();
-  dashBtn.classList.add('pressed');
-  send({ t: 'dash' });
-  navigator.vibrate?.(15);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' || !joined) return;
+  keepAwake();
+  if (!conn || !conn.open) retry(); // phone was asleep: reconnect
 });
-for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) dashBtn.addEventListener(ev, () => dashBtn.classList.remove('pressed'));
-
-const ring = $('cool-ring');
-const CIRC = 2 * Math.PI * 46;
-ring.style.strokeDasharray = CIRC;
-ring.style.strokeDashoffset = 0;
-let coolEnd = 0, coolLen = 1;
-function cooldown(ms) { coolLen = ms; coolEnd = performance.now() + ms; dashBtn.classList.add('cooling'); requestAnimationFrame(coolTick); }
-function coolTick() {
-  const left = coolEnd - performance.now();
-  if (left <= 0) { ring.style.strokeDashoffset = 0; dashBtn.classList.remove('cooling'); return; }
-  ring.style.strokeDashoffset = CIRC * (left / coolLen);
-  requestAnimationFrame(coolTick);
-}
-
-// Keyboard (for testing on a computer): WASD/arrows + space.
-const keys = new Set();
-addEventListener('keydown', (e) => {
-  if (e.target.tagName === 'INPUT') return;
-  if (e.code === 'Space') { if (!e.repeat) send({ t: 'dash' }); e.preventDefault(); return; }
-  keys.add(e.code); keyStick();
-});
-addEventListener('keyup', (e) => { keys.delete(e.code); keyStick(); });
-function keyStick() {
-  if (stickId !== null) return;
-  const k = (...c) => c.some((x) => keys.has(x));
-  sx = (k('KeyD', 'ArrowRight') ? 1 : 0) - (k('KeyA', 'ArrowLeft') ? 1 : 0);
-  sy = (k('KeyS', 'ArrowDown') ? 1 : 0) - (k('KeyW', 'ArrowUp') ? 1 : 0);
-}
-
-// Keep the screen on while playing (where the browser allows it).
-let lock = null;
-async function keepAwake() {
-  try { if ('wakeLock' in navigator && !lock) { lock = await navigator.wakeLock.request('screen'); lock.onrelease = () => { lock = null; }; } } catch { /* not allowed on http */ }
-}
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && joined) keepAwake(); });
 document.addEventListener('contextmenu', (e) => e.preventDefault());
-
-connect();

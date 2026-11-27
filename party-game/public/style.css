@@ -97,3 +97,19 @@ body.phone { overflow: hidden; touch-action: none; user-select: none; -webkit-us
 .msg-title { font-size: 34px; font-weight: 900; color: var(--me); }
 .msg-sub { font-size: 18px; color: var(--muted); max-width: 26em; }
 .pad-msg .big-btn { font-size: 32px; padding: 20px 48px; margin-top: 8px; }
+
+/* ---------- TV: tappable controls (for a phone plugged into the TV) ---------- */
+.lobby-actions { display: flex; flex-wrap: wrap; gap: 1.2vh 1vw; align-items: center; margin-top: 2vh; }
+.big-btn.small { font-size: max(16px, 2.8vh); padding: 1.2vh 2.4vw; box-shadow: 0 4px 0 #8f1d31; }
+.ghost-btn { font: inherit; font-size: max(13px, 2vh); font-weight: 700; color: var(--text); background: #2c2856; border: 0; border-radius: 12px; padding: 1.1vh 1.4vw; cursor: pointer; }
+.ghost-btn:active { transform: translateY(2px); }
+.local-form { display: flex; gap: 0.6vw; }
+.local-form input { font: inherit; font-size: max(14px, 2.2vh); font-weight: 700; padding: 0.9vh 1vw; border-radius: 10px; border: 2px solid #3a3570; background: #0d0b1e; color: var(--text); width: 9em; }
+.match-actions { position: fixed; left: 50%; bottom: 7vh; transform: translateX(-50%); display: flex; gap: 2vw; align-items: center; z-index: 5; }
+.local-pad { position: fixed; inset: 0; pointer-events: none; z-index: 4; }
+body.in-lobby .local-pad { display: none; }
+.l-zone { position: absolute; left: 0; bottom: 0; width: 34vw; height: 75vh; pointer-events: auto; touch-action: none;
+  background: radial-gradient(circle at 30% 70%, rgba(255,255,255,0.06), transparent 60%); }
+.l-zone .stick-base { width: 120px; height: 120px; margin: -60px 0 0 -60px; }
+.l-zone .stick-knob { width: 56px; height: 56px; opacity: 0.85; }
+.l-dash { position: absolute; right: 3vw; bottom: 6vh; width: min(24vh, 22vw, 170px); font-size: 20px; pointer-events: auto; opacity: 0.75; }

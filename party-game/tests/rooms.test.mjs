@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { RoomManager, MAX_PLAYERS } from '../rooms.js';
+import { RoomManager, MAX_PLAYERS } from '../public/rooms.js';
 
 function fakeWs() { const ws = { readyState: 1, sent: [], send(s) { this.sent.push(JSON.parse(s)); }, close() { this.readyState = 3; } }; return ws; }
 const last = (ws, t) => ws.sent.filter((m) => m.t === t).at(-1);
@@ -62,4 +62,11 @@ test('TV refresh reclaims its room and phones are told', () => {
   assert.equal(last(tv2, 'join').name, 'A');
   assert.ok(last(phone, 'hostback'));
   clearTimeout(rm.rooms.get(code).expire);
+});
+
+test('host can ask for a specific code', () => {
+  const rm = new RoomManager();
+  const tv = fakeWs();
+  rm.handle(tv, { t: 'host', code: 'bcdf' });
+  assert.equal(last(tv, 'room').code, 'BCDF');
 });

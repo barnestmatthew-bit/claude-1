@@ -1,4 +1,6 @@
 // Room bookkeeping: one TV (host) per room, up to MAX_PLAYERS phones.
+// Runs inside the TV's browser. Each connection is wrapped to look like a
+// WebSocket: {readyState, send(string), close()}.
 //
 // Protocol (JSON messages):
 //   TV    -> server  {t:'host', code?}             create a room (or reclaim `code` after a refresh)
@@ -66,7 +68,8 @@ export class RoomManager {
       room.host = ws;
       for (const p of room.players.values()) send(p.ws, { t: 'hostback' });
     } else {
-      room = { code: this.newCode(), host: ws, players: new Map(), nextId: 1 };
+      const code = /^[A-Z]{4}$/.test(wanted) && !this.rooms.has(wanted) ? wanted : this.newCode();
+      room = { code, host: ws, players: new Map(), nextId: 1 };
       this.rooms.set(room.code, room);
     }
     ws.role = 'host';
