@@ -41,13 +41,13 @@ export function createGame(rng = Math.random) {
   };
 }
 
-export function addPlayer(g, id, name) {
+export function addPlayer(g, id, name, color) {
   let p = g.players.get(id);
-  if (p) { p.name = name; p.connected = true; return p; }
+  if (p) { p.name = name; p.connected = true; if (color) p.color = color; return p; }
   const used = new Set([...g.players.values()].map((q) => q.color));
   p = {
     id, name,
-    color: COLORS.find((c) => !used.has(c)) || COLORS[g.players.size % COLORS.length],
+    color: color || COLORS.find((c) => !used.has(c)) || COLORS[g.players.size % COLORS.length],
     connected: true,
     inRound: false, alive: false,
     x: 0, y: 0, vx: 0, vy: 0,

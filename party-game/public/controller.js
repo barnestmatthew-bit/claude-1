@@ -104,7 +104,7 @@ function onMessage(m) {
     case 'kicked': seated = false; me = null; joinFailed(''); break;
     case 'you': me = m; hostHere = true; render(); break;
     case 'buzz': navigator.vibrate?.(m.ms); break;
-    case 'dashed': cooldown(1400); break;
+    case 'cooldown': cooldown(m.ms); break;
     case 'hostgone': hostHere = false; render(); break;
     case 'hostback': hostHere = true; render(); break;
   }
@@ -142,41 +142,41 @@ function render() {
   document.documentElement.style.setProperty('--me', me.color);
   $('me-dot').style.background = me.color;
   $('me-name').textContent = me.name;
-  $('me-score').textContent = me.phase === 'lobby' ? '' : `${'●'.repeat(me.wins)}${'○'.repeat(Math.max(0, me.winsToWin - me.wins))}`;
-  const statusText = { alive: 'IN', out: 'OUT', waiting: 'NEXT ROUND', lobby: me.vip ? 'VIP' : '' }[me.status] || '';
-  $('me-status').textContent = statusText;
-  $('me-status').className = `status ${me.status}`;
+  $('me-score').textContent = me.score || '';
+  $('me-status').textContent = me.badge || '';
+  $('me-status').className = `status ${me.badgeClass || ''}`;
+  // The controls adapt to the game: stick label and what the button does.
+  $('stick-label').textContent = me.game.stickLabel;
+  $('stick-hint').textContent = me.game.stickHint;
+  $('btn-label').textContent = me.button;
+  $('dash').classList.toggle('off', !!me.buttonOff);
+  $('msg-games').classList.add('hidden');
 
   if (!hostHere) return showMsg('TV disconnected', 'Waiting for the TV to come back…');
 
-  switch (me.phase) {
-    case 'lobby':
-      if (me.vip) {
-        showMsg("You're the VIP!", me.players > 1 ? `${me.players} players in. Start when everyone's here.` : 'Start now to practice, or wait for friends.',
-          { label: 'START', onClick: () => send({ t: 'start' }), disabled: !me.canStart });
-      } else {
-        showMsg("You're in!", 'Waiting for the VIP to start the game…');
-      }
-      break;
-    case 'countdown':
-      if (me.status === 'waiting') return showMsg('Next round', "You'll jump in when this round ends.");
-      hideMsg();
-      break;
-    case 'play':
-      if (me.status === 'out') return showMsg('💥 You\'re out!', 'Watch the TV — next round soon.');
-      if (me.status === 'waiting') return showMsg('Next round', "You'll jump in when this round ends.");
-      hideMsg();
-      break;
-    case 'roundover':
-      if (me.status === 'alive' && me.roundWinner === me.name) return showMsg('🏆 You won the round!', `${me.wins} of ${me.winsToWin}`);
-      showMsg(me.roundWinner ? `${me.roundWinner} won the round` : 'Round over', 'Get ready…');
-      break;
-    case 'matchover':
-      showMsg(me.youWon ? '👑 YOU WIN!' : `${me.matchWinner} wins!`, me.vip ? '' : 'Waiting for the VIP…',
-        me.vip ? { label: 'PLAY AGAIN', onClick: () => send({ t: 'again' }) } : null,
-        me.vip ? { label: 'Back to lobby', onClick: () => send({ t: 'lobby' }) } : null);
-      break;
+  if (me.phase === 'lobby') {
+    if (!me.vip) return showMsg("You're in!", `Next up: ${me.game.emoji} ${me.game.name}. Waiting for the VIP to start…`);
+    showMsg("You're the VIP!", me.players > 1 ? `${me.players} players in. Pick a game and start when everyone's here.` : 'Pick a game. Start now to practice, or wait for friends.',
+      { label: 'START', onClick: () => send({ t: 'start' }), disabled: !me.canStart });
+    const box = $('msg-games');
+    box.innerHTML = '';
+    for (const gm of me.games) {
+      const b = document.createElement('button');
+      b.className = gm.id === me.game.id ? 'on' : '';
+      b.textContent = `${gm.emoji} ${gm.name}`;
+      b.onclick = () => send({ t: 'pick', game: gm.id });
+      box.appendChild(b);
+    }
+    box.classList.remove('hidden');
+    return;
   }
+  if (me.phase === 'matchover') {
+    return showMsg(me.youWon ? '👑 YOU WIN!' : `${me.matchWinner || 'Nobody'} wins!`, me.vip ? '' : 'Waiting for the VIP…',
+      me.vip ? { label: 'PLAY AGAIN', onClick: () => send({ t: 'again' }) } : null,
+      me.vip ? { label: 'Back to lobby (switch game)', onClick: () => send({ t: 'lobby' }) } : null);
+  }
+  if (me.overlay) return showMsg(me.overlay.title, me.overlay.sub || '');
+  hideMsg();
 }
 
 // ---------- controls ----------

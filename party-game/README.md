@@ -1,12 +1,28 @@
-# Blob Brawl
+# Couch Clash
 
-A couch party game for 1–8 players. **The TV shows the arena, and everyone's phone is the controller.**
+Party games for 1–8 players. **The TV shows the game, and everyone's phone is the controller.**
 Nothing to install: it's a website. Friends join by scanning a QR code, and the TV can even be
 your own phone plugged in with an HDMI cable.
 
+Pick a game in the lobby (the VIP can also pick from their phone). Everyone stays connected
+when you switch games.
+
+### 💥 Blob Brawl
 Everyone is a blob on a round floor that keeps shrinking. Steer with the joystick and hit
 **DASH** to slam into people. Fall off and you're out. The last blob standing wins the round,
-and the first to 3 round wins takes the match. Grab the glowing ⭐ to turn big and heavy for a few seconds.
+and the first to 3 round wins takes the match. Grab the glowing ⭐ to turn big and heavy.
+
+### 🏎️ Turbo Tumble
+Top-down kart racing, 3 laps per race, 3 races per Grand Prix (10, 8, 6, 5… points by place).
+Karts drive themselves: **steer** with the joystick and **pull it down to brake or reverse**.
+Drive through the ✦ crystals to get an item, then press **ITEM**:
+
+- 🚀 **Rocket**: a big burst of speed
+- 🛢️ **Oil slick**: dropped behind you, so whoever drives over it spins out
+- 💣 **Bomb**: thrown ahead, spinning out everyone near where it blows up
+
+Orange boost pads give a free speed burst, and grass slows you down. Players further back get
+better items and a tiny speed boost, so races stay close. Tracks: Bean Loop, Pine Twister, Desert Dash.
 
 ## Play it
 
@@ -79,10 +95,17 @@ The game is a plain website, so GitHub Pages can host it:
 | `public/rooms.js` | Room codes, joining and rejoining, and passing messages between TV and phones. Runs in the TV's browser |
 | `public/pad.js` | Touch joystick and DASH button, used on phones and on the TV screen's own on-screen pad |
 | `server.js` | Optional: serves the game and runs a local connection broker for offline play |
-| `public/game.js` | Game rules and physics (pure logic, unit tested) |
-| `public/tv.js` | The TV: runs the game loop, draws it, plays sounds, and sends each phone its status and vibrations |
-| `public/controller.js` | The phone: name/code entry, touch joystick, DASH button, status screens |
+| `public/tv.js` | The TV "console": hosts the room, the player list, the lobby and game picker, and runs the current game |
+| `public/controller.js` | The phone: name/code entry, joystick, action button and status screens. It adapts to whichever game is on |
+| `public/games/*-rules.js` | Each game's rules and physics (pure logic, unit tested) |
+| `public/games/brawl.js`, `race.js` | Each game's drawing, sounds and phone feedback |
 
 The TV page runs the game. Phones only send joystick and button input, so there's no lag
 fighting between devices. A free public PeerJS broker introduces the devices to each other,
 and after that the phones talk to the TV directly. Run the tests with `npm test`.
+
+### Adding a game
+
+Add `public/games/<name>.js` exporting `meta` and `create(api)` (see `brawl.js` for the
+interface), and list it in `GAMES` at the top of `public/tv.js`. The phones need no changes:
+the TV tells them what the stick and button are called.

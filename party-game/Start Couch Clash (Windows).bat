@@ -1,10 +1,10 @@
 @echo off
-title Blob Brawl
+title Couch Clash
 cd /d "%~dp0"
 where node >nul 2>nul
 if errorlevel 1 (
   echo.
-  echo  Blob Brawl needs Node.js. Opening the download page...
+  echo  Couch Clash needs Node.js. Opening the download page...
   echo  Install the "LTS" version, then double-click this file again.
   start https://nodejs.org/en/download
   pause

@@ -1,11 +1,11 @@
-BLOB BRAWL - how to play
-========================
+COUCH CLASH - how to play
+=========================
 
 ON A COMPUTER (laptop on HDMI, or cast to a Chromecast)
 1. Install Node.js (the "LTS" version) from https://nodejs.org - one time only.
 2. Double-click:
-     Windows: "Start Blob Brawl (Windows).bat"
-     Mac:     "Start Blob Brawl (Mac).command"
+     Windows: "Start Couch Clash (Windows).bat"
+     Mac:     "Start Couch Clash (Mac).command"
               (first time: right-click it > Open > Open, because it's downloaded)
 3. The game opens in your browser. Put that on the TV:
      - HDMI cable from the laptop, or

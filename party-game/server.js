@@ -1,4 +1,4 @@
-// Optional local server for Blob Brawl.
+// Optional local server for Couch Clash.
 //
 // You don't need this when playing from the hosted website (GitHub Pages).
 // Run it to play from a computer on your Wi-Fi with no internet at all: it
@@ -46,7 +46,7 @@ app.use(express.static(PUBLIC, { etag: false, setHeaders: (res) => res.set('Cach
 
 server.listen(PORT, () => {
   const ip = lanAddress();
-  console.log('\n  Blob Brawl is running!\n');
+  console.log('\n  Couch Clash is running!\n');
   console.log(`  TV screen:   http://${ip}:${PORT}/tv.html`);
   console.log(`  Phones:      http://${ip}:${PORT}   (or scan the QR code on the TV)\n`);
   console.log('  Everyone must be on the same Wi-Fi as this computer.\n');

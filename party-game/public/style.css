@@ -113,3 +113,18 @@ body.in-lobby .local-pad { display: none; }
 .l-zone .stick-base { width: 120px; height: 120px; margin: -60px 0 0 -60px; }
 .l-zone .stick-knob { width: 56px; height: 56px; opacity: 0.85; }
 .l-dash { position: absolute; right: 3vw; bottom: 6vh; width: min(24vh, 22vw, 170px); font-size: 20px; pointer-events: auto; opacity: 0.75; }
+
+/* ---------- Console: game picker ---------- */
+.game-pick { display: flex; gap: 1.5vw; justify-content: center; flex-wrap: wrap; margin-top: -1.5vh; }
+.game-card { font: inherit; display: flex; align-items: center; gap: 1vw; text-align: left; color: var(--text); background: var(--panel); border: 3px solid transparent; border-radius: 18px; padding: 1.2vh 1.6vw; cursor: pointer; opacity: 0.6; }
+.game-card.on { border-color: #ffd23f; opacity: 1; box-shadow: 0 0 30px rgba(255,210,63,0.25); }
+.game-card .g-emoji { font-size: 5vh; line-height: 1; }
+.game-card b { display: block; font-size: max(15px, 2.8vh); }
+.game-card small { display: block; font-size: max(11px, 1.8vh); color: var(--muted); }
+.msg-games { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+.msg-games button { font: inherit; font-size: 17px; font-weight: 800; color: var(--text); background: var(--panel); border: 3px solid #3a3570; border-radius: 14px; padding: 10px 14px; }
+.msg-games button.on { border-color: #ffd23f; }
+.dash-btn.off span { opacity: 0.4; }
+.status.good { background: #1f7a52; }
+.status.bad { background: #8f1d31; }
+#btn-label, #l-label { font-size: 1em; }

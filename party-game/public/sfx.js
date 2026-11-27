@@ -54,5 +54,12 @@ export class Sfx {
   spawn() { this.tone(1200, 0.25, { type: 'sine', vol: 0.12 }); }
   power() { [660, 880, 1320].forEach((f, i) => this.tone(f, 0.18, { type: 'triangle', vol: 0.2, delay: i * 0.07 })); }
   win() { [523, 659, 784].forEach((f, i) => this.tone(f, 0.3, { type: 'triangle', vol: 0.22, delay: i * 0.12 })); }
+  lap() { [880, 1175].forEach((f, i) => this.tone(f, 0.15, { type: 'square', vol: 0.12, delay: i * 0.1 })); }
+  boost() { this.tone(300, 0.35, { type: 'sawtooth', vol: 0.12, slide: 3 }); }
+  rocket() { this.noise(0.6, 0.3, 1200); this.tone(200, 0.6, { type: 'sawtooth', vol: 0.12, slide: 4 }); }
+  skid() { this.noise(0.4, 0.25, 3000); this.tone(500, 0.5, { type: 'triangle', vol: 0.15, slide: 0.3 }); }
+  splat() { this.noise(0.2, 0.3, 400); }
+  throw() { this.tone(700, 0.2, { type: 'triangle', vol: 0.15, slide: 0.6 }); }
+  boom() { this.noise(0.8, 0.6, 300); this.tone(90, 0.6, { type: 'sine', vol: 0.5, slide: 0.3 }); }
   fanfare() { [523, 659, 784, 1047, 784, 1047].forEach((f, i) => this.tone(f, 0.35, { type: 'square', vol: 0.12, delay: i * 0.14 })); }
 }

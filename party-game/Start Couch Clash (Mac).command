@@ -2,7 +2,7 @@
 cd "$(dirname "$0")"
 if ! command -v node >/dev/null 2>&1; then
   echo
-  echo "  Blob Brawl needs Node.js. Opening the download page..."
+  echo "  Couch Clash needs Node.js. Opening the download page..."
   echo "  Install the LTS version, then double-click this file again."
   open https://nodejs.org/en/download
   read -p "Press Enter to close."

@@ -6,14 +6,15 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#07060f">
-<title>Blob Brawl · TV</title>
+<title>Couch Clash · TV</title>
 <link rel="stylesheet" href="./style.css">
 </head>
 <body class="tv">
 <canvas id="game"></canvas>
 
 <div id="lobby" class="overlay">
-  <h1 class="logo">BLOB<span>BRAWL</span></h1>
+  <h1 class="logo">COUCH<span>CLASH</span></h1>
+  <div id="game-pick" class="game-pick"></div>
   <div class="lobby-grid">
     <div class="join-card">
       <div id="qr" class="qr"></div>
@@ -39,7 +40,7 @@
       </div>
     </div>
   </div>
-  <p class="howto">Steer with the joystick · <b>DASH</b> to slam people · Knock everyone off the shrinking floor · First to 3 round wins</p>
+  <p id="howto" class="howto"></p>
 </div>
 
 <div id="banner" class="banner hidden"></div>
@@ -51,7 +52,7 @@
 <!-- On-screen controls for whoever holds this screen (e.g. a phone plugged into the TV). -->
 <div id="local-pad" class="local-pad hidden">
   <div id="l-zone" class="l-zone"><div id="l-base" class="stick-base"><div id="l-knob" class="stick-knob"></div></div></div>
-  <button id="l-dash" class="dash-btn l-dash"><svg viewBox="0 0 100 100" class="cool"><circle id="l-ring" cx="50" cy="50" r="46"/></svg><span>DASH</span></button>
+  <button id="l-dash" class="dash-btn l-dash"><svg viewBox="0 0 100 100" class="cool"><circle id="l-ring" cx="50" cy="50" r="46"/></svg><span id="l-label">DASH</span></button>
 </div>
 
 <div id="sound-hint" class="sound-hint">Tap anywhere to turn on sound · F for fullscreen</div>
