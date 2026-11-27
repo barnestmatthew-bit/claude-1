@@ -3,6 +3,7 @@ import { openPeer, PEER_PREFIX, sleep, relayJoin, VERSION } from './net.js';
 import { setupStick, setupDash, keepAwake } from './pad.js';
 
 const $ = (id) => document.getElementById(id);
+if (location.pathname.includes('/beta/')) document.body.classList.add('is-beta');
 const params = new URLSearchParams(location.search);
 
 const store = {
