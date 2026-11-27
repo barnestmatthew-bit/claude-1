@@ -10,7 +10,9 @@
     "release": "node scripts/release.mjs"
   },
   "dependencies": {
+    "aedes": "0.51.3",
     "express": "5.1.0",
-    "peer": "1.0.2"
+    "peer": "1.0.2",
+    "ws": "8.18.0"
   }
 }

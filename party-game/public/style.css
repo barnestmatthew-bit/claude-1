@@ -128,3 +128,6 @@ body.in-lobby .local-pad { display: none; }
 .status.good { background: #1f7a52; }
 .status.bad { background: #8f1d31; }
 #btn-label, #l-label { font-size: 1em; }
+.net-line { font-size: max(11px, 1.6vh); color: var(--muted); }
+.net-line.bad { color: #ffb347; font-weight: 700; }
+.route { font-size: 11px; color: var(--muted); font-weight: 600; }

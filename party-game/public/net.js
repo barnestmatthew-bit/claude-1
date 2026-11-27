@@ -1,3 +1,5 @@
+import { Mqtt } from './mqtt.js';
+
 // Peer-to-peer networking (WebRTC via PeerJS), so no game server is needed.
 //
 // The TV registers the ID `blobbrawl-v1-<ROOM CODE>` with a PeerJS broker,
@@ -41,3 +43,132 @@ export function wrapConn(conn) {
 }
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ---------- Backup route: a public MQTT message relay ----------
+// Direct (WebRTC) connections can be blocked by some Wi-Fi setups or mobile
+// networks. Every device can still reach a public message relay over normal
+// HTTPS ports, so the TV also listens there and phones try both routes.
+
+export const PUBLIC_RELAYS = [
+  'wss://broker.emqx.io:8084/mqtt',
+  'wss://broker.hivemq.com:8884/mqtt',
+  'wss://test.mosquitto.org:8081/mqtt',
+];
+const topicBase = (code) => `couchclash/v1/${code}`;
+
+async function relayUrls() {
+  const cfg = await config();
+  return cfg.relay || PUBLIC_RELAYS;
+}
+
+// A relay connection that looks like a PeerJS DataConnection: open, send, close, on('data'|'close').
+class RelayLink {
+  constructor(sendFn, onClose) {
+    this.sendFn = sendFn;
+    this.onCloseFn = onClose;
+    this.open = true;
+    this.handlers = { data: [], close: [], error: [] };
+    this.route = 'relay';
+  }
+  on(ev, fn) { this.handlers[ev]?.push(fn); return this; }
+  emit(ev, arg) { for (const fn of this.handlers[ev] || []) fn(arg); }
+  send(s) { if (this.open) this.sendFn(s); }
+  close() {
+    if (!this.open) return;
+    this.open = false;
+    this.onCloseFn?.();
+    this.emit('close');
+  }
+}
+
+// TV side: listen on every relay we can reach. Calls onLink(link) for each phone.
+// Returns {count()} = how many relays we're connected to.
+export function relayHost(code, onLink) {
+  const T = topicBase(code);
+  const links = new Map(); // `${relayIndex}:${pid}` -> RelayLink
+  const live = new Set();
+  relayUrls().then((urls) => urls.forEach((url, i) => listen(url, i)));
+
+  async function listen(url, i) {
+    for (;;) {
+      const m = new Mqtt(url);
+      try {
+        await m.connect();
+      } catch {
+        await sleep(5000);
+        continue;
+      }
+      live.add(i);
+      m.subscribe(`${T}/up`, (payload) => {
+        let msg;
+        try { msg = JSON.parse(payload); } catch { return; }
+        const pid = String(msg.f || '').slice(0, 40);
+        if (!pid) return;
+        const key = `${i}:${pid}`;
+        const down = `${T}/dn/${pid}`;
+        let link = links.get(key);
+        if (msg.hello) {
+          if (!link || !link.open) {
+            link = new RelayLink((s) => m.publish(down, JSON.stringify({ d: s })), () => { links.delete(key); m.publish(down, JSON.stringify({ bye: 1 })); });
+            links.set(key, link);
+            onLink(link);
+          }
+          m.publish(down, JSON.stringify({ hi: 1 }));
+        } else if (link && msg.d != null) link.emit('data', String(msg.d));
+        else if (link && msg.bye) { link.open = false; links.delete(key); link.emit('close'); }
+      });
+      await new Promise((r) => { m.onclose = r; });
+      live.delete(i);
+      for (const [key, link] of links) if (key.startsWith(`${i}:`)) { link.open = false; links.delete(key); link.emit('close'); }
+      await sleep(2000);
+    }
+  }
+  return { count: () => live.size };
+}
+
+// Phone side: reach the TV through whichever relay answers first.
+// Resolves with a RelayLink, or rejects with {type: 'relay-unreachable' | 'no-host'}.
+export async function relayJoin(code, timeout = 7000) {
+  const urls = await relayUrls();
+  const T = topicBase(code);
+  const pid = Math.random().toString(36).slice(2, 12);
+  return new Promise((resolve, reject) => {
+    let winner = null, reached = 0, failed = 0;
+    const clients = [];
+    const finish = (err) => {
+      clearTimeout(timer);
+      for (const c of clients) if (!winner || c !== winner.m) c.close();
+      if (err) reject(err);
+    };
+    const timer = setTimeout(() => finish({ type: reached ? 'no-host' : 'relay-unreachable' }), timeout);
+    urls.forEach(async (url) => {
+      const m = new Mqtt(url);
+      clients.push(m);
+      try { await m.connect(timeout - 500); } catch {
+        if (++failed === urls.length) finish({ type: 'relay-unreachable' });
+        return;
+      }
+      if (winner) { m.close(); return; }
+      reached++;
+      let link = null, lastHeard = Date.now(), watchdog = null;
+      m.subscribe(`${T}/dn/${pid}`, (payload) => {
+        let msg;
+        try { msg = JSON.parse(payload); } catch { return; }
+        lastHeard = Date.now();
+        if (msg.hi && !winner) {
+          winner = { m };
+          link = new RelayLink((s) => m.publish(`${T}/up`, JSON.stringify({ f: pid, d: s })), () => { m.publish(`${T}/up`, JSON.stringify({ f: pid, bye: 1 })); clearInterval(watchdog); setTimeout(() => m.close(), 200); });
+          // The TV sends updates every few seconds; long silence means it's gone.
+          watchdog = setInterval(() => { if (Date.now() - lastHeard > 12000) link.close(); }, 2000);
+          m.onclose = () => link.close();
+          finish();
+          resolve(link);
+        } else if (link && msg.d != null) link.emit('data', String(msg.d));
+        else if (link && msg.bye) link.close();
+      });
+      // Say hello until the TV answers.
+      const hello = () => { if (!winner && m.open) { m.publish(`${T}/up`, JSON.stringify({ f: pid, hello: 1 })); setTimeout(hello, 800); } };
+      hello();
+    });
+  });
+}

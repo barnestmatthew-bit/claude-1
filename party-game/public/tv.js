@@ -7,7 +7,7 @@ import * as race from './games/race.js';
 import { COLORS } from './games/brawl-rules.js';
 import { Sfx } from './sfx.js';
 import { RoomManager } from './rooms.js';
-import { openPeer, wrapConn, config, PEER_PREFIX, sleep } from './net.js';
+import { openPeer, wrapConn, config, PEER_PREFIX, sleep, relayHost } from './net.js';
 import { setupStick, setupDash, keepAwake } from './pad.js';
 import { esc } from './fx.js';
 import qrcode from './vendor/qrcode.mjs';
@@ -86,47 +86,68 @@ function netStatus(text) {
   $('conn').classList.toggle('hidden', !text);
 }
 
+const params = new URLSearchParams(location.search);
+let relay = null;
+let directUp = false;
+
+// The room opens right away. Phones can then reach it two ways: directly
+// (WebRTC, fastest) and through a public message relay (works on any network).
 async function startHosting() {
   const saved = sessionStorage.getItem('bb-room');
-  let code = saved || rm.newCode();
-  let reclaimTries = saved ? 4 : 0; // after a refresh, wait for our old code to free up
-  netStatus('Connecting…');
-  for (;;) {
-    try { peer = await openPeer(PEER_PREFIX + code); break; }
-    catch (e) {
-      if (e.type === 'unavailable-id') {
-        if (reclaimTries-- > 0) await sleep(2500); else code = rm.newCode();
-        continue;
-      }
-      netStatus("Can't reach the game network — check this device's internet. Retrying…");
-      await sleep(3000);
-    }
-  }
-  netStatus('');
+  const code = saved || rm.newCode();
   rm.handle(hostWs, { t: 'host', code });
-
-  peer.on('connection', (c) => c.on('open', () => attach(c)));
-  peer.on('disconnected', reconnectBroker);
-  peer.on('open', () => netStatus(''));
-  peer.on('error', (e) => { if (['network', 'server-error', 'socket-error', 'socket-closed'].includes(e.type)) reconnectBroker(); });
-
+  if (!params.has('nodirect')) startDirect(code, !!saved);
+  if (!params.has('norelay')) relay = relayHost(code, attach);
   const localName = sessionStorage.getItem('bb-local-name');
   if (localName) joinLocal(localName);
 }
 
-// Lost touch with the broker: games in progress keep working, but new phones can't join until it's back.
+async function startDirect(code, reclaim) {
+  let tries = reclaim ? 6 : 1; // after a refresh, wait for our old code to free up
+  for (;;) {
+    try { peer = await openPeer(PEER_PREFIX + code); break; }
+    catch (e) {
+      if (e.type === 'unavailable-id') {
+        if (tries-- > 0) { await sleep(2500); continue; }
+        return; // code taken on the direct network; the relay route still works
+      }
+      await sleep(5000);
+    }
+  }
+  directUp = true;
+  peer.on('connection', (c) => c.on('open', () => attach(c)));
+  peer.on('disconnected', reconnectBroker);
+  peer.on('open', () => { directUp = true; });
+  peer.on('error', (e) => { if (['network', 'server-error', 'socket-error', 'socket-closed'].includes(e.type)) reconnectBroker(); });
+}
+
+// Lost touch with the broker: games in progress keep working, but new phones can't join directly until it's back.
 let reconnecting = false;
 async function reconnectBroker() {
   if (reconnecting || peer.destroyed) return;
   reconnecting = true;
-  netStatus('Reconnecting… (players already in can keep playing)');
+  directUp = false;
   while (peer.disconnected && !peer.destroyed) {
     try { peer.reconnect(); } catch { /* retry */ }
     await sleep(3000);
   }
   reconnecting = false;
-  if (!peer.disconnected) netStatus('');
+  if (!peer.disconnected) directUp = true;
 }
+
+// Shown on the lobby so problems are visible: which routes phones can use.
+function updateNetLine() {
+  const relays = relay ? relay.count() : 0;
+  const el = $('net-line');
+  if (!directUp && !relays) {
+    el.textContent = '⚠ Connecting to the game network… check this device has internet';
+    el.className = 'net-line bad';
+  } else {
+    el.textContent = `Connection: direct ${directUp ? '✓' : '✗'} · relay ${relays ? '✓' : '✗'}`;
+    el.className = 'net-line';
+  }
+}
+setInterval(updateNetLine, 1000);
 
 function attach(c) {
   const w = wrapConn(c);

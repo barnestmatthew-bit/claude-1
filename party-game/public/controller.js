@@ -1,5 +1,5 @@
 // Phone controller: joystick + dash button, plus lobby / status screens.
-import { openPeer, PEER_PREFIX, sleep } from './net.js';
+import { openPeer, PEER_PREFIX, sleep, relayJoin } from './net.js';
 import { setupStick, setupDash, keepAwake } from './pad.js';
 
 const $ = (id) => document.getElementById(id);
@@ -27,34 +27,63 @@ let connecting = false;
 // ---------- connection ----------
 const send = (m) => conn && conn.open && conn.send(JSON.stringify(m));
 
+// Route 1: a direct (WebRTC) connection to the TV. Resolves with an open connection.
+async function tryDirect(code) {
+  if (params.has('nodirect')) throw { type: 'disabled' };
+  if (!peer || peer.destroyed || peer.disconnected) {
+    peer?.destroy();
+    peer = null;
+    peer = await openPeer();
+    peer.on('disconnected', () => { if (!peer.destroyed) peer.reconnect(); });
+  }
+  return new Promise((resolve, reject) => {
+    const c = peer.connect(PEER_PREFIX + code, { serialization: 'raw', reliable: true });
+    const onErr = (e) => { if (e.type === 'peer-unavailable') fail('no-host'); };
+    const fail = (type) => { clearTimeout(timer); peer.off('error', onErr); c.close(); reject({ type }); };
+    const timer = setTimeout(() => fail('timeout'), 8000);
+    peer.on('error', onErr);
+    c.on('open', () => { clearTimeout(timer); peer.off('error', onErr); c.route = 'direct'; resolve(c); });
+  });
+}
+
+// Try both routes at once. Direct is faster, so it gets a short head start;
+// the relay works on networks that block direct connections.
+function bothRoutes(code) {
+  const direct = tryDirect(code);
+  const viaRelay = params.has('norelay') ? Promise.reject({ type: 'disabled' }) : relayJoin(code);
+  return new Promise((resolve, reject) => {
+    let chosen = null, directDone = false, failures = 0;
+    const errs = [];
+    const take = (l) => {
+      if (chosen) { if (l !== chosen) l.close(); return; }
+      chosen = l;
+      resolve(l);
+    };
+    const failed = (e) => { errs.push(e?.type || 'error'); if (++failures === 2 && !chosen) reject(errs); };
+    direct.then((l) => { directDone = true; take(l); }, (e) => { directDone = true; failed(e); });
+    viaRelay.then((l) => (directDone ? take(l) : setTimeout(() => take(l), 1500)), failed);
+  });
+}
+
 async function connect() {
   if (connecting || !joined) return;
   connecting = true;
   const want = joined;
   try {
-    if (!peer || peer.destroyed || peer.disconnected) {
-      peer?.destroy();
-      peer = await openPeer();
-      peer.on('error', (e) => { if (e.type === 'peer-unavailable') onUnavailable(); });
-      peer.on('disconnected', () => { if (!peer.destroyed) peer.reconnect(); });
-    }
-    if (joined !== want) return;
-    const c = peer.connect(PEER_PREFIX + want.code, { serialization: 'raw', reliable: true });
-    conn = c;
-    const timer = setTimeout(() => { if (!c.open) { c.close(); retry(); } }, 10000);
-    c.on('open', () => {
-      clearTimeout(timer);
-      $('conn').classList.add('hidden');
-      send({ t: 'join', code: want.code, name: want.name, cid });
-    });
-    c.on('data', (d) => { try { onMessage(JSON.parse(d)); } catch { /* ignore */ } });
-    c.on('close', () => { clearTimeout(timer); if (conn === c) retry(); });
-    c.on('error', () => { if (conn === c) retry(); });
-  } catch (e) {
-    if (!seated) joinFailed(e.type === 'timeout' || e.type === 'network' || e.type === 'server-error'
-      ? "Can't reach the game network. Check your internet connection."
-      : `Couldn't connect (${e.type || 'error'}). Try again.`);
-    else retry();
+    const link = await bothRoutes(want.code);
+    if (joined !== want) { link.close(); return; }
+    conn = link;
+    $('route').textContent = link.route === 'relay' ? '📡 relay' : '⚡ direct';
+    link.on('data', (d) => { try { onMessage(JSON.parse(d)); } catch { /* ignore */ } });
+    link.on('close', () => { if (conn === link) retry(); });
+    $('conn').classList.add('hidden');
+    send({ t: 'join', code: want.code, name: want.name, cid });
+  } catch (errs) {
+    if (seated) { hostHere = false; render(); retry(); return; }
+    const list = Array.isArray(errs) ? errs : [];
+    if (list.includes('no-host')) joinFailed(`No game with code ${want.code}. Check the code on the TV.`);
+    else if (list.includes('relay-unreachable') && !list.includes('timeout')) joinFailed("Can't reach the game network. Check this phone's internet connection.");
+    else joinFailed("Couldn't reach the TV. Make sure the game is open on the TV, then try again.");
   } finally {
     connecting = false;
   }
@@ -69,11 +98,6 @@ async function retry() {
   await sleep(1500);
   retrying = false;
   connect();
-}
-
-function onUnavailable() {
-  if (!seated) joinFailed('No game with that code. Check the TV.');
-  else { hostHere = false; render(); retry(); }
 }
 
 function joinFailed(reason) {
@@ -210,7 +234,9 @@ function pushInput(force = false) {
     lastSent = key; lastAt = now;
   }
 }
-setInterval(() => { if (seated) pushInput(); }, 33);
+// Over the relay route, send half as often to stay gentle on the public relay.
+let tick = 0;
+setInterval(() => { if (seated && (conn?.route !== 'relay' || ++tick % 2 === 0)) pushInput(); }, 33);
 
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || !joined) return;

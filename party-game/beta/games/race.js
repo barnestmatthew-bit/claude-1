@@ -16,9 +16,9 @@ export const meta = {
   syncEvery: 1000,
 };
 
-// Scenery (bushes, rocks) per track, placed off the tarmac. Seeded so it doesn't jump around.
+// Scenery (bushes, rocks) per track; shared with the 3D view, placed off the tarmac. Seeded so it doesn't jump around.
 const sceneryCache = new Map();
-function scenery(track) {
+export function scenery(track) {
   if (sceneryCache.has(track.name)) return sceneryCache.get(track.name);
   let seed = track.name.length * 9301;
   const rnd = () => ((seed = (seed * 9301 + 49297) % 233280) / 233280);
@@ -32,12 +32,12 @@ function scenery(track) {
   return list;
 }
 
-export function create(api) {
+// The race itself: rules, sounds, phone feedback. `makeView(g, api)` supplies the
+// picture: {fx: {burst, puff}, update(dt), draw(ctx, W, H, t), dispose?()}.
+export function createRaceGame(api, gameMeta, makeView) {
   const g = R.createRace();
-  const fx = new Particles();
   const P = (id) => g.players.get(id);
-  let L = { S: 1, ox: 0, oy: 0, panel: 0 };
-  const X = (x) => L.ox + x * L.S, Y = (y) => L.oy + y * L.S;
+  const view = makeView(g, api);
   let lastPadSound = 0;
 
   function resultsTable(rows) {
@@ -65,13 +65,13 @@ export function create(api) {
           const p = P(e.id);
           e.place === 1 ? api.sfx.fanfare() : api.sfx.win();
           api.popup(`${p.name} finishes ${ordinal(e.place)}!`, p.color);
-          fx.burst(p.x, p.y, '#fff', 30, 14);
+          view.fx.burst(p.x, p.y, '#fff', 30, 14);
           api.toPhone(e.id, { t: 'buzz', ms: [80, 50, 80] });
           sync = true;
           break;
         }
-        case 'item': api.sfx.power(); fx.burst(e.x, e.y, '#9ff', 14, 10); api.toPhone(e.id, { t: 'buzz', ms: 40 }); sync = true; break;
-        case 'box': fx.burst(e.x, e.y, '#9ff', 8, 8); break;
+        case 'item': api.sfx.power(); view.fx.burst(e.x, e.y, '#9ff', 14, 10); api.toPhone(e.id, { t: 'buzz', ms: 40 }); sync = true; break;
+        case 'box': view.fx.burst(e.x, e.y, '#9ff', 8, 8); break;
         case 'pad': {
           const now = performance.now();
           if (now - lastPadSound > 150) { api.sfx.boost(); lastPadSound = now; }
@@ -85,11 +85,11 @@ export function create(api) {
           api.toPhone(e.id, { t: 'buzz', ms: 300 });
           break;
         }
-        case 'boom': api.sfx.boom(); api.shake(9); fx.burst(e.x, e.y, '#ffb347', 30, 18, 0.7, 5); fx.burst(e.x, e.y, '#fff3', 16, 8, 0.9, 7); break;
+        case 'boom': api.sfx.boom(); api.shake(9); view.fx.burst(e.x, e.y, '#ffb347', 30, 18, 0.7, 5); view.fx.burst(e.x, e.y, '#fff3', 16, 8, 0.9, 7); break;
         case 'bump': {
           const s = Math.min(1, e.strength / 25);
           api.sfx.hit(s * 0.6);
-          fx.burst(e.x, e.y, '#fff', 6, 6);
+          view.fx.burst(e.x, e.y, '#fff', 6, 6);
           api.toPhone(e.a, { t: 'buzz', ms: 30 }); api.toPhone(e.b, { t: 'buzz', ms: 30 });
           break;
         }
@@ -119,7 +119,55 @@ export function create(api) {
     if (sync) api.sync();
   }
 
-  // ---------- drawing ----------
+
+  return {
+    meta: gameMeta,
+    debugState: g, // used by automated tests (tv.html?debug)
+    get phase() { return g.phase; },
+    get matchWinner() { return g.matchWinner; },
+    addPlayer: (id, name, color) => R.addPlayer(g, id, name, color),
+    removePlayer: (id) => R.removePlayer(g, id),
+    setConnected: (id, c) => R.setConnected(g, id, c),
+    input: (id, x, y) => R.setInput(g, id, x, y),
+    press(id) { handle([R.useItem(g, id)].filter(Boolean)); return null; },
+    canStart: () => R.canStart(g),
+    start() {
+      if (!R.startMatch(g)) return false;
+      api.banner(`<div class="big">Race 1 of ${R.RACES}</div><div class="sub">${esc(g.track.name)}</div>`, 1800);
+      return true;
+    },
+    toLobby: () => R.backToLobby(g),
+    update(dt) { handle(R.step(g, dt)); view.update(dt); },
+    draw: (ctx, W, H, t) => view.draw(ctx, W, H, t),
+    dispose: () => view.dispose?.(),
+
+    status(id) {
+      const p = P(id);
+      if (!p) return {};
+      const score = `${p.points} pts`;
+      const button = p.item ? R.ITEMS[p.item].icon : 'ITEM';
+      if (!p.inRace) return { score, badge: 'NEXT RACE', overlay: { title: 'Next race', sub: "You'll be on the grid for the next race." } };
+      const order = R.standings(g);
+      const pos = order.indexOf(p) + 1;
+      if (g.phase === 'roundover') {
+        const r = g.results?.find((x) => x.id === id);
+        return { score, badge: ordinal(pos), overlay: { title: `${r?.place === 1 ? '🏆 ' : ''}${ordinal(r?.place || pos)} place`, sub: `+${r?.points ?? 0} pts · ${p.points} total` } };
+      }
+      if (p.finished) return { score, badge: `🏁 ${ordinal(p.place)}`, badgeClass: 'good', button, overlay: { title: `🏁 You finished ${ordinal(p.place)}!`, sub: 'Waiting for the others…' } };
+      if (g.phase === 'countdown') return { score, badge: 'READY', button, overlay: null };
+      return { score, badge: `${ordinal(pos)} · Lap ${R.lapOf(p)}/${R.LAPS}`, badgeClass: pos === 1 ? 'good' : '', button, buttonOff: !p.item, overlay: null };
+    },
+  };
+}
+
+export const create = (api) => createRaceGame(api, meta, overheadView);
+
+// ---------- the overhead (whole track on one screen) view ----------
+function overheadView(g, api) {
+  const fx = new Particles();
+  const L = { S: 1, ox: 0, oy: 0, panel: 0 };
+  const X = (x) => L.ox + x * L.S, Y = (y) => L.oy + y * L.S;
+
   function drawTrack(ctx, t) {
     const tr = g.track, S = L.S;
     // Grass with mowing stripes.
@@ -294,25 +342,8 @@ export function create(api) {
   }
 
   return {
-    meta,
-    debugState: g, // used by automated tests (tv.html?debug)
-    get phase() { return g.phase; },
-    get matchWinner() { return g.matchWinner; },
-    addPlayer: (id, name, color) => R.addPlayer(g, id, name, color),
-    removePlayer: (id) => R.removePlayer(g, id),
-    setConnected: (id, c) => R.setConnected(g, id, c),
-    input: (id, x, y) => R.setInput(g, id, x, y),
-    press(id) { handle([R.useItem(g, id)].filter(Boolean)); return null; },
-    canStart: () => R.canStart(g),
-    start() {
-      if (!R.startMatch(g)) return false;
-      api.banner(`<div class="big">Race 1 of ${R.RACES}</div><div class="sub">${esc(g.track.name)}</div>`, 1800);
-      return true;
-    },
-    toLobby: () => R.backToLobby(g),
+    fx,
     update(dt) {
-      handle(R.step(g, dt));
-      // Dust on grass, smoke while spinning.
       for (const p of g.players.values()) {
         if (!p.inRace || Math.abs(p.speed) < 4) continue;
         if (!p.onTrack && Math.random() < 0.5) fx.puff(p.x - Math.cos(p.a) * 1.6, p.y - Math.sin(p.a) * 1.6, (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 3, g.track.name.startsWith('Desert') ? '#e8cf96' : '#c9b48a', 0.5, 3);
@@ -320,24 +351,6 @@ export function create(api) {
       }
       fx.update(dt);
     },
-
-    status(id) {
-      const p = P(id);
-      if (!p) return {};
-      const score = `${p.points} pts`;
-      const button = p.item ? R.ITEMS[p.item].icon : 'ITEM';
-      if (!p.inRace) return { score, badge: 'NEXT RACE', overlay: { title: 'Next race', sub: "You'll be on the grid for the next race." } };
-      const order = R.standings(g);
-      const pos = order.indexOf(p) + 1;
-      if (g.phase === 'roundover') {
-        const r = g.results?.find((x) => x.id === id);
-        return { score, badge: ordinal(pos), overlay: { title: `${r?.place === 1 ? '🏆 ' : ''}${ordinal(r?.place || pos)} place`, sub: `+${r?.points ?? 0} pts · ${p.points} total` } };
-      }
-      if (p.finished) return { score, badge: `🏁 ${ordinal(p.place)}`, badgeClass: 'good', button, overlay: { title: `🏁 You finished ${ordinal(p.place)}!`, sub: 'Waiting for the others…' } };
-      if (g.phase === 'countdown') return { score, badge: 'READY', button, overlay: null };
-      return { score, badge: `${ordinal(pos)} · Lap ${R.lapOf(p)}/${R.LAPS}`, badgeClass: pos === 1 ? 'good' : '', button, buttonOff: !p.item, overlay: null };
-    },
-
     draw(ctx, W, H, t) {
       L.panel = Math.max(170, Math.round(W * 0.2));
       const pad = Math.round(Math.min(W, H) * 0.02);
@@ -368,4 +381,3 @@ export function create(api) {
     },
   };
 }
-

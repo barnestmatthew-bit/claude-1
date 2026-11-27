@@ -83,8 +83,11 @@ The game is a plain website, so GitHub Pages can host it:
 ## Troubleshooting
 
 - **"No game with that code":** check the code on the TV. If the TV page was reloaded, give it a few seconds.
-- **A phone can't connect:** try switching it between Wi-Fi and mobile data. Some guest or
-  office Wi-Fi networks block direct device-to-device connections.
+- **A phone can't connect:** phones try two routes at once: **⚡ direct** (fastest) and
+  **📡 relay** (through a public message relay, which works even on Wi-Fi that blocks
+  device-to-device traffic, or on mobile data). The route in use shows at the top of the phone.
+  The TV lobby shows which routes it has under the room code (`direct ✓ · relay ✓`).
+  If both show ✗, the TV device has no internet.
 - **Phone screen locked mid-game:** unlock it. It reconnects to the same seat automatically.
 
 ## How it's built
@@ -101,8 +104,9 @@ The game is a plain website, so GitHub Pages can host it:
 | `public/games/brawl.js`, `race.js` | Each game's drawing, sounds and phone feedback |
 
 The TV page runs the game. Phones only send joystick and button input, so there's no lag
-fighting between devices. A free public PeerJS broker introduces the devices to each other,
-and after that the phones talk to the TV directly. Run the tests with `npm test`.
+fighting between devices. A free public PeerJS broker introduces the devices to each other so
+they can talk directly; if that's blocked, they talk through a public MQTT message relay
+instead (`public/mqtt.js`). The local server (`npm start`) runs its own broker and relay. Run the tests with `npm test`.
 
 ### Adding a game
 
