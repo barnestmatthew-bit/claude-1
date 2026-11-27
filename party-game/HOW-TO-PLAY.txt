@@ -1,0 +1,22 @@
+BLOB BRAWL - how to play
+========================
+
+ON A COMPUTER (laptop on HDMI, or cast to a Chromecast)
+1. Install Node.js (the "LTS" version) from https://nodejs.org - one time only.
+2. Double-click:
+     Windows: "Start Blob Brawl (Windows).bat"
+     Mac:     "Start Blob Brawl (Mac).command"
+              (first time: right-click it > Open > Open, because it's downloaded)
+3. The game opens in your browser. Put that on the TV:
+     - HDMI cable from the laptop, or
+     - Chrome menu (three dots) > Cast... > your TV > "Cast tab"
+   Press F for fullscreen.
+4. Everyone scans the QR code on the TV with their phone. Same Wi-Fi as the computer!
+5. If Windows asks about the firewall, click "Allow" (otherwise phones can't connect).
+6. Keep the black window open while you play. Close it to stop the game.
+
+Playing on the computer too? Click "I'm playing on this screen" for on-screen controls,
+or just join with your phone like everyone else.
+
+ON A PHONE PLUGGED INTO THE TV (no computer)
+This needs the game online. See README.md, "Putting it online".
