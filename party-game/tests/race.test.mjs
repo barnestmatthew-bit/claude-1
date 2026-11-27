@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import * as R from '../public/games/race-rules.js';
-import { TRACKS, SAMPLES, nearest } from '../public/games/race-tracks.js';
+
+// Which copy of the game to test: public (live) or beta (work in progress).
+const DIR = process.env.GAME_DIR || 'public';
+const R = await import(`../${DIR}/games/race-rules.js`);
+const { TRACKS, SAMPLES, nearest } = await import(`../${DIR}/games/race-tracks.js`);
 
 // Simple autopilot: steer toward a point a little further along the centerline.
 function autopilot(g, id, look = 14) {

@@ -16,6 +16,7 @@ import { ExpressPeerServer } from 'peer';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(__dirname, 'public');
+const BETA = path.join(__dirname, 'beta'); // work-in-progress copy, at /beta/
 const PORT = Number(process.env.PORT) || 3000;
 
 function lanAddress() {
@@ -29,12 +30,13 @@ const app = express();
 const server = http.createServer(app);
 
 // Tells the pages to use this server's broker, and which address phones should open.
-app.get('/config.json', (req, res) => {
+app.get(['/config.json', '/beta/config.json'], (req, res) => {
   const host = req.headers.host || '';
   const local = !host || /^(localhost|127\.|\[::1\])/.test(host);
-  const joinBase = process.env.PUBLIC_URL
+  const sub = req.path.startsWith('/beta/') ? 'beta/' : '';
+  const joinBase = (process.env.PUBLIC_URL
     ? process.env.PUBLIC_URL.replace(/\/?$/, '/')
-    : local ? `http://${lanAddress()}:${PORT}/` : `${req.protocol}://${host}/`;
+    : local ? `http://${lanAddress()}:${PORT}/` : `${req.protocol}://${host}/`) + sub;
   res.set('Cache-Control', 'no-store').json({
     joinBase,
     peer: { host: req.hostname, port: PORT, path: '/peerjs', secure: req.protocol === 'https' },
@@ -42,7 +44,9 @@ app.get('/config.json', (req, res) => {
 });
 app.use('/peerjs', ExpressPeerServer(server, { path: '/' }));
 app.get('/tv', (req, res) => res.redirect('/tv.html'));
-app.use(express.static(PUBLIC, { etag: false, setHeaders: (res) => res.set('Cache-Control', 'no-store') }));
+const noCache = { etag: false, setHeaders: (res) => res.set('Cache-Control', 'no-store') };
+app.use('/beta', express.static(BETA, noCache));
+app.use(express.static(PUBLIC, noCache));
 
 server.listen(PORT, () => {
   const ip = lanAddress();

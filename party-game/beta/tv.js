@@ -1,0 +1,408 @@
+// TV screen: the "console". Hosts the room, keeps the player list, and runs
+// whichever game is picked. Games live in ./games/ and share this interface:
+//   create(api) -> { meta, phase, matchWinner, addPlayer, removePlayer, setConnected,
+//                    input, press, canStart, start, toLobby, update, draw, status }
+import * as brawl from './games/brawl.js';
+import * as race from './games/race.js';
+import { COLORS } from './games/brawl-rules.js';
+import { Sfx } from './sfx.js';
+import { RoomManager } from './rooms.js';
+import { openPeer, wrapConn, config, PEER_PREFIX, sleep } from './net.js';
+import { setupStick, setupDash, keepAwake } from './pad.js';
+import { esc } from './fx.js';
+import qrcode from './vendor/qrcode.mjs';
+
+const GAMES = [brawl, race];
+
+// The work-in-progress copy labels itself, so nobody mixes it up with the live game.
+if (location.pathname.includes('/beta/')) document.body.classList.add('is-beta');
+
+const $ = (id) => document.getElementById(id);
+const canvas = $('game');
+const ctx = canvas.getContext('2d');
+const sfx = new Sfx();
+let roomCode = '';
+const leftAt = new Map(); // id -> time a player disconnected (lobby cleanup)
+
+// ---------- players (shared by every game) ----------
+const roster = new Map(); // id -> {id, name, color, connected}
+const order = [];
+const vipId = () => order.find((id) => roster.get(id)?.connected) ?? null;
+
+function addToRoster(id, name, connected) {
+  let p = roster.get(id);
+  const fresh = !p;
+  if (!p) {
+    const used = new Set([...roster.values()].map((q) => q.color));
+    p = { id, name, color: COLORS.find((c) => !used.has(c)) || COLORS[roster.size % COLORS.length], connected };
+    roster.set(id, p);
+    order.push(id);
+  }
+  p.name = name;
+  p.connected = connected;
+  game.addPlayer(id, name, p.color);
+  game.setConnected(id, connected);
+  return fresh;
+}
+function removeFromRoster(id) {
+  roster.delete(id);
+  order.splice(order.indexOf(id), 1);
+  game.removePlayer(id);
+}
+
+// ---------- the current game ----------
+const popups = [];
+let shake = 0;
+const api = {
+  sfx,
+  banner: (html, ms, cls) => banner(html, ms, cls),
+  clearBanner: () => clearBanner(),
+  popup: (text, color) => popups.push({ text, color, t: 2 }),
+  shake: (v) => { shake = Math.max(shake, v); },
+  toPhone: (id, msg) => (id === localId ? onLocal(msg) : toPhone(id, msg)),
+  sync: () => syncPhones(),
+  roomCode: () => roomCode,
+};
+let game = null;
+function pickGame(id) {
+  if (game && game.phase !== 'lobby') return;
+  const mod = GAMES.find((m) => m.meta.id === id) || GAMES[0];
+  game = mod.create(api);
+  for (const id2 of order) { const p = roster.get(id2); game.addPlayer(p.id, p.name, p.color); game.setConnected(p.id, p.connected); }
+  try { sessionStorage.setItem('bb-game', mod.meta.id); } catch { /* ignore */ }
+  renderLobby();
+  syncPhones();
+}
+
+// ---------- networking ----------
+// The room logic runs right here in the TV's browser. Phones connect to this
+// page directly (WebRTC); `hostWs` is how the room talks back to the TV itself.
+const rm = new RoomManager();
+const hostWs = { readyState: 1, send: (s) => onMessage(JSON.parse(s)), close() {} };
+const send = (m) => rm.handle(hostWs, m);
+const toPhone = (id, msg) => send({ t: 'to', id, msg });
+let peer = null;
+const links = new Set(); // open phone connections
+
+function netStatus(text) {
+  $('conn').textContent = text || '';
+  $('conn').classList.toggle('hidden', !text);
+}
+
+async function startHosting() {
+  const saved = sessionStorage.getItem('bb-room');
+  let code = saved || rm.newCode();
+  let reclaimTries = saved ? 4 : 0; // after a refresh, wait for our old code to free up
+  netStatus('Connecting…');
+  for (;;) {
+    try { peer = await openPeer(PEER_PREFIX + code); break; }
+    catch (e) {
+      if (e.type === 'unavailable-id') {
+        if (reclaimTries-- > 0) await sleep(2500); else code = rm.newCode();
+        continue;
+      }
+      netStatus("Can't reach the game network — check this device's internet. Retrying…");
+      await sleep(3000);
+    }
+  }
+  netStatus('');
+  rm.handle(hostWs, { t: 'host', code });
+
+  peer.on('connection', (c) => c.on('open', () => attach(c)));
+  peer.on('disconnected', reconnectBroker);
+  peer.on('open', () => netStatus(''));
+  peer.on('error', (e) => { if (['network', 'server-error', 'socket-error', 'socket-closed'].includes(e.type)) reconnectBroker(); });
+
+  const localName = sessionStorage.getItem('bb-local-name');
+  if (localName) joinLocal(localName);
+}
+
+// Lost touch with the broker: games in progress keep working, but new phones can't join until it's back.
+let reconnecting = false;
+async function reconnectBroker() {
+  if (reconnecting || peer.destroyed) return;
+  reconnecting = true;
+  netStatus('Reconnecting… (players already in can keep playing)');
+  while (peer.disconnected && !peer.destroyed) {
+    try { peer.reconnect(); } catch { /* retry */ }
+    await sleep(3000);
+  }
+  reconnecting = false;
+  if (!peer.disconnected) netStatus('');
+}
+
+function attach(c) {
+  const w = wrapConn(c);
+  w.lastSeen = performance.now();
+  w.conn = c;
+  links.add(w);
+  c.on('data', (d) => {
+    w.lastSeen = performance.now();
+    let m;
+    try { m = JSON.parse(d); } catch { return; }
+    rm.handle(w, m);
+  });
+  const gone = () => { if (links.delete(w)) rm.disconnect(w); };
+  c.on('close', gone);
+  c.on('error', gone);
+}
+
+// Phones send input at least twice a second. If one goes quiet (screen locked,
+// walked out of Wi-Fi), drop it; it rejoins its seat when it comes back.
+setInterval(() => {
+  const now = performance.now();
+  for (const w of links) {
+    if (now - w.lastSeen > 6000) { links.delete(w); rm.disconnect(w); w.conn.close(); }
+  }
+}, 1000);
+
+async function showJoinInfo() {
+  const cfg = await config();
+  const base = cfg.joinBase || new URL('./', location.href).href;
+  const full = `${base}?room=${roomCode}`;
+  $('join-url').textContent = base.replace(/^https?:\/\//, '').replace(/\/$/, '');
+  const qr = qrcode(0, 'M');
+  qr.addData(full);
+  qr.make();
+  $('qr').innerHTML = qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
+}
+
+
+async function onMessage(m) {
+  switch (m.t) {
+    case 'room':
+      roomCode = m.code;
+      sessionStorage.setItem('bb-room', roomCode);
+      $('room-code').textContent = roomCode;
+      showJoinInfo();
+      break;
+    case 'join': {
+      const fresh = addToRoster(m.id, m.name, m.connected !== false);
+      leftAt.delete(m.id);
+      if (fresh && !m.rejoin) sfx.join();
+      renderLobby(); syncPhones();
+      break;
+    }
+    case 'leave': {
+      const p = roster.get(m.id);
+      if (p) { p.connected = false; game.setConnected(m.id, false); }
+      leftAt.set(m.id, performance.now());
+      renderLobby(); syncPhones();
+      break;
+    }
+    case 'in': game.input(m.id, m.x, m.y); break;
+    case 'dash': press(m.id); break; // the action button
+    case 'start': if (m.id === vipId()) tryStart(); break;
+    case 'again': if (m.id === vipId() && game.phase === 'matchover') tryStart(); break;
+    case 'lobby': if (m.id === vipId() && game.phase === 'matchover') toLobby(); break;
+    case 'pick': if (m.id === vipId()) pickGame(m.game); break;
+  }
+}
+
+function press(id) {
+  const r = game.press(id);
+  if (r && r.cooldown) api.toPhone(id, { t: 'cooldown', ms: r.cooldown });
+}
+
+function tryStart() {
+  if (!game.canStart()) return;
+  sfx.unlock();
+  clearBanner(); // games may put up their own banner as they start
+  game.start();
+  renderLobby(); syncPhones();
+}
+function toLobby() {
+  game.toLobby(); clearBanner(); renderLobby(); syncPhones();
+}
+
+// Tell every phone what it should show.
+function syncPhones() {
+  if (!game) return;
+  const vip = vipId();
+  const phase = game.phase;
+  const meta = game.meta;
+  const winner = game.matchWinner != null ? roster.get(game.matchWinner) : null;
+  for (const p of roster.values()) {
+    const st = phase === 'lobby' || phase === 'matchover' ? {} : game.status(p.id) || {};
+    api.toPhone(p.id, {
+      t: 'you', name: p.name, color: p.color, vip: p.id === vip, phase,
+      game: { id: meta.id, name: meta.name, emoji: meta.emoji, stick: meta.stick, stickLabel: meta.stickLabel, stickHint: meta.stickHint },
+      games: GAMES.map((m) => ({ id: m.meta.id, name: m.meta.name, emoji: m.meta.emoji })),
+      button: st.button || meta.button, buttonOff: !!st.buttonOff,
+      score: st.score || '', badge: st.badge || (phase === 'lobby' && p.id === vip ? 'VIP' : ''), badgeClass: st.badgeClass || '',
+      overlay: st.overlay || null,
+      canStart: game.canStart(), players: roster.size,
+      matchWinner: winner ? winner.name : null, youWon: winner === p,
+    });
+  }
+}
+
+// ---------- lobby UI ----------
+function renderLobby() {
+  if (!game) return;
+  const inLobby = game.phase === 'lobby';
+  $('lobby').classList.toggle('hidden', !inLobby);
+  document.body.classList.toggle('in-lobby', inLobby);
+  if (!inLobby) return;
+  const vip = vipId();
+  const picker = $('game-pick');
+  picker.innerHTML = '';
+  for (const m of GAMES) {
+    const b = document.createElement('button');
+    b.className = `game-card${m.meta.id === game.meta.id ? ' on' : ''}`;
+    b.innerHTML = `<span class="g-emoji">${m.meta.emoji}</span><span><b>${esc(m.meta.name)}</b><small>${esc(m.meta.tagline)}</small></span>`;
+    b.onclick = () => pickGame(m.meta.id);
+    picker.appendChild(b);
+  }
+  $('howto').innerHTML = game.meta.howto;
+  const list = $('player-list');
+  list.innerHTML = '';
+  for (const id of order) {
+    const p = roster.get(id);
+    const li = document.createElement('li');
+    li.className = p.connected ? '' : 'away';
+    li.innerHTML = `<span class="dot" style="background:${p.color}"></span><span class="pname"></span>${id === vip ? '<span class="vip">VIP</span>' : ''}${p.connected ? '' : '<span class="muted">reconnecting…</span>'}`;
+    li.querySelector('.pname').textContent = p.name;
+    list.appendChild(li);
+  }
+  const n = roster.size;
+  $('count').textContent = n ? `${n}/8` : '';
+  $('lobby-hint').innerHTML = !n
+    ? 'Waiting for players to join…'
+    : `<b>${esc(roster.get(vip)?.name || '')}</b>${vip === localId ? ' (VIP) taps <b>START</b> below' : ' (VIP) can pick the game and press <b>START</b> on their phone'}${n === 1 ? ' — or wait for friends!' : ''}`;
+  $('start-btn').disabled = !game.canStart();
+  $('local-join').classList.toggle('hidden', localId !== null || !$('local-form').classList.contains('hidden'));
+  if (localId !== null) $('local-form').classList.add('hidden');
+}
+
+// ---------- banners ----------
+let bannerUntil = 0;
+function banner(html, ms = 1500, cls = '') {
+  const b = $('banner');
+  b.className = `banner ${cls}`;
+  b.innerHTML = html;
+  bannerUntil = ms ? performance.now() + ms : Infinity;
+}
+function clearBanner() { bannerUntil = 0; $('banner').classList.add('hidden'); }
+
+// ---------- the player holding this screen (phone plugged into the TV) ----------
+let localId = null;
+const localWs = { readyState: 1, send: (s) => onLocal(JSON.parse(s)), close() { localId = null; $('local-pad').classList.add('hidden'); } };
+const localStick = setupStick($('l-zone'), $('l-base'), $('l-knob'), { max: 50 });
+const localCooldown = setupDash($('l-dash'), $('l-ring'), () => { if (localId !== null) press(localId); });
+
+function joinLocal(name) {
+  sessionStorage.setItem('bb-local-name', name);
+  rm.handle(localWs, { t: 'join', code: roomCode, name, cid: 'this-screen' });
+}
+function onLocal(m) {
+  if (m.t === 'joined') { localId = m.id; $('local-pad').classList.remove('hidden'); renderLobby(); }
+  if (m.t === 'buzz') navigator.vibrate?.(m.ms);
+  if (m.t === 'cooldown') localCooldown(m.ms);
+  if (m.t === 'you') {
+    $('local-pad').style.setProperty('--me', m.color);
+    $('l-label').textContent = m.button;
+    $('l-dash').classList.toggle('off', m.buttonOff);
+  }
+  if (m.t === 'kicked' || m.t === 'error') localWs.close();
+}
+
+$('local-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const name = $('local-name').value.trim();
+  if (!name) return;
+  bigScreen();
+  joinLocal(name);
+});
+$('local-join').addEventListener('click', () => {
+  $('local-join').classList.add('hidden');
+  $('local-form').classList.remove('hidden');
+  $('local-name').value = sessionStorage.getItem('bb-local-name') || '';
+  $('local-name').focus();
+});
+$('start-btn').addEventListener('click', () => { bigScreen(); tryStart(); });
+$('again-btn').addEventListener('click', () => tryStart());
+$('lobby-btn').addEventListener('click', () => toLobby());
+$('fs-btn').addEventListener('click', () => bigScreen(true));
+
+// Fullscreen + landscape + screen stays on: what you want on a phone plugged into a TV.
+function bigScreen(toggle = false) {
+  sfx.unlock();
+  keepAwake();
+  const el = document.documentElement;
+  if (document.fullscreenElement) { if (toggle) document.exitFullscreen(); return; }
+  const req = el.requestFullscreen || el.webkitRequestFullscreen;
+  if (!req) return; // iPhone Safari: no fullscreen for pages (Add to Home Screen gets close)
+  Promise.resolve(req.call(el))
+    .then(() => screen.orientation?.lock?.('landscape'))
+    .catch(() => {});
+}
+
+// ---------- drawing ----------
+let W = 0, H = 0, dpr = 1;
+function resize() {
+  dpr = Math.min(2, window.devicePixelRatio || 1);
+  W = innerWidth; H = innerHeight;
+  canvas.width = W * dpr; canvas.height = H * dpr;
+  canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+}
+addEventListener('resize', resize);
+resize();
+
+// ---------- main loop ----------
+let last = performance.now();
+let lastSync = 0;
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  if (localId !== null) game.input(localId, localStick.x, localStick.y);
+  game.update(dt);
+
+  for (const p of popups) p.t -= dt * 0.8;
+  while (popups.length && popups[0].t <= 0) popups.shift();
+  if (popups.length > 4) popups.shift();
+  shake *= Math.exp(-dt * 12); if (shake < 0.3) shake = 0;
+  if (now > bannerUntil) $('banner').classList.add('hidden');
+
+  // Lobby: forget players who left more than 20s ago.
+  if (game.phase === 'lobby') {
+    for (const [id, at] of leftAt) {
+      if (now - at > 20000) { removeFromRoster(id); leftAt.delete(id); send({ t: 'kick', id }); renderLobby(); syncPhones(); }
+    }
+  }
+  if (now - lastSync > (game.meta.syncEvery || 3000)) { lastSync = now; syncPhones(); }
+  $('match-actions').classList.toggle('hidden', game.phase !== 'matchover');
+
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (shake) ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
+  game.draw(ctx, W, H, now / 1000);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  popups.forEach((p, i) => {
+    ctx.globalAlpha = Math.min(1, p.t);
+    ctx.font = `800 ${Math.round(H * 0.032)}px system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.lineWidth = 5; ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(0,0,0,0.6)';
+    ctx.strokeText(p.text, W / 2, H - H * 0.09 - i * H * 0.045);
+    ctx.fillStyle = p.color;
+    ctx.fillText(p.text, W / 2, H - H * 0.09 - i * H * 0.045);
+  });
+  ctx.globalAlpha = 1;
+  requestAnimationFrame(frame);
+}
+
+// ---------- keyboard / mouse on the TV computer ----------
+addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT') return;
+  sfx.unlock();
+  if (e.key === 'Enter') tryStart();
+  if (e.key === 'Escape' && game.phase === 'matchover') toLobby();
+  if (e.key === 'f' || e.key === 'F') document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.();
+});
+addEventListener('pointerdown', () => { sfx.unlock(); $('sound-hint').classList.add('hidden'); });
+
+let savedGame = null;
+try { savedGame = sessionStorage.getItem('bb-game'); } catch { /* ignore */ }
+pickGame(savedGame || GAMES[0].meta.id);
+if (new URLSearchParams(location.search).has('debug')) window.__console = { get game() { return game; }, roster };
+startHosting();
+requestAnimationFrame(frame);

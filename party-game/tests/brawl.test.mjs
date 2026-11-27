@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createGame, addPlayer, setInput, dash, step, startMatch, vipId, setConnected, WINS_TO_WIN, ARENA_START } from '../public/games/brawl-rules.js';
+
+// Which copy of the game to test: public (live) or beta (work in progress).
+const DIR = process.env.GAME_DIR || 'public';
+const { createGame, addPlayer, setInput, dash, step, startMatch, vipId, setConnected, WINS_TO_WIN, ARENA_START } = await import(`../${DIR}/games/brawl-rules.js`);
 
 const run = (g, secs, dt = 1 / 60) => { const ev = []; for (let t = 0; t < secs; t += dt) ev.push(...step(g, dt)); return ev; };
 

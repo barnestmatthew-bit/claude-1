@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#07060f">
+<title>Couch Clash · TV</title>
+<link rel="stylesheet" href="./style.css">
+</head>
+<body class="tv">
+<canvas id="game"></canvas>
+
+<div id="lobby" class="overlay">
+  <h1 class="logo">COUCH<span>CLASH</span></h1>
+  <div id="game-pick" class="game-pick"></div>
+  <div class="lobby-grid">
+    <div class="join-card">
+      <div id="qr" class="qr"></div>
+      <div class="join-text">
+        <div class="muted">Scan with your phone, or go to</div>
+        <div id="join-url" class="url">…</div>
+        <div class="muted">and enter code</div>
+        <div id="room-code" class="code">····</div>
+      </div>
+    </div>
+    <div class="players-card">
+      <h2>Players <span id="count" class="muted"></span></h2>
+      <ul id="player-list"></ul>
+      <p id="lobby-hint" class="hint">Waiting for players to join…</p>
+      <div class="lobby-actions">
+        <button id="start-btn" class="big-btn small" disabled>START</button>
+        <button id="local-join" class="ghost-btn">🎮 I'm playing on this screen</button>
+        <form id="local-form" class="local-form hidden">
+          <input id="local-name" maxlength="12" placeholder="Your name" autocomplete="nickname">
+          <button class="ghost-btn" type="submit">Join</button>
+        </form>
+        <button id="fs-btn" class="ghost-btn" title="Fullscreen">⛶</button>
+      </div>
+    </div>
+  </div>
+  <p id="howto" class="howto"></p>
+</div>
+
+<div id="banner" class="banner hidden"></div>
+<div id="match-actions" class="match-actions hidden">
+  <button id="again-btn" class="big-btn small">PLAY AGAIN</button>
+  <button id="lobby-btn" class="ghost-btn">Back to lobby</button>
+</div>
+
+<!-- On-screen controls for whoever holds this screen (e.g. a phone plugged into the TV). -->
+<div id="local-pad" class="local-pad hidden">
+  <div id="l-zone" class="l-zone"><div id="l-base" class="stick-base"><div id="l-knob" class="stick-knob"></div></div></div>
+  <button id="l-dash" class="dash-btn l-dash"><svg viewBox="0 0 100 100" class="cool"><circle id="l-ring" cx="50" cy="50" r="46"/></svg><span id="l-label">DASH</span></button>
+</div>
+
+<div id="sound-hint" class="sound-hint">Tap anywhere to turn on sound · F for fullscreen</div>
+<div id="conn" class="conn hidden"></div>
+
+<script src="./vendor/peerjs.min.js"></script>
+<script type="module" src="./tv.js"></script>
+</body>
+</html>

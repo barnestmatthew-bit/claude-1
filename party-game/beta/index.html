@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0d0b1e">
+<title>Couch Clash · Controller</title>
+<link rel="stylesheet" href="./style.css">
+</head>
+<body class="phone">
+
+<form id="join" class="screen join-screen">
+  <h1 class="logo small">COUCH<span>CLASH</span></h1>
+  <label>Your name<input id="name" maxlength="12" autocomplete="nickname" placeholder="e.g. Sam" required></label>
+  <label>Room code<input id="code" maxlength="4" autocapitalize="characters" autocomplete="off" placeholder="ABCD" required></label>
+  <button id="join-btn" type="submit" class="big-btn">JOIN</button>
+  <p id="join-error" class="error"></p>
+  <p class="muted tip">The 4-letter code is on the TV.</p>
+</form>
+
+<div id="pad" class="screen pad hidden">
+  <header class="pad-top">
+    <span id="me-dot" class="dot"></span>
+    <span id="me-name"></span>
+    <span id="me-score" class="muted"></span>
+    <span id="me-status" class="status"></span>
+  </header>
+  <div class="pad-body">
+    <div id="stick-zone" class="stick-zone">
+      <div id="stick-base" class="stick-base"><div id="stick-knob" class="stick-knob"></div></div>
+      <span class="zone-label"><span id="stick-label">MOVE</span><br><small id="stick-hint">drag anywhere here</small></span>
+    </div>
+    <div class="dash-zone">
+      <button id="dash" class="dash-btn"><svg viewBox="0 0 100 100" class="cool"><circle id="cool-ring" cx="50" cy="50" r="46"/></svg><span id="btn-label">DASH</span></button>
+    </div>
+  </div>
+
+  <div id="msg" class="pad-msg hidden">
+    <div id="msg-title" class="msg-title"></div>
+    <div id="msg-sub" class="msg-sub"></div>
+    <div id="msg-games" class="msg-games hidden"></div>
+    <button id="msg-btn" class="big-btn hidden"></button>
+    <button id="msg-btn2" class="link-btn hidden"></button>
+  </div>
+</div>
+
+<div id="conn" class="conn hidden">Reconnecting…</div>
+<script src="./vendor/peerjs.min.js"></script>
+<script type="module" src="./controller.js"></script>
+</body>
+</html>

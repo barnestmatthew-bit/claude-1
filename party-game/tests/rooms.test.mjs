@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { RoomManager, MAX_PLAYERS } from '../public/rooms.js';
+
+// Which copy of the game to test: public (live) or beta (work in progress).
+const DIR = process.env.GAME_DIR || 'public';
+const { RoomManager, MAX_PLAYERS } = await import(`../${DIR}/rooms.js`);
 
 function fakeWs() { const ws = { readyState: 1, sent: [], send(s) { this.sent.push(JSON.parse(s)); }, close() { this.readyState = 3; } }; return ws; }
 const last = (ws, t) => ws.sent.filter((m) => m.t === t).at(-1);
