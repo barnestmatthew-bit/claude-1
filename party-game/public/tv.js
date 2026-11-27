@@ -7,7 +7,7 @@ import * as race from './games/race.js';
 import { COLORS } from './games/brawl-rules.js';
 import { Sfx } from './sfx.js';
 import { RoomManager } from './rooms.js';
-import { openPeer, wrapConn, config, PEER_PREFIX, sleep, relayHost } from './net.js';
+import { openPeer, wrapConn, config, PEER_PREFIX, sleep, relayHost, VERSION } from './net.js';
 import { setupStick, setupDash, keepAwake } from './pad.js';
 import { esc } from './fx.js';
 import qrcode from './vendor/qrcode.mjs';
@@ -143,7 +143,7 @@ function updateNetLine() {
     el.textContent = '⚠ Connecting to the game network… check this device has internet';
     el.className = 'net-line bad';
   } else {
-    el.textContent = `Connection: direct ${directUp ? '✓' : '✗'} · relay ${relays ? '✓' : '✗'}`;
+    el.textContent = `Connection: direct ${directUp ? '✓' : '✗'} · relay ${relays ? '✓' : '✗'} ${relays}/${relay.total()} · ${VERSION}`;
     el.className = 'net-line';
   }
 }

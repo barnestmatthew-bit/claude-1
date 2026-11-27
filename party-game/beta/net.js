@@ -12,6 +12,9 @@ import { Mqtt } from './mqtt.js';
 
 export const PEER_PREFIX = 'blobbrawl-v1-';
 
+// Shown on the TV and phones, so we can tell when a device has an old copy cached.
+export const VERSION = 'v4';
+
 let cfgPromise = null;
 export function config() {
   cfgPromise ||= fetch('./config.json', { cache: 'no-store' })
@@ -87,7 +90,8 @@ export function relayHost(code, onLink) {
   const T = topicBase(code);
   const links = new Map(); // `${relayIndex}:${pid}` -> RelayLink
   const live = new Set();
-  relayUrls().then((urls) => urls.forEach((url, i) => listen(url, i)));
+  let total = 0;
+  relayUrls().then((urls) => { total = urls.length; urls.forEach((url, i) => listen(url, i)); });
 
   async function listen(url, i) {
     for (;;) {
@@ -123,12 +127,12 @@ export function relayHost(code, onLink) {
       await sleep(2000);
     }
   }
-  return { count: () => live.size };
+  return { count: () => live.size, total: () => total };
 }
 
 // Phone side: reach the TV through whichever relay answers first.
-// Resolves with a RelayLink, or rejects with {type: 'relay-unreachable' | 'no-host'}.
-export async function relayJoin(code, timeout = 7000) {
+// Resolves with a RelayLink, or rejects with {type: 'relay-unreachable' | 'no-host', reached, total}.
+export async function relayJoin(code, timeout = 15000) {
   const urls = await relayUrls();
   const T = topicBase(code);
   const pid = Math.random().toString(36).slice(2, 12);
@@ -140,12 +144,12 @@ export async function relayJoin(code, timeout = 7000) {
       for (const c of clients) if (!winner || c !== winner.m) c.close();
       if (err) reject(err);
     };
-    const timer = setTimeout(() => finish({ type: reached ? 'no-host' : 'relay-unreachable' }), timeout);
+    const timer = setTimeout(() => finish({ type: reached ? 'no-host' : 'relay-unreachable', reached, total: urls.length }), timeout);
     urls.forEach(async (url) => {
       const m = new Mqtt(url);
       clients.push(m);
-      try { await m.connect(timeout - 500); } catch {
-        if (++failed === urls.length) finish({ type: 'relay-unreachable' });
+      try { await m.connect(Math.min(10000, timeout - 1000)); } catch {
+        if (++failed === urls.length) finish({ type: 'relay-unreachable', reached: 0, total: urls.length });
         return;
       }
       if (winner) { m.close(); return; }

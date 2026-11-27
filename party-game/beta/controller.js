@@ -1,5 +1,5 @@
 // Phone controller: joystick + dash button, plus lobby / status screens.
-import { openPeer, PEER_PREFIX, sleep, relayJoin } from './net.js';
+import { openPeer, PEER_PREFIX, sleep, relayJoin, VERSION } from './net.js';
 import { setupStick, setupDash, keepAwake } from './pad.js';
 
 const $ = (id) => document.getElementById(id);
@@ -60,9 +60,13 @@ function bothRoutes(code) {
       chosen = l;
       resolve(l);
     };
-    const failed = (e) => { errs.push(e?.type || 'error'); if (++failures === 2 && !chosen) reject(errs); };
-    direct.then((l) => { directDone = true; take(l); }, (e) => { directDone = true; failed(e); });
-    viaRelay.then((l) => (directDone ? take(l) : setTimeout(() => take(l), 1500)), failed);
+    const failed = (route, e) => {
+      errs.push({ route, type: e?.type || 'error', reached: e?.reached, total: e?.total });
+      progress(route === 'direct' ? 'Direct route failed, waiting for relay…' : 'Relay failed, waiting for direct…');
+      if (++failures === 2 && !chosen) reject(errs);
+    };
+    direct.then((l) => { directDone = true; take(l); }, (e) => { directDone = true; failed('direct', e); });
+    viaRelay.then((l) => (directDone ? take(l) : setTimeout(() => take(l), 1500)), (e) => failed('relay', e));
   });
 }
 
@@ -82,9 +86,22 @@ async function connect() {
   } catch (errs) {
     if (seated) { hostHere = false; render(); retry(); return; }
     const list = Array.isArray(errs) ? errs : [];
-    if (list.includes('no-host')) joinFailed(`No game with code ${want.code}. Check the code on the TV.`);
-    else if (list.includes('relay-unreachable') && !list.includes('timeout')) joinFailed("Can't reach the game network. Check this phone's internet connection.");
-    else joinFailed("Couldn't reach the TV. Make sure the game is open on the TV, then try again.");
+    const direct = list.find((e) => e.route === 'direct') || {};
+    const relay = list.find((e) => e.route === 'relay') || {};
+    // One automatic retry (slow networks often get through the second time),
+    // unless both routes agree there's no such game.
+    if (!want.retried && !(relay.type === 'no-host' && direct.type === 'no-host')) {
+      want.retried = true;
+      progress('Still trying…');
+      setTimeout(() => { if (joined === want) connect(); }, 1000);
+      return;
+    }
+    const detail = `Details (${VERSION}): direct: ${direct.type || '?'} · relay: ${relay.type || '?'}${relay.total ? ` (reached ${relay.reached || 0}/${relay.total} servers)` : ''}`;
+    let reason;
+    if (relay.type === 'no-host' && direct.type === 'no-host') reason = `No game with code ${want.code}. Check the code on the TV.`;
+    else if (relay.type === 'relay-unreachable' && direct.type !== 'no-host' && direct.type !== 'timeout') reason = "Can't reach the game network. Check this phone's internet connection (try switching Wi-Fi ↔ mobile data).";
+    else reason = `Couldn't reach the TV for game ${want.code}. Check the code, make sure the TV page is open, then try again.`;
+    joinFailed(reason, detail);
   } finally {
     connecting = false;
   }
@@ -101,7 +118,11 @@ async function retry() {
   connect();
 }
 
-function joinFailed(reason) {
+function progress(text) { $('join-progress').textContent = text; }
+
+function joinFailed(reason, detail = '') {
+  progress('');
+  $('join-detail').textContent = detail;
   joined = null;
   conn?.close(); conn = null;
   $('join-error').textContent = reason;
@@ -115,6 +136,7 @@ function joinFailed(reason) {
 function onMessage(m) {
   switch (m.t) {
     case 'joined':
+      progress('');
       seated = true;
       hostHere = true;
       store.set('bb-code', m.code);
@@ -142,11 +164,14 @@ $('join').addEventListener('submit', (e) => {
   if (!name || code.length !== 4) { $('join-error').textContent = 'Enter your name and the 4-letter code.'; return; }
   store.set('bb-name', name);
   $('join-error').textContent = '';
+  $('join-detail').textContent = '';
+  progress('Connecting to the TV…');
   $('join-btn').disabled = true;
   $('join-btn').textContent = 'Connecting…';
   seated = false;
   joined = { name, code };
   connect();
+  setTimeout(() => { if (joined && !seated && !$('join-error').textContent) progress('Connecting… (slow network, hang on)'); }, 6000);
 });
 $('code').addEventListener('input', (e) => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z]/g, ''); });
 
@@ -245,3 +270,5 @@ document.addEventListener('visibilitychange', () => {
   if (!conn || !conn.open) retry(); // phone was asleep: reconnect
 });
 document.addEventListener('contextmenu', (e) => e.preventDefault());
+
+$('version').textContent = VERSION;

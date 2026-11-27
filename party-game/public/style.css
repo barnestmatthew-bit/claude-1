@@ -131,3 +131,6 @@ body.in-lobby .local-pad { display: none; }
 .net-line { font-size: max(11px, 1.6vh); color: var(--muted); }
 .net-line.bad { color: #ffb347; font-weight: 700; }
 .route { font-size: 11px; color: var(--muted); font-weight: 600; }
+
+.progress { color: var(--accent2); min-height: 1.2em; margin: 0; font-weight: 700; }
+.detail { color: var(--muted); font-size: 12px; margin: 0; min-height: 1em; }

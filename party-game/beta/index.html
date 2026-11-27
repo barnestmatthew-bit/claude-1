@@ -16,8 +16,10 @@
   <label>Your name<input id="name" maxlength="12" autocomplete="nickname" placeholder="e.g. Sam" required></label>
   <label>Room code<input id="code" maxlength="4" autocapitalize="characters" autocomplete="off" placeholder="ABCD" required></label>
   <button id="join-btn" type="submit" class="big-btn">JOIN</button>
+  <p id="join-progress" class="progress"></p>
   <p id="join-error" class="error"></p>
-  <p class="muted tip">The 4-letter code is on the TV.</p>
+  <p id="join-detail" class="detail"></p>
+  <p class="muted tip">The 4-letter code is on the TV. <span id="version"></span></p>
 </form>
 
 <div id="pad" class="screen pad hidden">
