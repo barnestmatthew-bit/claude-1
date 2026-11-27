@@ -1,6 +1,6 @@
 // Turbo Tumble on the TV: drawing, sound and phone feedback around race-rules.js.
 import * as R from './race-rules.js';
-import { WORLD_W, WORLD_H } from './race-tracks.js';
+import { WORLD_W, WORLD_H, edgeLine } from './race-tracks.js';
 import { Particles, shade, esc, ordinal } from '../fx.js';
 
 export const meta = {
@@ -16,21 +16,8 @@ export const meta = {
   syncEvery: 1000,
 };
 
-// Scenery (bushes, rocks) per track; shared with the 3D view, placed off the tarmac. Seeded so it doesn't jump around.
-const sceneryCache = new Map();
-export function scenery(track) {
-  if (sceneryCache.has(track.name)) return sceneryCache.get(track.name);
-  let seed = track.name.length * 9301;
-  const rnd = () => ((seed = (seed * 9301 + 49297) % 233280) / 233280);
-  const list = [];
-  for (let tries = 0; list.length < 46 && tries < 2000; tries++) {
-    const x = rnd() * WORLD_W, y = rnd() * WORLD_H;
-    const clear = track.pts.every((p) => Math.hypot(p.x - x, p.y - y) > track.width / 2 + 3.5);
-    if (clear) list.push({ x, y, r: 1.2 + rnd() * 1.8, k: rnd() });
-  }
-  sceneryCache.set(track.name, list);
-  return list;
-}
+// Scenery comes with the track (race-tracks.js); kept as a function for the views.
+export const scenery = (track) => track.scenery;
 
 // The race itself: rules, sounds, phone feedback. `makeView(g, api)` supplies the
 // picture: {fx: {burst, puff}, update(dt), draw(ctx, W, H, t), dispose?()}.
@@ -70,7 +57,25 @@ export function createRaceGame(api, gameMeta, makeView) {
           sync = true;
           break;
         }
-        case 'item': api.sfx.power(); view.fx.burst(e.x, e.y, '#9ff', 14, 10); api.toPhone(e.id, { t: 'buzz', ms: 40 }); sync = true; break;
+        case 'item': api.sfx.roulette(); view.fx.burst(e.x, e.y, '#9ff', 14, 10); api.toPhone(e.id, { t: 'buzz', ms: 40 }); sync = true; break;
+        case 'itemready': api.sfx.power(); api.toPhone(e.id, { t: 'buzz', ms: [30, 40, 30] }); sync = true; break;
+        case 'wall': {
+          const s = Math.min(1, e.strength / 25);
+          api.sfx.thud(s);
+          view.fx.burst(e.x, e.y, '#ffd9a0', Math.round(4 + s * 10), 6);
+          api.toPhone(e.id, { t: 'buzz', ms: Math.round(30 + s * 90) });
+          break;
+        }
+        case 'bounce': api.sfx.tick(); break;
+        case 'blocked': {
+          const p = P(e.id);
+          api.sfx.shieldHit();
+          view.fx.burst(e.x, e.y, '#8fd3ff', 20, 10);
+          api.popup(`${p.name}'s shield blocked it!`, p.color);
+          api.toPhone(e.id, { t: 'buzz', ms: 80 });
+          sync = true;
+          break;
+        }
         case 'box': view.fx.burst(e.x, e.y, '#9ff', 8, 8); break;
         case 'pad': {
           const now = performance.now();
@@ -81,11 +86,17 @@ export function createRaceGame(api, gameMeta, makeView) {
         case 'spin': {
           const p = P(e.id), by = e.by != null && e.by !== e.id ? P(e.by) : null;
           api.sfx.skid();
-          if (by) api.popup(`${by.name} ${e.cause === 'oil' ? 'oiled' : 'bombed'} ${p.name}!`, by.color);
+          const verb = { oil: 'oiled', bomb: 'bombed', missile: 'sniped', shock: 'shocked' }[e.cause] || 'hit';
+          if (by) api.popup(`${by.name} ${verb} ${p.name}!`, by.color);
           api.toPhone(e.id, { t: 'buzz', ms: 300 });
           break;
         }
-        case 'boom': api.sfx.boom(); api.shake(9); view.fx.burst(e.x, e.y, '#ffb347', 30, 18, 0.7, 5); view.fx.burst(e.x, e.y, '#fff3', 16, 8, 0.9, 7); break;
+        case 'boom':
+          api.sfx.boom(e.small ? 0.5 : 1);
+          api.shake(e.small ? 4 : 9);
+          view.fx.burst(e.x, e.y, '#ffb347', e.small ? 14 : 30, 18, 0.7, 5);
+          view.fx.burst(e.x, e.y, '#ffffff', e.small ? 6 : 16, 8, 0.9, 7);
+          break;
         case 'bump': {
           const s = Math.min(1, e.strength / 25);
           api.sfx.hit(s * 0.6);
@@ -108,9 +119,14 @@ export function createRaceGame(api, gameMeta, makeView) {
           break;
         }
         case 'use': {
+          const p = P(e.id);
           if (e.item === 'rocket') api.sfx.rocket();
+          if (e.item === 'turbo') api.sfx.boost();
           if (e.item === 'oil') api.sfx.splat();
           if (e.item === 'bomb') api.sfx.throw();
+          if (e.item === 'missile') { api.sfx.missile(); if (e.target != null) api.toPhone(e.target, { t: 'buzz', ms: [60, 60, 60, 60, 60] }); }
+          if (e.item === 'shield') api.sfx.shield();
+          if (e.item === 'shock') { api.sfx.shock(); api.shake(7); view.fx.burst(p.x, p.y, '#b388ff', 40, 30, 0.6, 5); }
           sync = true;
           break;
         }
@@ -130,7 +146,11 @@ export function createRaceGame(api, gameMeta, makeView) {
     removePlayer: (id) => R.removePlayer(g, id),
     setConnected: (id, c) => R.setConnected(g, id, c),
     input: (id, x, y) => R.setInput(g, id, x, y),
-    press(id) { handle([R.useItem(g, id)].filter(Boolean)); return null; },
+    press(id) {
+      const e = R.useItem(g, id);
+      if (e) handle([e, ...(e.hits || [])]);
+      return null;
+    },
     canStart: () => R.canStart(g),
     start() {
       if (!R.startMatch(g)) return false;
@@ -146,7 +166,8 @@ export function createRaceGame(api, gameMeta, makeView) {
       const p = P(id);
       if (!p) return {};
       const score = `${p.points} pts`;
-      const button = p.item ? R.ITEMS[p.item].icon : 'ITEM';
+      const shown = R.itemShown(p);
+      const button = shown === 'rolling' ? '🎰' : shown ? R.ITEMS[shown].icon + (p.item === 'turbo' && p.uses > 1 ? `×${p.uses}` : '') : 'ITEM';
       if (!p.inRace) return { score, badge: 'NEXT RACE', overlay: { title: 'Next race', sub: "You'll be on the grid for the next race." } };
       const order = R.standings(g);
       const pos = order.indexOf(p) + 1;
@@ -156,7 +177,7 @@ export function createRaceGame(api, gameMeta, makeView) {
       }
       if (p.finished) return { score, badge: `🏁 ${ordinal(p.place)}`, badgeClass: 'good', button, overlay: { title: `🏁 You finished ${ordinal(p.place)}!`, sub: 'Waiting for the others…' } };
       if (g.phase === 'countdown') return { score, badge: 'READY', button, overlay: null };
-      return { score, badge: `${ordinal(pos)} · Lap ${R.lapOf(p)}/${R.LAPS}`, badgeClass: pos === 1 ? 'good' : '', button, buttonOff: !p.item, overlay: null };
+      return { score, badge: `${ordinal(pos)} · Lap ${R.lapOf(p)}/${R.LAPS}`, badgeClass: pos === 1 ? 'good' : '', button, buttonOff: !p.item || p.roll > 0, overlay: null };
     },
   };
 }
@@ -190,6 +211,14 @@ function overheadView(g, api) {
     ctx.lineWidth = (tr.width + 1.6) * S; ctx.strokeStyle = '#e63946'; ctx.stroke(path);
     ctx.setLineDash([1.6 * S, 1.6 * S]); ctx.strokeStyle = '#fff'; ctx.stroke(path); ctx.setLineDash([]);
     ctx.lineWidth = tr.width * S; ctx.strokeStyle = '#4a4d57'; ctx.stroke(path);
+    // Barriers along both edges.
+    for (const side of [-1, 1]) {
+      const wall = new Path2D();
+      edgeLine(tr, side * tr.wall).forEach((q, i) => (i ? wall.lineTo(X(q.x), Y(q.y)) : wall.moveTo(X(q.x), Y(q.y))));
+      wall.closePath();
+      ctx.lineWidth = Math.max(3, 0.9 * S); ctx.strokeStyle = '#2b2d36'; ctx.stroke(wall);
+      ctx.lineWidth = Math.max(1.5, 0.45 * S); ctx.strokeStyle = '#e8ebf2'; ctx.stroke(wall);
+    }
     ctx.lineWidth = 0.35 * S; ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.setLineDash([2.5 * S, 2.5 * S]); ctx.stroke(path); ctx.setLineDash([]);
 
     // Start / finish line: checkers across the road.
@@ -314,7 +343,8 @@ function overheadView(g, api) {
       ctx.fillText(p.name, x0 + 18 + fs * 1.3, y + fs * 0.1);
       ctx.textAlign = 'right';
       ctx.font = `700 ${Math.round(fs * 0.8)}px system-ui, sans-serif`;
-      const right = p.finished ? '🏁' : `${p.item ? R.ITEMS[p.item].icon + ' ' : ''}L${R.lapOf(p)}`;
+      const shown = R.itemShown(p);
+      const right = p.finished ? '🏁' : `${shown === 'rolling' ? '🎰 ' : shown ? R.ITEMS[shown].icon + ' ' : ''}L${R.lapOf(p)}`;
       ctx.fillText(right, x0 + pw - 18, y + fs * 0.1);
       ctx.textAlign = 'left';
       y += fs * 1.85;
@@ -371,6 +401,26 @@ function overheadView(g, api) {
       const order = g.phase === 'lobby' ? [] : R.standings(g);
       const karts = [...order].sort((a, b) => a.y - b.y);
       for (const p of karts) drawKart(ctx, p, t, order.indexOf(p) + 1);
+      for (const m of g.missiles) {
+        ctx.save();
+        ctx.translate(X(m.x), Y(m.y)); ctx.rotate(m.a);
+        ctx.fillStyle = 'rgba(255,200,120,0.5)'; ctx.fillRect(-3 * L.S, -0.25 * L.S, 2.4 * L.S, 0.5 * L.S);
+        ctx.fillStyle = '#ff4d6d';
+        ctx.beginPath(); ctx.moveTo(1.2 * L.S, 0); ctx.lineTo(-0.8 * L.S, -0.6 * L.S); ctx.lineTo(-0.8 * L.S, 0.6 * L.S); ctx.fill();
+        ctx.restore();
+      }
+      for (const b of g.blasts) {
+        ctx.strokeStyle = b.kind === 'shock' ? `rgba(179,136,255,${b.t * 1.6})` : `rgba(255,179,71,${b.t * 1.8})`;
+        ctx.lineWidth = 4;
+        const grow = b.kind === 'shock' ? 1 - b.t / 0.6 : 1 - b.t / 0.5;
+        ctx.beginPath(); ctx.arc(X(b.x), Y(b.y), b.r * L.S * (0.3 + 0.7 * grow), 0, 7); ctx.stroke();
+      }
+      for (const p of g.players.values()) {
+        if (!p.inRace || p.shieldT <= 0) continue;
+        ctx.strokeStyle = `rgba(143,211,255,${0.5 + 0.4 * Math.sin(t * 8)})`;
+        ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.arc(X(p.x), Y(p.y), 2.6 * L.S, 0, 7); ctx.stroke();
+      }
       for (const b of g.bombs) {
         ctx.fillStyle = '#111';
         ctx.beginPath(); ctx.arc(X(b.x), Y(b.y), 1 * L.S, 0, 7); ctx.fill();

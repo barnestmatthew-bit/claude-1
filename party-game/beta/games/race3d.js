@@ -1,7 +1,7 @@
 // Turbo Tumble 3D: the same race as race.js, seen from behind each kart,
 // with the TV split into one view per player.
 import * as R from './race-rules.js';
-import { WORLD_W, WORLD_H } from './race-tracks.js';
+import { WORLD_W, WORLD_H, edgeLine } from './race-tracks.js';
 import { createRaceGame, scenery, meta as raceMeta } from './race.js';
 import { ordinal, shade } from '../fx.js';
 
@@ -87,7 +87,7 @@ function driverView(g, api) {
       canvas, renderer, scene, points, maxParts,
       track: null, trackName: '', boxes: [],
       karts: new Map(), cams: new Map(),
-      hazards: [], bombs: [],
+      hazards: [], bombs: [], missiles: [], blasts: [],
       overview: new T.PerspectiveCamera(50, 16 / 9, 1, 800),
       size: '',
     };
@@ -140,6 +140,7 @@ function driverView(g, api) {
 
     // Road, curbs and centre line.
     const b = builder();
+    const barrierA = desert ? '#f2f2f2' : '#ffffff', barrierB = desert ? '#2b6cb0' : '#e63946';
     const at = (i, off, h) => { const p = tr.pts[((i % N) + N) % N]; return [p.x + p.nx * off, h, p.y + p.ny * off]; };
     for (let i = 0; i < N; i++) {
       const j = i + 1;
@@ -148,6 +149,25 @@ function driverView(g, api) {
       b.quad(at(i, w, 0.06), at(j, w, 0.06), at(j, w + 1.1, 0.06), at(i, w + 1.1, 0.06), curb);
       b.quad(at(i, -w - 1.1, 0.06), at(j, -w - 1.1, 0.06), at(j, -w, 0.06), at(i, -w, 0.06), curb);
       if (Math.floor(i / 4) % 2 === 0) b.quad(at(i, -0.18, 0.05), at(j, -0.18, 0.05), at(j, 0.18, 0.05), at(i, 0.18, 0.05), '#b5b7bf');
+      // Gravel strip, then a solid barrier (inner face, top, outer face) on each side.
+      const W2 = tr.wall;
+      b.quad(at(i, -(w + 1.1), 0.04), at(j, -(w + 1.1), 0.04), at(j, -W2, 0.04), at(i, -W2, 0.04), '#8f8676');
+      b.quad(at(i, w + 1.1, 0.04), at(j, w + 1.1, 0.04), at(j, W2, 0.04), at(i, W2, 0.04), '#8f8676');
+    }
+    // Solid barriers (inner face, top, outer face) along both edges, following
+    // edge lines that skip the folds on the inside of tight bends.
+    for (const sd of [-1, 1]) {
+      const inner = edgeLine(tr, sd * tr.wall), H2 = 1.25, T2 = 0.45;
+      for (let k = 0; k < inner.length; k++) {
+        const a = inner[k], c = inner[(k + 1) % inner.length];
+        const pa = tr.pts[a.i], pc = tr.pts[c.i];
+        const A = (off, h) => [a.x + pa.nx * off, h, a.y + pa.ny * off];
+        const C = (off, h) => [c.x + pc.nx * off, h, c.y + pc.ny * off];
+        const panel = Math.floor(a.i / 6) % 2 ? barrierA : barrierB;
+        b.quad(A(0, 0), C(0, 0), C(0, H2), A(0, H2), panel);
+        b.quad(A(0, H2), C(0, H2), C(sd * T2, H2), A(sd * T2, H2), '#c9ccd4');
+        b.quad(A(sd * T2, 0), C(sd * T2, 0), C(sd * T2, H2), A(sd * T2, H2), '#9a9da6');
+      }
     }
     // A frame aligned with the track at a point: (u along, v across, h up) -> world.
     const frame = (p) => (u, v, h) => [p.x + p.tx * u + p.nx * v, h, p.y + p.ty * u + p.ny * v];
@@ -285,6 +305,10 @@ function driverView(g, api) {
     flame.rotation.z = Math.PI / 2;
     flame.position.set(-2.4, 0.75, 0);
     k.add(flame);
+    const bubble = new T.Mesh(new T.SphereGeometry(2.4, 20, 14), new T.MeshBasicMaterial({ color: 0x8fd3ff, transparent: true, opacity: 0.22, depthWrite: false }));
+    bubble.position.y = 1;
+    bubble.visible = false;
+    k.add(bubble);
     const shadow = new T.Mesh(new T.CircleGeometry(1.9, 16), new T.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28 }));
     shadow.rotation.x = -Math.PI / 2;
     shadow.position.y = 0.04;
@@ -301,8 +325,8 @@ function driverView(g, api) {
     r.scene.add(label, marker);
     const mats = [];
     // Each kart gets its own (always-transparent) materials, so it can fade per view without recompiling shaders.
-    k.traverse((o) => { if (o.isMesh && o !== shadow && o !== flame) { o.material = o.material.clone(); o.material.transparent = true; mats.push(o.material); } });
-    return { group: k, flame, label, marker, layer, name: p.name, mats, faded: false };
+    k.traverse((o) => { if (o.isMesh && o !== shadow && o !== flame && o !== bubble) { o.material = o.material.clone(); o.material.transparent = true; mats.push(o.material); } });
+    return { group: k, flame, bubble, label, marker, layer, name: p.name, mats, faded: false };
   }
 
   function pool(list, make, n) {
@@ -340,6 +364,8 @@ function driverView(g, api) {
       k.group.position.set(p.x, 0, p.y);
       k.group.rotation.y = -p.a;
       k.flame.visible = p.boostT > 0;
+      k.bubble.visible = p.shieldT > 0;
+      if (k.bubble.visible) k.bubble.material.opacity = p.shieldT < 2 ? 0.1 + 0.15 * (Math.sin(t * 20) > 0) : 0.22;
       if (k.flame.visible) k.flame.scale.set(1, 0.8 + Math.random() * 0.6, 1);
       k.label.position.set(p.x, 3.5, p.y);
       k.marker.position.set(p.x, 4.6 + Math.sin(t * 5) * 0.25, p.y);
@@ -359,6 +385,34 @@ function driverView(g, api) {
       grp.add(spark);
       return grp;
     }, g.bombs.length).forEach((m, i) => { if (i < g.bombs.length) m.position.set(g.bombs[i].x, 0.9, g.bombs[i].y); });
+
+    pool(r.missiles, () => {
+      const grp = new T.Group();
+      const body = new T.Mesh(new T.CylinderGeometry(0.28, 0.28, 1.6, 8), mat('#eeeeee'));
+      body.rotation.z = Math.PI / 2;
+      const tip = new T.Mesh(new T.ConeGeometry(0.28, 0.6, 8), mat('#ff4d6d'));
+      tip.rotation.z = -Math.PI / 2; tip.position.x = 1.1;
+      const glow = new T.Mesh(new T.SphereGeometry(0.35, 8, 6), new T.MeshBasicMaterial({ color: 0xffa62b }));
+      glow.position.x = -0.9;
+      grp.add(body, tip, glow);
+      return grp;
+    }, g.missiles.length).forEach((m, i) => {
+      const q = g.missiles[i];
+      if (!q) return;
+      m.position.set(q.x, 1, q.y);
+      m.rotation.y = -q.a;
+      if (Math.random() < 0.8) parts.push({ x: q.x - Math.cos(q.a) * 1.2, y: q.y - Math.sin(q.a) * 1.2, h: 1, vx: 0, vy: 0, vh: 0.5, life: 0.4, max: 0.4, color: '#dddddd' });
+    });
+    pool(r.blasts, () => new T.Mesh(new T.SphereGeometry(1, 20, 12), new T.MeshBasicMaterial({ color: 0xffb347, transparent: true, opacity: 0.5, depthWrite: false })), g.blasts.length).forEach((m, i) => {
+      const b = g.blasts[i];
+      if (!b) return;
+      const life = b.kind === 'shock' ? 0.6 : b.kind === 'bomb' ? 0.5 : 0.4;
+      const grow = 0.3 + 0.7 * (1 - b.t / life);
+      m.position.set(b.x, 0.5, b.y);
+      m.scale.set(b.r * grow, b.kind === 'shock' ? 0.6 : b.r * grow * 0.7, b.r * grow);
+      m.material.color.set(b.kind === 'shock' ? 0xb388ff : 0xffb347);
+      m.material.opacity = 0.55 * (b.t / life);
+    });
 
     // Particles.
     for (const q of parts) { q.x += q.vx * dt; q.y += q.vy * dt; q.h = Math.max(0.1, q.h + q.vh * dt); q.vh -= 9 * dt; q.life -= dt; }
@@ -458,12 +512,20 @@ function driverView(g, api) {
       ctx.beginPath(); ctx.roundRect(bx, by, box, box, box * 0.2); ctx.fill();
       ctx.strokeStyle = p.item ? '#ffd23f' : 'rgba(255,255,255,0.4)'; ctx.lineWidth = Math.max(2, s * 0.008); ctx.stroke();
       if (p.item) {
+        const icon = p.roll > 0 ? R.ITEMS[R.ITEM_IDS[Math.floor(t * 14 + p.id) % R.ITEM_IDS.length]].icon : R.ITEMS[p.item].icon;
         ctx.font = `${Math.round(box * 0.62)}px serif`; ctx.textAlign = 'center';
-        ctx.fillText(R.ITEMS[p.item].icon, bx + box / 2, by + box * 0.72);
+        ctx.globalAlpha = p.roll > 0 ? 0.6 : 1;
+        ctx.fillText(icon, bx + box / 2, by + box * 0.72);
+        ctx.globalAlpha = 1;
+        if (p.item === 'turbo' && p.uses > 1 && p.roll <= 0) {
+          ctx.font = `900 ${Math.round(box * 0.3)}px system-ui, sans-serif`;
+          ctx.fillStyle = '#fff'; ctx.fillText(`×${p.uses}`, bx + box * 0.8, by + box * 0.95);
+        }
       }
       // Big centre messages.
       let msg = '';
       if (p.spinT > 0) msg = 'SPIN OUT!';
+      else if (p.wrongWay > 1.2 && Math.sin(t * 8) > -0.3) msg = '↺ WRONG WAY';
       else if (p.finished && g.phase === 'play') msg = `🏁 ${ordinal(p.place)}!`;
       if (msg) {
         ctx.font = `900 ${Math.round(s * 0.12)}px system-ui, sans-serif`; ctx.textAlign = 'center';

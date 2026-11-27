@@ -4,6 +4,7 @@
 export const WORLD_W = 160;
 export const WORLD_H = 90;
 export const SAMPLES = 400; // points along the centerline after resampling
+export const WALL_GAP = 1.4;  // barrier distance beyond the edge of the tarmac (the curb strip)
 
 export const TRACKS = [
   {
@@ -68,12 +69,23 @@ export function buildTrack(def) {
     out[i].nx = -out[i].ty; out[i].ny = out[i].tx;
   }
   const at = (f) => out[Math.round(f * SAMPLES) % SAMPLES];
+  const wall = def.width / 2 + WALL_GAP;
+  const scenery = makeScenery(def, out, wall);
+  const s0 = out[0];
+  // Solid things beside the course: scenery and the posts of the start gantry.
+  const obstacles = [
+    ...scenery.map((q) => ({ x: q.x, y: q.y, r: q.r * 0.8 })),
+    ...[-1, 1].map((side) => ({ x: s0.x + s0.nx * side * (wall + 0.6), y: s0.y + s0.ny * side * (wall + 0.6), r: 0.6 })),
+  ];
   return {
     name: def.name,
     width: def.width,
+    wall,
     grass: def.grass,
     pts: out,
     length,
+    scenery,
+    obstacles,
     boxes: def.boxes.flatMap((f) => {
       const c = at(f);
       return [-0.3, 0, 0.3].map((o) => ({ x: c.x + c.nx * o * def.width, y: c.y + c.ny * o * def.width, active: true, respawn: 0 }));
@@ -91,4 +103,57 @@ export function nearest(track, x, y) {
     if (d < bd) { bd = d; best = i; }
   }
   return { i: best, d: Math.sqrt(bd) };
+}
+
+// Bushes / trees / rocks off the tarmac, seeded per track so they never move.
+function makeScenery(def, pts, wall) {
+  let seed = def.name.length * 9301;
+  const rnd = () => ((seed = (seed * 9301 + 49297) % 233280) / 233280);
+  const list = [];
+  for (let tries = 0; list.length < 46 && tries < 3000; tries++) {
+    const x = 2 + rnd() * (WORLD_W - 4), y = 2 + rnd() * (WORLD_H - 4);
+    const r = 1.2 + rnd() * 1.8;
+    const clear = pts.every((p) => Math.hypot(p.x - x, p.y - y) > wall + r + 1.2);
+    if (clear) list.push({ x, y, r, k: rnd() });
+  }
+  return list;
+}
+
+// Where a point is relative to the track, searching near a previous index
+// (falls back to the whole track if the hint is far off). Returns the nearest
+// centerline index, the signed sideways offset (+ = left of travel) and the
+// centerline tangent/normal there.
+export function locate(track, x, y, hint = -1) {
+  const pts = track.pts, N = pts.length;
+  let best = -1, bd = Infinity;
+  if (hint >= 0) {
+    for (let k = -30; k <= 30; k++) {
+      const i = (hint + k + N) % N;
+      const d = (pts[i].x - x) ** 2 + (pts[i].y - y) ** 2;
+      if (d < bd) { bd = d; best = i; }
+    }
+  }
+  if (best < 0 || Math.sqrt(bd) > track.wall + 4) {
+    const n = nearest(track, x, y);
+    best = n.i;
+  }
+  // Refine against the two neighbouring segments for a smooth sideways offset.
+  const p = pts[best];
+  const lat = (x - p.x) * p.nx + (y - p.y) * p.ny;
+  return { i: best, lat, tx: p.tx, ty: p.ty, nx: p.nx, ny: p.ny, d: Math.abs(lat) };
+}
+
+// An edge line at a sideways offset from the centerline, without the little
+// loops that form on the inside of tight bends. Returns [{x, y, i}] (i = centerline index).
+export function edgeLine(track, off) {
+  const out = [];
+  for (let i = 0; i < track.pts.length; i++) {
+    const p = track.pts[i];
+    const q = { x: p.x + p.nx * off, y: p.y + p.ny * off, i };
+    const prev = out[out.length - 1];
+    // On a tight inside bend the offset point moves backwards; skip it.
+    if (prev && (q.x - prev.x) * p.tx + (q.y - prev.y) * p.ty <= 0) continue;
+    out.push(q);
+  }
+  return out;
 }

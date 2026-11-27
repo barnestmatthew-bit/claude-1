@@ -60,6 +60,12 @@ export class Sfx {
   skid() { this.noise(0.4, 0.25, 3000); this.tone(500, 0.5, { type: 'triangle', vol: 0.15, slide: 0.3 }); }
   splat() { this.noise(0.2, 0.3, 400); }
   throw() { this.tone(700, 0.2, { type: 'triangle', vol: 0.15, slide: 0.6 }); }
-  boom() { this.noise(0.8, 0.6, 300); this.tone(90, 0.6, { type: 'sine', vol: 0.5, slide: 0.3 }); }
+  boom(s = 1) { this.noise(0.8 * s, 0.6 * s, 300); this.tone(90, 0.6, { type: 'sine', vol: 0.5 * s, slide: 0.3 }); }
+  thud(s = 1) { this.tone(110, 0.15, { type: 'sine', vol: 0.25 + s * 0.35, slide: 0.5 }); this.noise(0.06, 0.15 * s, 900); }
+  roulette() { for (let i = 0; i < 6; i++) this.tone(900 + (i % 2) * 300, 0.06, { type: 'square', vol: 0.06, delay: i * 0.13 }); }
+  missile() { this.tone(1400, 0.5, { type: 'sawtooth', vol: 0.1, slide: 0.5 }); this.noise(0.4, 0.15, 2000); }
+  shield() { [520, 780, 1040].forEach((f, i) => this.tone(f, 0.25, { type: 'sine', vol: 0.15, delay: i * 0.05 })); }
+  shieldHit() { this.tone(1500, 0.3, { type: 'triangle', vol: 0.25, slide: 0.6 }); }
+  shock() { this.tone(60, 0.8, { type: 'sawtooth', vol: 0.3, slide: 3 }); this.noise(0.5, 0.35, 600); }
   fanfare() { [523, 659, 784, 1047, 784, 1047].forEach((f, i) => this.tone(f, 0.35, { type: 'square', vol: 0.12, delay: i * 0.14 })); }
 }
