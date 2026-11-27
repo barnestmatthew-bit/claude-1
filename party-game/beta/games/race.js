@@ -123,6 +123,7 @@ export function createRaceGame(api, gameMeta, makeView) {
   return {
     meta: gameMeta,
     debugState: g, // used by automated tests (tv.html?debug)
+    debugView: view,
     get phase() { return g.phase; },
     get matchWinner() { return g.matchWinner; },
     addPlayer: (id, name, color) => R.addPlayer(g, id, name, color),

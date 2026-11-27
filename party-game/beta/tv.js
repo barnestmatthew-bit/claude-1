@@ -4,6 +4,7 @@
 //                    input, press, canStart, start, toLobby, update, draw, status }
 import * as brawl from './games/brawl.js';
 import * as race from './games/race.js';
+import * as race3d from './games/race3d.js';
 import { COLORS } from './games/brawl-rules.js';
 import { Sfx } from './sfx.js';
 import { RoomManager } from './rooms.js';
@@ -12,7 +13,7 @@ import { setupStick, setupDash, keepAwake } from './pad.js';
 import { esc } from './fx.js';
 import qrcode from './vendor/qrcode.mjs';
 
-const GAMES = [brawl, race];
+const GAMES = [brawl, race, race3d];
 
 // The work-in-progress copy labels itself, so nobody mixes it up with the live game.
 if (location.pathname.includes('/beta/')) document.body.classList.add('is-beta');
@@ -67,6 +68,8 @@ let game = null;
 function pickGame(id) {
   if (game && game.phase !== 'lobby') return;
   const mod = GAMES.find((m) => m.meta.id === id) || GAMES[0];
+  if (game && game.meta.id === mod.meta.id) return;
+  game?.dispose?.(); // e.g. the 3D view removes its canvas
   game = mod.create(api);
   for (const id2 of order) { const p = roster.get(id2); game.addPlayer(p.id, p.name, p.color); game.setConnected(p.id, p.connected); }
   try { sessionStorage.setItem('bb-game', mod.meta.id); } catch { /* ignore */ }

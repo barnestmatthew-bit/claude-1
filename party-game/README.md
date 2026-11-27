@@ -24,6 +24,18 @@ Drive through the ✦ crystals to get an item, then press **ITEM**:
 Orange boost pads give a free speed burst, and grass slows you down. Players further back get
 better items and a tiny speed boost, so races stay close. Tracks: Bean Loop, Pine Twister, Desert Dash.
 
+### 🎥 Turbo Tumble 3D (in beta)
+The same race from behind your own kart, with the TV split into a view per player: top and bottom for
+2, quarters for 3–4 (the spare quarter shows the whole track), and smaller views for up to 8.
+Each view shows your place, lap and item. A floating arrow marks your own kart, and karts between
+your camera and you turn see-through in your view. A mini-map sits where the views meet.
+
+## Live and beta
+
+- **Live:** `.../party-game/public/tv.html`. This is what you play; it only changes on a release.
+- **Beta:** `.../party-game/beta/tv.html` (marked BETA). New games and changes land here first.
+- To release beta as the live game: `npm run release` (tests beta, then copies it over), then commit and push.
+
 ## Play it
 
 ### Option A: a phone plugged into the TV with an HDMI cable (no computer)
