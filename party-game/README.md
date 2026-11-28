@@ -13,22 +13,37 @@ Everyone is a blob on a round floor that keeps shrinking. Steer with the joystic
 and the first to 3 round wins takes the match. Grab the glowing ⭐ to turn big and heavy.
 
 ### 🏎️ Turbo Tumble
-Top-down kart racing, 3 laps per race, 3 races per Grand Prix (10, 8, 6, 5… points by place).
-Barriers line both sides of every track, so you bounce and slide along them instead of
-leaving the course, and the scenery is solid. Karts drive themselves: **drag the wheel** on
-your phone to steer (or switch on **📱 Tilt** and turn the phone like a wheel) and hold
-**BRAKE**. Drive through the ✦ crystals: a roulette spins, then press **ITEM**:
+Kart racing on three long courses, 3 laps per race (about 25–30 seconds a lap), 3 races per
+Grand Prix (10, 8, 6, 5… points by place):
+
+- **Canyon Run** (desert): two canyon jumps, quicksand pits on an S-bend, a sweeper arm.
+- **Lava Works** (volcanic): a jump over a lava river, a slalom between lava pits, twin sweepers.
+- **Lakeside Bridges** (green): a jump, two narrow bridges over the lake with no barriers, sweepers.
+
+The road climbs and dips (climbing slows you, going downhill speeds you up). Barriers line
+the track except over jumps and on bridges, and the scenery is solid.
+
+**Dying and respawning:** take a jump too slowly and you drop into the canyon; drive off a
+bridge and you're in the lake; drive into a pit and you're gone. You're out for a moment, then
+you respawn just before that obstacle, see-through and untouchable for 2 seconds.
+
+Karts drive themselves: **drag the wheel** on your phone to steer (or switch on **📱 Tilt** and
+turn the phone like a wheel) and hold **BRAKE**. Drive through the ✦ crystals: a roulette spins,
+then press **ITEM**:
 
 - 🚀 **Rocket boost**: a big burst of speed
 - 🔥 **Triple turbo**: three shorter boosts
 - 🛢️ **Oil slick**: dropped behind you; whoever drives over it spins out
-- 💣 **Bouncing bomb**: thrown ahead, bounces off the barriers, blows up near karts
-- 🎯 **Homing missile**: hunts down the kart directly ahead of you
+- 💣 **Bouncing bomb**: thrown ahead, bounces off the barriers, blasts karts away (into a pit, maybe)
+- 🎯 **Homing missile**: hunts down the kart directly ahead of you and wipes it out
+- ☠️ **Spike mine**: dropped behind you; whoever hits it is wiped out
 - 🛡️ **Shield**: blocks the next hit for 8 seconds
-- 🌀 **Shockwave**: spins out everyone close to you
+- 🌀 **Shockwave**: spins out and knocks back everyone close to you
+- Sweeper arms spin across the road and knock you away; time your run past them.
 
 Leaders get more defensive items; the back of the pack gets missiles, shockwaves and turbos.
-Orange boost pads give a free speed burst. Results show finish times and best laps.
+A shield also saves you from a missile or mine. Orange boost pads (handy before jumps) give a
+free speed burst. The overhead view follows the pack. Results show finish times and best laps.
 
 ### 🎥 Turbo Tumble 3D (in beta)
 The same race from behind your own kart, with the TV split into a view per player: top and bottom for

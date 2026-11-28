@@ -1,8 +1,8 @@
 // Turbo Tumble on the TV: drawing, sound and phone feedback around race-rules.js.
 import * as R from './race-rules.js';
-import { WORLD_W, WORLD_H, edgeLine } from './race-tracks.js';
+import { WORLD_W, WORLD_H, barrierRuns, sweeperAngle } from './race-tracks.js';
 import { snapshot } from './race-mirror.js';
-import { Particles, shade, esc, ordinal } from '../fx.js';
+import { Particles, shade, esc, ordinal, star } from '../fx.js';
 
 export const meta = {
   id: 'race',
@@ -72,6 +72,20 @@ export function createRaceGame(api, gameMeta, makeView) {
           break;
         }
         case 'bounce': api.sfx.tick(); break;
+        case 'jump': api.sfx.jump(); api.toPhone(e.id, { t: 'buzz', ms: 40 }); break;
+        case 'land': api.sfx.thud(0.4); view.fx.burst(e.x, e.y, '#d8c8a8', 8, 6); api.toPhone(e.id, { t: 'buzz', ms: 50 }); break;
+        case 'death': {
+          const p = P(e.id), by = e.by != null && e.by !== e.id ? P(e.by) : null;
+          api.sfx.wipeout(e.cause);
+          view.fx.burst(e.x, e.y, e.cause === 'water' ? '#8fd3ff' : e.cause === 'pit' ? '#ff7a1f' : '#ffffff', 26, 12, 0.8, 5);
+          const what = { gap: 'fell into the canyon', water: 'took a swim', pit: g.track.theme === 'desert' ? 'sank in the quicksand' : 'drove into the lava' }[e.cause];
+          if (by) api.popup(`${by.name} ${e.cause === 'mine' ? 'mined' : 'blew up'} ${p.name}!`, by.color);
+          else if (what) api.popup(`${p.name} ${what}!`, p.color);
+          api.toPhone(e.id, { t: 'buzz', ms: [200, 80, 300] });
+          sync = true;
+          break;
+        }
+        case 'respawn': api.sfx.respawn(); view.fx.burst(e.x, e.y, '#ffffff', 14, 6); sync = true; break;
         case 'blocked': {
           const p = P(e.id);
           api.sfx.shieldHit();
@@ -92,6 +106,7 @@ export function createRaceGame(api, gameMeta, makeView) {
           const p = P(e.id), by = e.by != null && e.by !== e.id ? P(e.by) : null;
           api.sfx.skid();
           const verb = { oil: 'oiled', bomb: 'bombed', missile: 'sniped', shock: 'shocked' }[e.cause] || 'hit';
+          if (e.cause === 'sweeper') api.sfx.thud(0.8);
           if (by) api.popup(`${by.name} ${verb} ${p.name}!`, by.color);
           api.toPhone(e.id, { t: 'buzz', ms: 300 });
           break;
@@ -127,7 +142,7 @@ export function createRaceGame(api, gameMeta, makeView) {
           const p = P(e.id);
           if (e.item === 'rocket') api.sfx.rocket();
           if (e.item === 'turbo') api.sfx.boost();
-          if (e.item === 'oil') api.sfx.splat();
+          if (e.item === 'oil' || e.item === 'mine') api.sfx.splat();
           if (e.item === 'bomb') api.sfx.throw();
           if (e.item === 'missile') { api.sfx.missile(); if (e.target != null) api.toPhone(e.target, { t: 'buzz', ms: [60, 60, 60, 60, 60] }); }
           if (e.item === 'shield') api.sfx.shield();
@@ -192,6 +207,7 @@ export function createRaceGame(api, gameMeta, makeView) {
         const r = g.results?.find((x) => x.id === id);
         return { score, badge: ordinal(pos), overlay: { title: `${r?.place === 1 ? '🏆 ' : ''}${ordinal(r?.place || pos)} place`, sub: `+${r?.points ?? 0} pts · ${p.points} total` } };
       }
+      if (p.dead > 0) return { score, badge: '💀 RESPAWNING', badgeClass: 'bad', button, overlay: { title: '💥 Wiped out!', sub: p.deadCause === 'missile' || p.deadCause === 'mine' ? 'Back on the road in a moment…' : 'Respawning just before it — try again!' } };
       if (p.finished) return { score, badge: `🏁 ${ordinal(p.place)}`, badgeClass: 'good', button, overlay: { title: `🏁 You finished ${ordinal(p.place)}!`, sub: 'Waiting for the others…' } };
       if (g.phase === 'countdown') return { score, badge: 'READY', button, overlay: null };
       return { score, badge: `${ordinal(pos)} · Lap ${R.lapOf(p)}/${R.LAPS}`, badgeClass: pos === 1 ? 'good' : '', button, buttonOff: !p.item || p.roll > 0, overlay: null };
@@ -214,29 +230,97 @@ function overheadView(g, api) {
     ctx.fillRect(X(0), Y(0), WORLD_W * S, WORLD_H * S);
     ctx.fillStyle = 'rgba(255,255,255,0.05)';
     for (let x = 0; x < WORLD_W; x += 16) ctx.fillRect(X(x), Y(0), 8 * S, WORLD_H * S);
-    const desert = tr.name.startsWith('Desert');
+    const desert = tr.theme === 'desert', lava = tr.theme === 'lava';
     for (const s of scenery(tr)) {
       ctx.fillStyle = 'rgba(0,0,0,0.18)';
       ctx.beginPath(); ctx.ellipse(X(s.x + 0.4), Y(s.y + 0.6), s.r * S, s.r * S * 0.7, 0, 0, 7); ctx.fill();
-      ctx.fillStyle = desert ? (s.k > 0.5 ? '#a8834a' : '#5f9a4a') : (s.k > 0.3 ? shade(tr.grass, -0.35) : '#7d7f86');
+      ctx.fillStyle = desert ? (s.k > 0.5 ? '#a8834a' : '#5f9a4a') : lava ? (s.k > 0.5 ? '#3a2f2c' : '#2a2422') : (s.k > 0.3 ? shade(tr.grass, -0.35) : '#7d7f86');
       ctx.beginPath(); ctx.arc(X(s.x), Y(s.y), s.r * S, 0, 7); ctx.fill();
     }
-    const path = new Path2D();
-    tr.pts.forEach((p, i) => (i ? path.lineTo(X(p.x), Y(p.y)) : path.moveTo(X(p.x), Y(p.y))));
-    path.closePath();
-    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-    ctx.lineWidth = (tr.width + 1.6) * S; ctx.strokeStyle = '#e63946'; ctx.stroke(path);
-    ctx.setLineDash([1.6 * S, 1.6 * S]); ctx.strokeStyle = '#fff'; ctx.stroke(path); ctx.setLineDash([]);
-    ctx.lineWidth = tr.width * S; ctx.strokeStyle = '#4a4d57'; ctx.stroke(path);
-    // Barriers along both edges.
-    for (const side of [-1, 1]) {
-      const wall = new Path2D();
-      edgeLine(tr, side * tr.wall).forEach((q, i) => (i ? wall.lineTo(X(q.x), Y(q.y)) : wall.moveTo(X(q.x), Y(q.y))));
-      wall.closePath();
-      ctx.lineWidth = Math.max(3, 0.9 * S); ctx.strokeStyle = '#2b2d36'; ctx.stroke(wall);
-      ctx.lineWidth = Math.max(1.5, 0.45 * S); ctx.strokeStyle = '#e8ebf2'; ctx.stroke(wall);
+    // The road in runs: normal road, bridges (planks over water) and gaps (a chasm).
+    const N = tr.pts.length;
+    const kindOf = (p) => (p.gap ? 'gap' : p.bridge ? 'bridge' : 'road');
+    let first = 0;
+    while (first < N && kindOf(tr.pts[first]) === kindOf(tr.pts[(first - 1 + N) % N])) first++;
+    if (first === N) first = 0;
+    const runs = [];
+    for (let k = 0; k < N; k++) {
+      const i = (first + k) % N, p = tr.pts[i], kind = kindOf(p);
+      if (!runs.length || runs[runs.length - 1].kind !== kind) runs.push({ kind, pts: runs.length ? [runs[runs.length - 1].pts.at(-1)] : [] });
+      runs[runs.length - 1].pts.push(p);
     }
-    ctx.lineWidth = 0.35 * S; ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.setLineDash([2.5 * S, 2.5 * S]); ctx.stroke(path); ctx.setLineDash([]);
+    runs[runs.length - 1].pts.push(tr.pts[first]);
+    const pathOf = (pts) => { const pa = new Path2D(); pts.forEach((p, i) => (i ? pa.lineTo(X(p.x), Y(p.y)) : pa.moveTo(X(p.x), Y(p.y)))); return pa; };
+    ctx.lineJoin = 'round';
+    // Water under bridges and a chasm under gaps, drawn first (wider than the road).
+    for (const r of runs) {
+      if (r.kind === 'road') continue;
+      ctx.lineCap = 'round';
+      ctx.lineWidth = (r.kind === 'bridge' ? tr.width * 3.2 : tr.width + 10) * S;
+      ctx.strokeStyle = r.kind === 'bridge' ? '#3a8fd6' : lava ? '#ff6a1f' : '#2a1d12';
+      ctx.stroke(pathOf(r.pts));
+      if (r.kind === 'gap') { ctx.lineWidth = (tr.width + 4) * S; ctx.strokeStyle = lava ? '#ffb347' : '#140d08'; ctx.stroke(pathOf(r.pts)); }
+    }
+    ctx.lineCap = 'butt';
+    for (const r of runs) {
+      if (r.kind === 'gap') continue;
+      const pa = pathOf(r.pts);
+      if (r.kind === 'bridge') {
+        ctx.lineWidth = r.pts[1].w * 2 * S; ctx.strokeStyle = '#a0703a'; ctx.stroke(pa);
+        ctx.lineWidth = r.pts[1].w * 2 * S; ctx.strokeStyle = 'rgba(60,35,15,0.5)'; ctx.setLineDash([0.4 * S, 1.6 * S]); ctx.stroke(pa); ctx.setLineDash([]);
+        continue;
+      }
+      ctx.lineWidth = (tr.width + 1.6) * S; ctx.strokeStyle = '#e63946'; ctx.stroke(pa);
+      ctx.setLineDash([1.6 * S, 1.6 * S]); ctx.strokeStyle = '#fff'; ctx.stroke(pa); ctx.setLineDash([]);
+      ctx.lineWidth = tr.width * S; ctx.strokeStyle = '#4a4d57'; ctx.stroke(pa);
+      ctx.lineWidth = 0.35 * S; ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.setLineDash([2.5 * S, 2.5 * S]); ctx.stroke(pa); ctx.setLineDash([]);
+    }
+    // Hills: lighter where the road is high, darker in dips.
+    for (const r of runs) {
+      if (r.kind !== 'road') continue;
+      for (let k = 0; k + 1 < r.pts.length; k += 2) {
+        const p = r.pts[k], q = r.pts[k + 1], h = p.h;
+        if (Math.abs(h) < 0.5) continue;
+        ctx.strokeStyle = h > 0 ? `rgba(255,255,255,${Math.min(0.18, h * 0.025)})` : `rgba(0,0,0,${Math.min(0.2, -h * 0.05)})`;
+        ctx.lineWidth = tr.width * S;
+        ctx.beginPath(); ctx.moveTo(X(p.x), Y(p.y)); ctx.lineTo(X(q.x), Y(q.y)); ctx.stroke();
+      }
+    }
+    // Ramps: yellow-and-black chevrons up to the lip.
+    for (const gp of tr.gaps) {
+      const p = tr.pts[gp.lip];
+      ctx.save();
+      ctx.translate(X(p.x), Y(p.y)); ctx.rotate(Math.atan2(p.ty, p.tx));
+      for (let k = 0; k < 4; k++) {
+        ctx.fillStyle = k % 2 ? '#111' : '#ffd23f';
+        ctx.fillRect((-6 + k * 1.5) * S, -p.w * S, 1.5 * S, p.w * 2 * S);
+      }
+      ctx.restore();
+    }
+    // Barriers (they stop at gaps and bridges).
+    for (const side of [-1, 1]) {
+      for (const run of barrierRuns(tr, side)) {
+        const wall = pathOf(run);
+        ctx.lineWidth = Math.max(3, 0.9 * S); ctx.strokeStyle = '#2b2d36'; ctx.stroke(wall);
+        ctx.lineWidth = Math.max(1.5, 0.45 * S); ctx.strokeStyle = '#e8ebf2'; ctx.stroke(wall);
+      }
+    }
+    // Lava / quicksand pits.
+    for (const pit of tr.pits) {
+      const glow = ctx.createRadialGradient(X(pit.x), Y(pit.y), 0, X(pit.x), Y(pit.y), pit.r * S);
+      glow.addColorStop(0, desert ? '#8a6a3a' : '#ffd23f'); glow.addColorStop(0.6, desert ? '#6b4f2a' : '#ff6a1f'); glow.addColorStop(1, desert ? '#4a361c' : '#b3261e');
+      ctx.fillStyle = glow;
+      ctx.beginPath(); ctx.arc(X(pit.x), Y(pit.y), pit.r * S, 0, 7); ctx.fill();
+      ctx.strokeStyle = '#2b1a10'; ctx.lineWidth = Math.max(2, 0.3 * S); ctx.stroke();
+    }
+    // Sweeper arms, turning exactly as in the game.
+    for (const sw of tr.sweepers) {
+      const ang = sweeperAngle(sw, g.time || 0);
+      ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = Math.max(3, 0.8 * S); ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(X(sw.x), Y(sw.y)); ctx.lineTo(X(sw.x + Math.cos(ang) * sw.len), Y(sw.y + Math.sin(ang) * sw.len)); ctx.stroke();
+      ctx.fillStyle = '#30323a'; ctx.beginPath(); ctx.arc(X(sw.x), Y(sw.y), 0.9 * S, 0, 7); ctx.fill();
+      ctx.lineCap = 'butt';
+    }
 
     // Start / finish line: checkers across the road.
     const s0 = tr.pts[0], sq = tr.width / 8;
@@ -288,10 +372,23 @@ function overheadView(g, api) {
   function drawKart(ctx, p, t, place) {
     const S = L.S;
     const x = X(p.x), y = Y(p.y);
+    if (p.dead > 0) { // wiped out: just a skull where it happened
+      ctx.font = `${Math.round(2.4 * S)}px serif`; ctx.textAlign = 'center';
+      ctx.globalAlpha = Math.min(1, p.dead);
+      ctx.fillText('💀', x, y + 0.8 * S);
+      ctx.globalAlpha = 1;
+      return;
+    }
+    const lift = p.air ? 1 + Math.max(0, p.z) * 0.07 : 1;
+    if (p.air) { // shadow on the ground, kart drawn bigger (closer to us)
+      ctx.fillStyle = 'rgba(0,0,0,0.3)';
+      ctx.beginPath(); ctx.ellipse(x + p.z * 0.4 * S, y + p.z * 0.6 * S, 1.8 * S, 1.2 * S, p.a, 0, 7); ctx.fill();
+    }
     ctx.save();
+    if (p.ghost > 0 && Math.sin(t * 25) > 0) ctx.globalAlpha = 0.35; // blinking after a respawn
     ctx.translate(x, y);
     ctx.rotate(p.a);
-    ctx.scale(1.3, 1.3); // drawn a bit larger than the hitbox, to read well from the couch
+    ctx.scale(1.3 * lift, 1.3 * lift); // drawn a bit larger than the hitbox, to read well from the couch
     // Boost flame.
     if (p.boostT > 0) {
       const f = 1 + Math.random() * 0.6;
@@ -394,7 +491,7 @@ function overheadView(g, api) {
     update(dt) {
       for (const p of g.players.values()) {
         if (!p.inRace || Math.abs(p.speed) < 4) continue;
-        if (!p.onTrack && Math.random() < 0.5) fx.puff(p.x - Math.cos(p.a) * 1.6, p.y - Math.sin(p.a) * 1.6, (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 3, g.track.name.startsWith('Desert') ? '#e8cf96' : '#c9b48a', 0.5, 3);
+        if (!p.onTrack && Math.random() < 0.5) fx.puff(p.x - Math.cos(p.a) * 1.6, p.y - Math.sin(p.a) * 1.6, (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 3, g.track.theme === 'desert' ? '#e8cf96' : '#c9b48a', 0.5, 3);
         if (p.spinT > 0 && Math.random() < 0.6) fx.puff(p.x, p.y, (Math.random() - 0.5) * 4, (Math.random() - 0.5) * 4, '#ddd', 0.6, 4);
       }
       fx.update(dt);
@@ -403,13 +500,38 @@ function overheadView(g, api) {
       L.panel = Math.max(170, Math.round(W * 0.2));
       const pad = Math.round(Math.min(W, H) * 0.02);
       const aw = W - L.panel - pad * 2, ah = H - pad * 2;
-      L.S = Math.min(aw / WORLD_W, ah / WORLD_H);
-      L.ox = pad + (aw - WORLD_W * L.S) / 2;
-      L.oy = pad + (ah - WORLD_H * L.S) / 2;
+      // Camera: frame everyone still racing (or the whole course in the lobby),
+      // never closer than a quarter of the world, gliding smoothly.
+      const alive = g.phase === 'lobby' ? [] : [...g.players.values()].filter((p) => p.inRace && !(p.dead > 0) && !p.finished);
+      let x0 = 0, y0 = 0, x1 = WORLD_W, y1 = WORLD_H;
+      if (alive.length) {
+        x0 = Math.min(...alive.map((p) => p.x)) - 30; x1 = Math.max(...alive.map((p) => p.x)) + 30;
+        y0 = Math.min(...alive.map((p) => p.y)) - 16; y1 = Math.max(...alive.map((p) => p.y)) + 16;
+        const minW = WORLD_W * 0.42, minH = WORLD_H * 0.42;
+        if (x1 - x0 < minW) { const c = (x0 + x1) / 2; x0 = c - minW / 2; x1 = c + minW / 2; }
+        if (y1 - y0 < minH) { const c = (y0 + y1) / 2; y0 = c - minH / 2; y1 = c + minH / 2; }
+      }
+      const targetS = Math.min(aw / (x1 - x0), ah / (y1 - y0), aw / WORLD_W * 2.6);
+      const k = L.cx == null ? 1 : 1 - Math.exp(-(t - L.t) * 2.5); // first frame: jump straight there
+      L.t = t;
+      L.cx = (L.cx ?? 0) + ((x0 + x1) / 2 - (L.cx ?? 0)) * k;
+      L.cy = (L.cy ?? 0) + ((y0 + y1) / 2 - (L.cy ?? 0)) * k;
+      L.S += (targetS - L.S) * k;
+      L.ox = pad + aw / 2 - L.cx * L.S;
+      L.oy = pad + ah / 2 - L.cy * L.S;
       ctx.fillStyle = shade(g.track.grass, -0.55);
       ctx.fillRect(0, 0, W, H);
+      ctx.save();
+      ctx.beginPath(); ctx.rect(0, 0, W - L.panel, H); ctx.clip();
       drawTrack(ctx, t);
       for (const h of g.hazards) {
+        if (h.kind === 'mine') {
+          ctx.fillStyle = '#2b2d36';
+          star(ctx, X(h.x), Y(h.y), 1.4 * L.S, t * 0.5, '#2b2d36');
+          ctx.fillStyle = Math.sin(t * 10) > 0 ? '#ff2a2a' : '#661010';
+          ctx.beginPath(); ctx.arc(X(h.x), Y(h.y), 0.45 * L.S, 0, 7); ctx.fill();
+          continue;
+        }
         ctx.fillStyle = '#121218';
         ctx.beginPath(); ctx.ellipse(X(h.x), Y(h.y), 2.2 * L.S, 1.6 * L.S, h.x, 0, 7); ctx.fill();
         ctx.fillStyle = 'rgba(140,120,255,0.25)';
@@ -445,6 +567,7 @@ function overheadView(g, api) {
         ctx.beginPath(); ctx.arc(X(b.x) + 0.6 * L.S, Y(b.y) - 0.7 * L.S, 0.35 * L.S, 0, 7); ctx.fill();
       }
       fx.draw(ctx, X, Y);
+      ctx.restore();
       drawPanel(ctx, W, H);
     },
   };

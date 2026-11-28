@@ -4,7 +4,7 @@
 // button) and fire items. Barriers line both sides of the track, scenery is
 // solid, and karts shove each other around. A Grand Prix is RACES races of LAPS laps.
 
-import { TRACKS, buildTrack, locate, SAMPLES, WORLD_W, WORLD_H } from './race-tracks.js';
+import { TRACKS, buildTrack, locate, sweeperAngle, SAMPLES, WORLD_W, WORLD_H, RAMP_HEIGHT } from './race-tracks.js';
 
 export const LAPS = 3;
 export const RACES = 3;
@@ -17,7 +17,10 @@ export const ITEMS = {
   missile: { icon: '🎯', name: 'Homing missile' },
   shield: { icon: '🛡️', name: 'Shield' },
   shock: { icon: '🌀', name: 'Shockwave' },
+  mine: { icon: '☠️', name: 'Spike mine' },
 };
+// Things that wipe you out (you vanish and respawn) rather than just spin you.
+export const DEADLY = { gap: 'fell into the canyon', water: 'fell in the water', pit: 'drove into the lava', missile: 'missile', mine: 'spike mine' };
 export const ITEM_IDS = Object.keys(ITEMS);
 export const KART_R = 1.4;
 
@@ -43,6 +46,12 @@ const COUNTDOWN = 3;
 const RESULTS_TIME = 6;
 const FINISH_GRACE = 25;
 const CATCHUP = 0.1;       // up to +10% top speed for the kart in last place
+const GRAVITY = 24;
+const SLOPE_PULL = 16;     // how much hills slow you climbing / speed you descending
+const DEATH_TIME = 1.5;    // seconds out before respawning
+const GHOST_TIME = 2;      // see-through and untouchable after respawning
+const MIN_JUMP_SPEED = 10; // slower than this at the lip and you just drop in
+const KNOCK = 22;          // bomb / shockwave push
 
 export function createRace(rng = Math.random) {
   return {
@@ -77,6 +86,7 @@ export function addPlayer(g, id, name, color) {
     prog: 0, idx: 0, lat: 0, onTrack: true, wrongWay: 0,
     item: null, uses: 0, roll: 0,
     boostT: 0, spinT: 0, shieldT: 0, padCool: 0, hitFlash: 0,
+    dead: 0, deadCause: null, deadBy: null, ghost: 0, air: false, z: 0, vz: 0, sweepCool: 0, deaths: 0,
     finished: false, place: 0, finishTime: 0,
     lapStart: 0, lastLap: 0, bestLap: 0,
     points: 0, lastPlace: 0,
@@ -150,6 +160,7 @@ function startRace(g) {
       a: ang, vx: 0, vy: 0, speed: 0,
       item: null, uses: 0, roll: 0,
       boostT: 0, spinT: 0, shieldT: 0, padCool: 0, hitFlash: 0, wrongWay: 0,
+      dead: 0, deadCause: null, deadBy: null, ghost: 0, air: false, z: 0, vz: 0, sweepCool: 0, deaths: 0,
       finished: false, place: 0, finishTime: 0,
       lapStart: 0, lastLap: 0, bestLap: 0,
     });
@@ -185,6 +196,7 @@ export function itemOdds(place, n) {
     missile: n > 1 && place > 1 ? 0.3 + 2 * f : 0,
     shield: 1.6 - 0.6 * f,
     shock: f > 0.4 ? 2 * f : 0,
+    mine: 0.6 + (1 - f),
   };
 }
 
@@ -213,7 +225,8 @@ export function useItem(g, id) {
   }
   p.item = null;
   if (item === 'rocket') p.boostT = Math.max(p.boostT, ROCKET_TIME);
-  if (item === 'oil') g.hazards.push({ x: p.x - fx * 3.2, y: p.y - fy * 3.2, owner: id, age: 0 });
+  if (item === 'oil') g.hazards.push({ x: p.x - fx * 3.2, y: p.y - fy * 3.2, owner: id, age: 0, kind: 'oil' });
+  if (item === 'mine') g.hazards.push({ x: p.x - fx * 3.2, y: p.y - fy * 3.2, owner: id, age: 0, kind: 'mine' });
   if (item === 'bomb') {
     const v = Math.max(p.speed, 0) + 26;
     g.bombs.push({ x: p.x + fx * 2.5, y: p.y + fy * 2.5, vx: fx * v, vy: fy * v, owner: id, t: 1.6 });
@@ -230,26 +243,80 @@ export function useItem(g, id) {
     g.blasts.push({ x: p.x, y: p.y, r: SHOCK_RADIUS, t: 0.6, kind: 'shock' });
     ev.hits = [];
     for (const q of racers(g)) {
-      if (q === p || Math.hypot(q.x - p.x, q.y - p.y) > SHOCK_RADIUS) continue;
-      const h = hit(q, 1, id, 'shock');
+      const d = Math.hypot(q.x - p.x, q.y - p.y);
+      if (q === p || d > SHOCK_RADIUS) continue;
+      const h = hit(q, 1, id, 'shock', (q.x - p.x) / (d || 1), (q.y - p.y) / (d || 1), KNOCK * (1.2 - d / SHOCK_RADIUS));
       if (h) ev.hits.push(h);
     }
   }
   return ev;
 }
 
-// Something hit a kart: a shield soaks it up, otherwise it spins out.
-function hit(p, strength, by, cause) {
-  if (p.spinT > 0) return null;
+const untouchable = (p) => p.dead > 0 || p.ghost > 0;
+
+// Something hit a kart: a shield soaks it up, otherwise it spins out and is
+// pushed along (kx, ky) — which can shove it into a pit or off a bridge.
+function hit(p, strength, by, cause, kx = 0, ky = 0, knock = 0) {
+  if (p.spinT > 0 || untouchable(p)) return null;
   if (p.shieldT > 0) {
     p.shieldT = 0;
     return { type: 'blocked', id: p.id, by, cause, x: p.x, y: p.y };
   }
   p.spinT = SPIN_TIME * strength;
   p.boostT = 0;
-  p.vx *= 0.35; p.vy *= 0.35;
+  p.vx = p.vx * 0.35 + kx * knock;
+  p.vy = p.vy * 0.35 + ky * knock;
   p.hitFlash = 1;
   return { type: 'spin', id: p.id, by, cause, x: p.x, y: p.y };
+}
+
+// A wipeout: the kart is out for a moment, then respawns. A shield still saves you.
+function wipeout(g, p, cause, by = null) {
+  if (untouchable(p)) return null;
+  if ((cause === 'missile' || cause === 'mine') && p.shieldT > 0) {
+    p.shieldT = 0;
+    return { type: 'blocked', id: p.id, by, cause, x: p.x, y: p.y };
+  }
+  Object.assign(p, { dead: DEATH_TIME, deadCause: cause, deadBy: by, deathIdx: p.idx, air: false, z: 0, vz: 0, boostT: 0, spinT: 0, shieldT: 0, hitFlash: 1 });
+  p.deaths++;
+  return { type: 'death', id: p.id, by, cause, x: p.x, y: p.y, vx: p.vx, vy: p.vy };
+}
+
+// Where to come back: just before the obstacle (the last respawn point behind
+// you), or for weapon hits, a few metres back on a safe bit of road.
+function respawnIndex(tr, p) {
+  const N = SAMPLES, d = p.deathIdx ?? p.idx;
+  if (p.deadCause === 'gap' || p.deadCause === 'water' || p.deadCause === 'pit') {
+    let best = tr.respawns[0], bestBack = Infinity;
+    for (const r of tr.respawns) {
+      const back = (d - r + N) % N;
+      if (back < bestBack) { bestBack = back; best = r; }
+    }
+    return best;
+  }
+  const safe = (i) => {
+    const q = tr.pts[i];
+    if (q.gap || q.bridge || q.ramp > 0) return false;
+    if (tr.pits.some((pt) => Math.hypot(pt.x - q.x, pt.y - q.y) < pt.r + 7)) return false;
+    return !tr.sweepers.some((s) => Math.hypot(s.x - q.x, s.y - q.y) < s.len + 4);
+  };
+  for (let k = 4; k < 200; k++) { const i = (d - k + N) % N; if (safe(i)) return i; }
+  return d;
+}
+
+function respawn(g, p, ev) {
+  const tr = g.track, N = SAMPLES;
+  const r = respawnIndex(tr, p);
+  const q = tr.pts[r];
+  const back = (p.idx - r + N) % N;
+  p.prog -= back < N / 2 ? back : 0;
+  p.idx = r;
+  const lat = (Math.random() - 0.5) * q.w * 0.6;
+  Object.assign(p, {
+    x: q.x + q.nx * lat, y: q.y + q.ny * lat, a: Math.atan2(q.ty, q.tx),
+    vx: q.tx * 6, vy: q.ty * 6, speed: 6, dead: 0, ghost: GHOST_TIME, lat,
+  });
+  ev.push({ type: 'respawn', id: p.id, x: p.x, y: p.y });
 }
 
 export function step(g, dt) {
@@ -305,7 +372,8 @@ function finishRace(g, ev) {
 // Keep a point inside the barriers. Returns the push-back info, or null if it was inside.
 function wallPush(tr, obj, r, hint) {
   const loc = locate(tr, obj.x, obj.y, hint);
-  const limit = tr.wall - r;
+  if (loc.p.wall == null) return { loc, hitWall: false }; // no barriers over gaps and on bridges
+  const limit = loc.p.wall - r;
   if (Math.abs(loc.lat) <= limit) return { loc, hitWall: false };
   const s = Math.sign(loc.lat);
   const over = Math.abs(loc.lat) - limit;
@@ -321,9 +389,16 @@ function drive(g, dt, ev, coast) {
   const n = order.length;
 
   for (const p of list) {
+    p.hitFlash = Math.max(0, p.hitFlash - dt * 2);
+    if (p.dead > 0) {
+      p.dead -= dt;
+      if (p.dead <= 0) respawn(g, p, ev);
+      continue;
+    }
+    p.ghost = Math.max(0, p.ghost - dt);
+    p.sweepCool = Math.max(0, p.sweepCool - dt);
     p.padCool = Math.max(0, p.padCool - dt);
     p.shieldT = Math.max(0, p.shieldT - dt);
-    p.hitFlash = Math.max(0, p.hitFlash - dt * 2);
     if (p.roll > 0) {
       p.roll -= dt;
       if (p.roll <= 0) { p.roll = 0; ev.push({ type: 'itemready', id: p.id, item: p.item }); }
@@ -350,15 +425,21 @@ function drive(g, dt, ev, coast) {
       else if (fwd < top) fwd = Math.min(top, fwd + (boosting ? ACCEL * 3 : ACCEL) * dt);
       else fwd -= (fwd - top) * Math.min(1, 3 * dt);
       const grip = Math.max(-1, Math.min(1, fwd / 8));
-      p.a += p.ix * TURN * grip * dt;
-      side *= Math.exp(-GRIP * dt);
+      p.a += p.ix * TURN * grip * dt * (p.air ? 0.25 : 1); // little steering in mid-air
+      if (!p.air) side *= Math.exp(-GRIP * dt);
     }
+    // Hills: climbing slows you, going down speeds you up.
+    if (!p.air) fwd -= SLOPE_PULL * (tr.pts[p.idx]?.slope || 0) * dt;
     const nfx = Math.cos(p.a), nfy = Math.sin(p.a);
     p.vx = nfx * fwd - nfy * side;
     p.vy = nfy * fwd + nfx * side;
     p.speed = fwd;
     p.x += p.vx * dt;
     p.y += p.vy * dt;
+    if (p.air) {
+      p.z += p.vz * dt;
+      p.vz -= GRAVITY * dt;
+    }
 
     // Barriers: push back in and slide along them, losing speed by how square-on you hit.
     const w = wallPush(tr, p, KART_R, p.idx);
@@ -394,6 +475,52 @@ function drive(g, dt, ev, coast) {
 
     // Track progress and laps.
     const loc = w.hitWall ? locate(tr, p.x, p.y, p.idx) : w.loc;
+    const here = loc.p;
+    {
+      // Jumps: crossing the lip of a ramp at speed launches you; too slow and you drop in.
+      if (!p.air && here.gap) {
+        const prev = tr.pts[p.idx];
+        const forward = fwd > 0 && (p.vx * loc.tx + p.vy * loc.ty) > 0;
+        if (prev && !prev.gap && prev.ramp > 0 && forward && fwd >= MIN_JUMP_SPEED) {
+          Object.assign(p, { air: true, z: RAMP_HEIGHT, vz: 3 + fwd * 0.26 });
+          ev.push({ type: 'jump', id: p.id, x: p.x, y: p.y, speed: fwd });
+        } else {
+          const e = wipeout(g, p, 'gap');
+          if (e) { ev.push(e); continue; }
+        }
+      }
+      if (p.air && p.z <= (here.gap ? -0.5 : 0)) {
+        if (here.gap) { const e = wipeout(g, p, 'gap'); if (e) { ev.push(e); continue; } }
+        p.air = false; p.z = 0; p.vz = 0;
+        ev.push({ type: 'land', id: p.id, x: p.x, y: p.y });
+      }
+      if (!p.air && here.bridge && Math.abs(loc.lat) > here.w + 0.6) {
+        const e = wipeout(g, p, 'water');
+        if (e) { ev.push(e); continue; }
+      }
+      if (!p.air) {
+        const pit = tr.pits.find((pt) => Math.hypot(pt.x - p.x, pt.y - p.y) < pt.r - 0.3);
+        if (pit) { const e = wipeout(g, p, 'pit'); if (e) { ev.push(e); continue; } }
+      }
+      // Sweeper arms knock you away.
+      if (!p.air && !untouchable(p) && p.sweepCool <= 0) {
+        for (const s of tr.sweepers) {
+          if (Math.hypot(s.x - p.x, s.y - p.y) > s.len + KART_R) continue;
+          const ang = sweeperAngle(s, g.time), dx = Math.cos(ang), dy = Math.sin(ang);
+          const along = Math.max(0, Math.min(s.len, (p.x - s.x) * dx + (p.y - s.y) * dy)); // one arm, from the post outwards
+          const cx = s.x + dx * along, cy = s.y + dy * along, d = Math.hypot(p.x - cx, p.y - cy);
+          if (d < KART_R + 0.4) {
+            // Pushed the way the arm is sweeping.
+            const side = Math.sign((p.x - s.x) * -dy + (p.y - s.y) * dx) || 1;
+            const kx = -dy * side * Math.sign(s.speed), ky = dx * side * Math.sign(s.speed);
+            const e = hit(p, 0.5, null, 'sweeper', kx, ky, 14 + along * 1.5);
+            p.sweepCool = 0.8;
+            if (e) ev.push(e);
+            break;
+          }
+        }
+      }
+    }
     p.lat = loc.lat;
     p.onTrack = Math.abs(loc.lat) <= tr.width / 2;
     let delta = loc.i - p.idx;
@@ -443,10 +570,10 @@ function drive(g, dt, ev, coast) {
       }
     }
     for (const h of g.hazards) {
-      if (h.hit || (h.owner === p.id && h.age < 1)) continue;
+      if (h.hit || p.air || untouchable(p) || (h.owner === p.id && h.age < 1)) continue;
       if (Math.hypot(p.x - h.x, p.y - h.y) < 2.6) {
-        const e = hit(p, 1, h.owner, 'oil');
-        if (e) { h.hit = true; ev.push(e); }
+        const e = h.kind === 'mine' ? wipeout(g, p, 'mine', h.owner) : hit(p, 1, h.owner, 'oil');
+        if (e) { h.hit = true; ev.push(e); if (e.type === 'death') break; }
       }
     }
   }
@@ -459,6 +586,7 @@ function drive(g, dt, ev, coast) {
   for (let i = 0; i < list.length; i++) {
     for (let j = i + 1; j < list.length; j++) {
       const a = list[i], b = list[j];
+      if (untouchable(a) || untouchable(b) || a.air !== b.air) continue;
       const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
       if (d >= KART_R * 2 || d === 0) continue;
       const nx = dx / d, ny = dy / d, push = (KART_R * 2 - d) / 2;
@@ -490,13 +618,14 @@ function projectiles(g, dt, ev, list) {
       const into = b.vx * w.nx + b.vy * w.ny;
       if (into > 0) { b.vx -= 2 * into * w.nx * 0.85; b.vy -= 2 * into * w.ny * 0.85; ev.push({ type: 'bounce', x: b.x, y: b.y }); }
     }
-    const touched = list.find((p) => (p.id !== b.owner || b.t < 1.2) && Math.hypot(p.x - b.x, p.y - b.y) < KART_R + 1);
+    const touched = list.find((p) => !untouchable(p) && !p.air && (p.id !== b.owner || b.t < 1.2) && Math.hypot(p.x - b.x, p.y - b.y) < KART_R + 1);
     if (touched || b.t <= 0) {
       b.done = true;
       g.blasts.push({ x: b.x, y: b.y, r: BOMB_RADIUS, t: 0.5, kind: 'bomb' });
       ev.push({ type: 'boom', x: b.x, y: b.y, by: b.owner });
       for (const p of list) {
-        if (Math.hypot(p.x - b.x, p.y - b.y) < BOMB_RADIUS) { const e = hit(p, 1.2, b.owner, 'bomb'); if (e) ev.push(e); }
+        const d = Math.hypot(p.x - b.x, p.y - b.y);
+        if (d < BOMB_RADIUS) { const e = hit(p, 1.2, b.owner, 'bomb', (p.x - b.x) / (d || 1), (p.y - b.y) / (d || 1), KNOCK * (1.2 - d / BOMB_RADIUS)); if (e) ev.push(e); }
       }
     }
   }
@@ -506,6 +635,7 @@ function projectiles(g, dt, ev, list) {
   for (const m of g.missiles) {
     m.t -= dt;
     const target = m.target != null ? g.players.get(m.target) : null;
+    if (target && target.dead > 0) m.target = null;
     let aimX, aimY;
     if (target && target.inRace && Math.hypot(target.x - m.x, target.y - m.y) < 22) { aimX = target.x; aimY = target.y; }
     else { const ahead = tr.pts[(m.idx + 12) % SAMPLES]; aimX = ahead.x; aimY = ahead.y; }
@@ -515,12 +645,12 @@ function projectiles(g, dt, ev, list) {
     m.y += Math.sin(m.a) * MISSILE_SPEED * dt;
     const w = wallPush(tr, m, 0.5, m.idx);
     m.idx = w.loc.i;
-    const victim = list.find((p) => p.id !== m.owner && Math.hypot(p.x - m.x, p.y - m.y) < KART_R + 0.8);
+    const victim = list.find((p) => p.id !== m.owner && !untouchable(p) && Math.hypot(p.x - m.x, p.y - m.y) < KART_R + 0.8);
     if (victim || m.t <= 0) {
       m.done = true;
       g.blasts.push({ x: m.x, y: m.y, r: 3, t: 0.4, kind: 'missile' });
       ev.push({ type: 'boom', x: m.x, y: m.y, by: m.owner, small: true });
-      if (victim) { const e = hit(victim, 1.1, m.owner, 'missile'); if (e) ev.push(e); }
+      if (victim) { const e = wipeout(g, victim, 'missile', m.owner); if (e) ev.push(e); }
     }
   }
   g.missiles = g.missiles.filter((m) => !m.done);

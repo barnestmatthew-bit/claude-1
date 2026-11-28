@@ -7,6 +7,7 @@ import { TRACKS, buildTrack } from './race-tracks.js';
 
 const PHASES = ['lobby', 'countdown', 'play', 'roundover', 'matchover'];
 const BLASTS = ['bomb', 'shock', 'missile'];
+const CAUSES = [null, 'gap', 'water', 'pit', 'missile', 'mine'];
 const r1 = (v) => Math.round(v * 10) / 10;
 const r2 = (v) => Math.round(v * 100) / 100;
 
@@ -17,9 +18,9 @@ export function snapshot(g, withNames = false) {
     if (!p || !p.inRace) continue;
     const flags = (p.boostT > 0 ? 1 : 0) | (p.spinT > 0 ? 2 : 0) | (p.shieldT > 0 ? 4 : 0) | (p.finished ? 8 : 0)
       | (p.connected ? 16 : 0) | (p.wrongWay > 1.2 ? 32 : 0) | (p.roll > 0 ? 64 : 0) | (p.shieldT > 0 && p.shieldT < 2 ? 128 : 0)
-      | (p.iy > 0.5 ? 256 : 0);
+      | (p.iy > 0.5 ? 256 : 0) | (p.dead > 0 ? 512 : 0) | (p.ghost > 0 ? 1024 : 0) | (p.air ? 2048 : 0);
     k.push([p.id, r1(p.x), r1(p.y), r2(p.a), Math.round(p.speed), flags, Math.round(p.prog), p.place, p.item ? R.ITEM_IDS.indexOf(p.item) : -1, p.uses || 0,
-      r1(p.ix), r1(p.hitFlash || 0), r1(p.lastLap || 0)]);
+      r1(p.ix), r1(p.hitFlash || 0), r1(p.lastLap || 0), r1(p.z || 0), Math.max(0, CAUSES.indexOf(p.deadCause)), r1(p.dead || 0), p.idx]);
   }
   const s = {
     t: 'snap',
@@ -27,7 +28,7 @@ export function snapshot(g, withNames = false) {
     ph: PHASES.indexOf(g.phase),
     rc: g.race,
     k,
-    h: g.hazards.map((h) => [r1(h.x), r1(h.y)]),
+    h: g.hazards.map((h) => [r1(h.x), r1(h.y), h.kind === 'mine' ? 1 : 0]),
     b: g.bombs.map((b) => [r1(b.x), r1(b.y)]),
     m: g.missiles.map((m) => [r1(m.x), r1(m.y), r2(m.a)]),
     bl: g.blasts.map((b) => [r1(b.x), r1(b.y), r1(b.r), r2(b.t), BLASTS.indexOf(b.kind)]),
@@ -58,7 +59,7 @@ export function applySnapshot(m, s) {
   m.timer = s.cd;
   const seen = new Set();
   m.order = [];
-  for (const [id, x, y, a, speed, f, prog, place, item, uses, ix = 0, hit = 0, lastLap = 0] of s.k) {
+  for (const [id, x, y, a, speed, f, prog, place, item, uses, ix = 0, hit = 0, lastLap = 0, z = 0, cause = 0, dead = 0, idx = null] of s.k) {
     seen.add(id);
     m.order.push(id);
     let p = m.players.get(id);
@@ -70,12 +71,13 @@ export function applySnapshot(m, s) {
       finished: !!(f & 8), connected: !!(f & 16), wrongWay: f & 32 ? 2 : 0, roll: f & 64 ? 1 : 0,
       prog, place, item: item >= 0 ? R.ITEM_IDS[item] : null, uses,
       ix, iy: f & 256 ? 1 : 0, hitFlash: hit, lastLap,
+      idx, dead: f & 512 ? Math.max(dead, 0.01) : 0, ghost: f & 1024 ? 1 : 0, air: !!(f & 2048), z, deadCause: CAUSES[cause],
       tx: x, ty: y, ta: a,
     });
-    if (Math.hypot(p.x - x, p.y - y) > 12) { p.x = x; p.y = y; p.a = a; } // a jump (new race): no sliding across the map
+    if (Math.hypot(p.x - x, p.y - y) > 12) { p.x = x; p.y = y; p.a = a; } // a jump (new race, respawn): no sliding across the map
   }
   for (const [id, p] of m.players) if (!seen.has(id)) p.inRace = false;
-  m.hazards = s.h.map(([x, y]) => ({ x, y }));
+  m.hazards = s.h.map(([x, y, k]) => ({ x, y, kind: k ? 'mine' : 'oil' }));
   m.bombs = s.b.map(([x, y]) => ({ x, y }));
   m.missiles = s.m.map(([x, y, a]) => ({ x, y, a }));
   m.blasts = s.bl.map(([x, y, r, t, k]) => ({ x, y, r, t, kind: BLASTS[k] }));
@@ -84,6 +86,7 @@ export function applySnapshot(m, s) {
 
 // Glide displayed positions toward the latest snapshot.
 export function smooth(m, dt) {
+  if (m.phase === 'play' && m.time != null) m.time += dt;
   const k = 1 - Math.exp(-dt * 14);
   for (const p of m.players.values()) {
     if (p.tx == null) continue;

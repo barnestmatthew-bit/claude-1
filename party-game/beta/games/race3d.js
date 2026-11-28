@@ -1,7 +1,9 @@
 // Turbo Tumble 3D: the same race as race.js, seen from behind each kart,
 // with the TV split into one view per player.
 import * as R from './race-rules.js';
-import { WORLD_W, WORLD_H, SAMPLES, edgeLine } from './race-tracks.js';
+import { WORLD_W, WORLD_H, SAMPLES, WALL_GAP, barrierRuns, sweeperAngle, roadHeight } from './race-tracks.js';
+
+const WALL_EDGE = WALL_GAP; // gravel strip out to the barrier
 import { createRaceGame, scenery, meta as raceMeta } from './race.js';
 import { ordinal, shade } from '../fx.js';
 
@@ -40,15 +42,23 @@ export function driverView(g, api, opts = {}) {
   let disposed = false;
   const parts = [];    // particles {x, y, h, vx, vy, vh, life, max, color}
 
+  // Height of the ground (or road) under a point; 0 until the course is built.
+  const gy = (x, y) => (r && r.ground ? r.ground(x, y) + 0.2 : 0);
+  // Height of a kart's road surface (uses its place on the track when known).
+  const kartBase = (p) => {
+    const tr = g.track, i = p.idx;
+    if (i == null || !tr.pts[i]) return gy(p.x, p.y);
+    return p.air ? tr.pts[i].h + p.z : roadHeight(tr, i);
+  };
   const fx = {
     burst(x, y, color, n, speed, life = 0.6) {
       for (let i = 0; i < n; i++) {
         const a = Math.random() * Math.PI * 2, s = speed * (0.3 + Math.random()) * 0.5;
-        parts.push({ x, y, h: 0.8, vx: Math.cos(a) * s, vy: Math.sin(a) * s, vh: 2 + Math.random() * 5, life, max: life, color });
+        parts.push({ x, y, h: gy(x, y) + 0.8, floor: gy(x, y), vx: Math.cos(a) * s, vy: Math.sin(a) * s, vh: 2 + Math.random() * 5, life, max: life, color });
       }
     },
     puff(x, y, vx, vy, color, life = 0.4) {
-      parts.push({ x, y, h: 0.4, vx, vy, vh: 1.5, life, max: life, color });
+      parts.push({ x, y, h: gy(x, y) + 0.4, floor: gy(x, y), vx, vy, vh: 1.5, life, max: life, color });
     },
   };
 
@@ -76,10 +86,10 @@ export function driverView(g, api, opts = {}) {
     const scene = new T.Scene();
     scene.add(new T.HemisphereLight(0xeef6ff, 0x5a6a48, 1.7));
     const sun = new T.DirectionalLight(0xfff4e0, 2.6);
-    sun.position.set(WORLD_W / 2 - 50, 110, WORLD_H / 2 - 45);
+    sun.position.set(WORLD_W / 2 - 90, 180, WORLD_H / 2 - 70);
     sun.target.position.set(WORLD_W / 2, 0, WORLD_H / 2);
     sun.castShadow = !opts.lite;
-    Object.assign(sun.shadow.camera, { left: -100, right: 100, top: 75, bottom: -75, near: 10, far: 320 });
+    Object.assign(sun.shadow.camera, { left: -190, right: 190, top: 120, bottom: -120, near: 10, far: 500 });
     sun.shadow.mapSize.set(2048, 2048);
     sun.shadow.bias = -0.0005;
     sun.shadow.normalBias = 0.05;
@@ -201,77 +211,181 @@ export function driverView(g, api, opts = {}) {
     };
   }
 
+  // ---------- terrain ----------
+  // A height grid over the world: it hugs the road near the track, rolls into
+  // gentle hills away from it, drops into a canyon at jumps and into a lake
+  // under bridges. ground(x, y) reads it back for placing things.
+  const GRID = 3, GX0 = -60, GY0 = -60, GW = WORLD_W + 120, GH = WORLD_H + 120;
+  function makeTerrain(tr) {
+    const nx = Math.round(GW / GRID) + 1, ny = Math.round(GH / GRID) + 1;
+    const h = new Float32Array(nx * ny), kind = new Uint8Array(nx * ny); // 0 grass, 1 roadside, 2 canyon, 3 lakebed
+    const lake = tr.bridges.length ? Math.min(...tr.pts.filter((p) => p.bridge).map((p) => p.h)) - 3.2 : -99;
+    const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      const x = GX0 + i * GRID, y = GY0 + j * GRID;
+      let best = 0, bd = Infinity;
+      for (let k = 0; k < tr.pts.length; k += 2) { const p = tr.pts[k]; const d = (p.x - x) ** 2 + (p.y - y) ** 2; if (d < bd) { bd = d; best = k; } }
+      const d = Math.sqrt(bd), p = tr.pts[best];
+      const hills = 2.2 * Math.sin(x * 0.031) * Math.cos(y * 0.043) + 1.6 * Math.sin(x * 0.012 + y * 0.019) + 1.2;
+      const edge = (p.wall ?? p.w) + 1.5;
+      const blend = smooth(edge, edge + 16, d);
+      let v = (p.h - 0.2) * (1 - blend) + Math.max(p.h - 0.2, hills) * blend;
+      let kd = blend < 0.5 ? 1 : 0;
+      if (p.gap) { v = Math.min(v, p.h - 11 + smooth(p.w + 2, p.w + 9, d) * 9); kd = d < p.w + 6 ? 2 : kd; }
+      if (p.bridge || (tr.bridges.length && lake > -99 && d < 30 && tr.pts.some((q, qi) => q.bridge && qi % 4 === 0 && Math.hypot(q.x - x, q.y - y) < 26))) {
+        const lakeD = Math.min(...tr.pts.filter((q, qi) => q.bridge && qi % 3 === 0).map((q) => Math.hypot(q.x - x, q.y - y)));
+        const t = smooth(18, 28, lakeD);
+        v = (lake - 2.5) * (1 - t) + v * t;
+        if (t < 0.5) kd = 3;
+      }
+      h[j * nx + i] = v;
+      kind[j * nx + i] = kd;
+    }
+    const ground = (x, y) => {
+      const fx = Math.max(0, Math.min(nx - 1.001, (x - GX0) / GRID)), fy = Math.max(0, Math.min(ny - 1.001, (y - GY0) / GRID));
+      const i = Math.floor(fx), j = Math.floor(fy), u = fx - i, w2 = fy - j;
+      const a = h[j * nx + i], b = h[j * nx + i + 1], c = h[(j + 1) * nx + i], e = h[(j + 1) * nx + i + 1];
+      return a * (1 - u) * (1 - w2) + b * u * (1 - w2) + c * (1 - u) * w2 + e * u * w2;
+    };
+    return { nx, ny, h, kind, ground, lake };
+  }
+
+  function terrainMesh(tr, ter) {
+    const { nx, ny, h, kind } = ter;
+    const pos = new Float32Array(nx * ny * 3), col = new Float32Array(nx * ny * 3), uv = new Float32Array(nx * ny * 2);
+    const theme = tr.theme;
+    const grass = new T.Color(tr.grass), road = new T.Color(theme === 'lava' ? '#3a302c' : theme === 'desert' ? '#b38d4f' : '#5f7d3a');
+    const rock = new T.Color(theme === 'lava' ? '#2a1a14' : theme === 'desert' ? '#8a5a32' : '#6b6255'), bed = new T.Color('#c9b48a');
+    const c = new T.Color();
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      const k = j * nx + i;
+      pos[k * 3] = GX0 + i * GRID; pos[k * 3 + 1] = h[k]; pos[k * 3 + 2] = GY0 + j * GRID;
+      uv[k * 2] = (GX0 + i * GRID) / 32; uv[k * 2 + 1] = (GY0 + j * GRID) / 32;
+      const kd = kind[k];
+      c.copy(kd === 2 ? rock : kd === 3 ? bed : kd === 1 ? road.clone().lerp(grass, 0.5) : grass);
+      // Darker low down, lighter on hilltops.
+      c.multiplyScalar(Math.max(0.6, Math.min(1.25, 1 + h[k] * 0.03)));
+      col[k * 3] = c.r; col[k * 3 + 1] = c.g; col[k * 3 + 2] = c.b;
+    }
+    const idx = [];
+    for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
+      const a = j * nx + i, b2 = a + 1, d = a + nx, e = d + 1;
+      idx.push(a, d, b2, b2, d, e);
+    }
+    const geo = new T.BufferGeometry();
+    geo.setAttribute('position', new T.BufferAttribute(pos, 3));
+    geo.setAttribute('color', new T.BufferAttribute(col, 3));
+    geo.setAttribute('uv', new T.BufferAttribute(uv, 2));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+    const tex = grassTexture('#ffffff');
+    tex.repeat.set(1, 1);
+    const m = new T.Mesh(geo, new T.MeshLambertMaterial({ vertexColors: true, map: tex }));
+    m.receiveShadow = true;
+    return m;
+  }
+
   function buildTrack() {
     if (r.track) {
       r.scene.remove(r.track);
       r.track.traverse((o) => { o.geometry?.dispose(); o.material?.dispose?.(); });
     }
     const tr = g.track, N = tr.pts.length, w = tr.width / 2;
-    const desert = tr.name.startsWith('Desert');
-    const horizon = desert ? '#ffe2b8' : '#cfeaff', zenith = desert ? '#f0a860' : '#4a9be8';
+    const theme = tr.theme, desert = theme === 'desert', lava = theme === 'lava';
+    const horizon = desert ? '#ffe2b8' : lava ? '#d9b8a8' : '#cfeaff', zenith = desert ? '#f0a860' : lava ? '#6b3a3a' : '#4a9be8';
     r.scene.background = new T.Color(horizon);
-    r.scene.fog = new T.Fog(horizon, 120, 420);
+    r.scene.fog = new T.Fog(horizon, 140, 520);
     const group = new T.Group();
     addSky(group, zenith, horizon);
 
-    // Ground: the play area, plus a darker field beyond the barriers.
-    const outer = new T.Mesh(new T.CircleGeometry(1400, 48), mat(shade(tr.grass, -0.3)));
-    outer.rotation.x = -Math.PI / 2; outer.position.set(WORLD_W / 2, -0.05, WORLD_H / 2);
+    // Terrain, plus a far ground plane (lost in the haze).
+    const ter = makeTerrain(tr);
+    r.ground = ter.ground;
+    group.add(terrainMesh(tr, ter));
+    // A ring (not a disc), so it never covers the lakes and canyons inside the course.
+    const outer = new T.Mesh(new T.RingGeometry(240, 1600, 64), mat(shade(tr.grass, -0.3)));
+    outer.rotation.x = -Math.PI / 2; outer.position.set(WORLD_W / 2, -1, WORLD_H / 2);
     group.add(outer);
-    const field = new T.Mesh(new T.PlaneGeometry(WORLD_W, WORLD_H), new T.MeshLambertMaterial({ map: grassTexture(tr.grass) }));
-    field.rotation.x = -Math.PI / 2; field.position.set(WORLD_W / 2, 0, WORLD_H / 2);
-    field.receiveShadow = true;
-    group.add(field);
-    // Low barriers around the edge of the world.
-    const wallMat = mat('#e8ebf2');
-    for (const [x, z, sx, sz] of [[WORLD_W / 2, -0.5, WORLD_W + 2, 1], [WORLD_W / 2, WORLD_H + 0.5, WORLD_W + 2, 1], [-0.5, WORLD_H / 2, 1, WORLD_H], [WORLD_W + 0.5, WORLD_H / 2, 1, WORLD_H]]) {
-      const wall = new T.Mesh(new T.BoxGeometry(sx, 1.4, sz), wallMat);
-      wall.position.set(x, 0.7, z);
-      group.add(wall);
+    // Water in the lake under the bridges; lava at the bottom of Lava Works' canyon.
+    if (tr.bridges.length) {
+      const water = new T.Mesh(new T.PlaneGeometry(WORLD_W + 120, WORLD_H + 120), new T.MeshLambertMaterial({ color: 0x3a8fd6, transparent: true, opacity: 0.82, emissive: 0x0a2a55, emissiveIntensity: 0.4 }));
+      water.rotation.x = -Math.PI / 2; water.position.set(WORLD_W / 2, ter.lake, WORLD_H / 2);
+      group.add(water);
+      r.water = water;
+    } else r.water = null;
+    r.molten = null;
+    if (lava && tr.gaps.length) {
+      const molten = new T.Mesh(new T.PlaneGeometry(WORLD_W + 120, WORLD_H + 120), new T.MeshBasicMaterial({ color: 0xff5a14, toneMapped: false }));
+      r.molten = molten;
+      molten.rotation.x = -Math.PI / 2;
+      molten.position.set(WORLD_W / 2, Math.min(...tr.gaps.map((gp) => tr.pts[gp.lip].h)) - 8, WORLD_H / 2);
+      group.add(molten);
     }
 
-    // Road, curbs and centre line.
+    // Road, curbs, centre line, ramps and bridge decks, all following the road height.
     const b = builder();
-    const barrierA = desert ? '#f2f2f2' : '#ffffff', barrierB = desert ? '#2b6cb0' : '#e63946';
-    const at = (i, off, h) => { const p = tr.pts[((i % N) + N) % N]; return [p.x + p.nx * off, h, p.y + p.ny * off]; };
+    const barrierA = desert ? '#f2f2f2' : '#ffffff', barrierB = desert ? '#2b6cb0' : lava ? '#ff8f3f' : '#e63946';
+    const Y = (i) => roadHeight(tr, ((i % N) + N) % N);
+    const at = (i, off, h) => { const p = tr.pts[((i % N) + N) % N]; return [p.x + p.nx * off, Y(i) + h, p.y + p.ny * off]; };
+    const P = (i) => tr.pts[((i % N) + N) % N];
     for (let i = 0; i < N; i++) {
-      const j = i + 1;
-      b.quad(at(i, -w, 0.03), at(j, -w, 0.03), at(j, w, 0.03), at(i, w, 0.03), '#4a4d57');
+      const j = i + 1, p = P(i), q = P(j);
+      if (p.gap || q.gap) continue; // the chasm
+      const wi = p.w, wj = q.w;
+      const atw = (k, side, extra, h) => at(k, side * ((k === i ? wi : wj) + extra), h);
+      if (p.bridge || q.bridge) {
+        const plank = Math.floor(i / 2) % 2 ? '#a0703a' : '#8a5e30';
+        b.quad(atw(i, -1, 0, 0.03), atw(j, -1, 0, 0.03), atw(j, 1, 0, 0.03), atw(i, 1, 0, 0.03), plank);
+        for (const sd of [-1, 1]) b.quad(atw(i, sd, 0, 0.03), atw(j, sd, 0, 0.03), atw(j, sd, 0, -0.8), atw(i, sd, 0, -0.8), '#6b4a2b');
+        continue;
+      }
+      b.quad(atw(i, -1, 0, 0.03), atw(j, -1, 0, 0.03), atw(j, 1, 0, 0.03), atw(i, 1, 0, 0.03), '#4a4d57');
       const curb = Math.floor(i / 3) % 2 ? '#e63946' : '#ffffff';
-      b.quad(at(i, w, 0.06), at(j, w, 0.06), at(j, w + 1.1, 0.06), at(i, w + 1.1, 0.06), curb);
-      b.quad(at(i, -w - 1.1, 0.06), at(j, -w - 1.1, 0.06), at(j, -w, 0.06), at(i, -w, 0.06), curb);
+      b.quad(atw(i, 1, 0, 0.06), atw(j, 1, 0, 0.06), atw(j, 1, 1.1, 0.06), atw(i, 1, 1.1, 0.06), curb);
+      b.quad(atw(i, -1, 1.1, 0.06), atw(j, -1, 1.1, 0.06), atw(j, -1, 0, 0.06), atw(i, -1, 0, 0.06), curb);
       if (Math.floor(i / 4) % 2 === 0) b.quad(at(i, -0.18, 0.05), at(j, -0.18, 0.05), at(j, 0.18, 0.05), at(i, 0.18, 0.05), '#b5b7bf');
-      // Gravel strip, then a solid barrier (inner face, top, outer face) on each side.
-      const W2 = tr.wall;
-      b.quad(at(i, -(w + 1.1), 0.04), at(j, -(w + 1.1), 0.04), at(j, -W2, 0.04), at(i, -W2, 0.04), '#8f8676');
-      b.quad(at(i, w + 1.1, 0.04), at(j, w + 1.1, 0.04), at(j, W2, 0.04), at(i, W2, 0.04), '#8f8676');
+      if (p.wall) {
+        b.quad(atw(i, -1, 1.1, 0.04), atw(j, -1, 1.1, 0.04), atw(j, -1, WALL_EDGE, 0.04), atw(i, -1, WALL_EDGE, 0.04), '#8f8676');
+        b.quad(atw(i, 1, 1.1, 0.04), atw(j, 1, 1.1, 0.04), atw(j, 1, WALL_EDGE, 0.04), atw(i, 1, WALL_EDGE, 0.04), '#8f8676');
+      }
+      // Ramp sides: the raised part of a jump ramp, striped.
+      if (p.ramp > 0 || q.ramp > 0) {
+        const stripe = Math.floor(i / 2) % 2 ? '#ffd23f' : '#111111';
+        for (const sd of [-1, 1]) b.quad(atw(i, sd, 1.1, 0.06), atw(j, sd, 1.1, 0.06), [at(j, sd * (wj + 1.1), 0)[0], p.h - 0.2, at(j, sd * (wj + 1.1), 0)[2]], [at(i, sd * (wi + 1.1), 0)[0], p.h - 0.2, at(i, sd * (wi + 1.1), 0)[2]], stripe);
+      }
     }
-    // Solid barriers (inner face, top, outer face) along both edges, following
-    // edge lines that skip the folds on the inside of tight bends.
+    // The far lip of each jump: a striped landing edge, and the canyon walls' edge.
+    for (const gp of tr.gaps) {
+      const e = (gp.end + 1) % N, pe = P(e);
+      b.quad(at(e, -pe.w, 0.04), at(e + 2, -pe.w, 0.04), at(e + 2, pe.w, 0.04), at(e, pe.w, 0.04), '#ffd23f');
+    }
+    // Solid barriers (inner face, top, outer face) along both edges, broken at gaps and bridges.
     for (const sd of [-1, 1]) {
-      const inner = edgeLine(tr, sd * tr.wall), H2 = 1.25, T2 = 0.45;
-      for (let k = 0; k < inner.length; k++) {
-        const a = inner[k], c = inner[(k + 1) % inner.length];
-        const pa = tr.pts[a.i], pc = tr.pts[c.i];
-        const A = (off, h) => [a.x + pa.nx * off, h, a.y + pa.ny * off];
-        const C = (off, h) => [c.x + pc.nx * off, h, c.y + pc.ny * off];
-        const panel = Math.floor(a.i / 6) % 2 ? barrierA : barrierB;
-        b.quad(A(0, 0), C(0, 0), C(0, H2), A(0, H2), panel);
-        b.quad(A(0, H2), C(0, H2), C(sd * T2, H2), A(sd * T2, H2), '#c9ccd4');
-        b.quad(A(sd * T2, 0), C(sd * T2, 0), C(sd * T2, H2), A(sd * T2, H2), '#9a9da6');
+      const H2 = 1.25, T2 = 0.45;
+      for (const run of barrierRuns(tr, sd)) {
+        for (let k = 0; k + 1 < run.length; k++) {
+          const a2 = run[k], c = run[k + 1];
+          const pa = tr.pts[a2.i], pc = tr.pts[c.i], ya = Y(a2.i), yc = Y(c.i);
+          const A = (off, hh) => [a2.x + pa.nx * off, ya + hh, a2.y + pa.ny * off];
+          const C = (off, hh) => [c.x + pc.nx * off, yc + hh, c.y + pc.ny * off];
+          const panel = Math.floor(a2.i / 6) % 2 ? barrierA : barrierB;
+          b.quad(A(0, -0.3), C(0, -0.3), C(0, H2), A(0, H2), panel);
+          b.quad(A(0, H2), C(0, H2), C(sd * T2, H2), A(sd * T2, H2), '#c9ccd4');
+          b.quad(A(sd * T2, -0.3), C(sd * T2, -0.3), C(sd * T2, H2), A(sd * T2, H2), '#9a9da6');
+        }
       }
     }
     // A frame aligned with the track at a point: (u along, v across, h up) -> world.
-    const frame = (p) => (u, v, h) => [p.x + p.tx * u + p.nx * v, h, p.y + p.ty * u + p.ny * v];
+    const frame = (p, y0) => (u, v, h) => [p.x + p.tx * u + p.nx * v, y0 + h, p.y + p.ty * u + p.ny * v];
     // Start/finish checkers.
-    const s0 = tr.pts[0], f0 = frame(s0), sq = tr.width / 8;
+    const s0 = tr.pts[0], f0 = frame(s0, Y(0)), sq = tr.width / 8;
     for (let row = -1; row < 1; row++) for (let c = 0; c < 8; c++) {
       const u0 = row * sq, v0 = -w + c * sq;
       b.quad(f0(u0, v0, 0.07), f0(u0 + sq, v0, 0.07), f0(u0 + sq, v0 + sq, 0.07), f0(u0, v0 + sq, 0.07), (row + c) % 2 ? '#111111' : '#ffffff');
     }
     // Boost pads: orange plate with yellow chevrons.
     for (const pad of tr.pads) {
-      const f = frame({ x: pad.x, y: pad.y, tx: Math.cos(pad.a), ty: Math.sin(pad.a), nx: -Math.sin(pad.a), ny: Math.cos(pad.a) });
+      const f = frame({ x: pad.x, y: pad.y, tx: Math.cos(pad.a), ty: Math.sin(pad.a), nx: -Math.sin(pad.a), ny: Math.cos(pad.a) }, Y(pad.i));
       b.quad(f(-3, -2.2, 0.08), f(3, -2.2, 0.08), f(3, 2.2, 0.08), f(-3, 2.2, 0.08), '#ff9f1c');
       for (let k = 0; k < 3; k++) {
         const u = -2.2 + k * 1.7;
@@ -300,7 +414,7 @@ export function driverView(g, api, opts = {}) {
       gantry.add(m);
       r.lights.push(m);
     }
-    gantry.position.set(s0.x, 0, s0.y);
+    gantry.position.set(s0.x, Y(0), s0.y);
     gantry.rotation.y = -Math.atan2(s0.ty, s0.tx);
     gantry.traverse((o) => { if (o.isMesh) o.castShadow = true; });
     group.add(gantry);
@@ -339,7 +453,7 @@ export function driverView(g, api, opts = {}) {
     }
     stand.add(crowd);
     r.crowd = crowd;
-    stand.position.set(s0.x + s0.nx * standSide * (tr.wall + 2.5), 0, s0.y + s0.ny * standSide * (tr.wall + 2.5));
+    stand.position.set(s0.x + s0.nx * standSide * (tr.wall + 2.5), Y(0) - 0.2, s0.y + s0.ny * standSide * (tr.wall + 2.5));
     stand.rotation.y = -Math.atan2(s0.ty, s0.tx);
     stand.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
     group.add(stand);
@@ -353,9 +467,9 @@ export function driverView(g, api, opts = {}) {
       const q = tr.pts[(SAMPLES - 18 + k * 6) % SAMPLES];
       const fx = q.x - q.nx * standSide * (tr.wall + 1.5), fy = q.y - q.ny * standSide * (tr.wall + 1.5);
       const pole = new T.Mesh(new T.CylinderGeometry(0.08, 0.08, 5), mat('#dddddd'));
-      pole.position.set(fx, 2.5, fy);
+      pole.position.set(fx, ter.ground(fx, fy) + 2.5, fy);
       const flag = new T.Mesh(flagGeo, new T.MeshLambertMaterial({ color: palette[k % palette.length], side: T.DoubleSide }));
-      flag.position.set(fx, 4.9, fy);
+      flag.position.set(fx, ter.ground(fx, fy) + 4.9, fy);
       group.add(pole, flag);
       r.flags.push(flag);
     }
@@ -370,7 +484,7 @@ export function driverView(g, api, opts = {}) {
     const rockGeo = new T.DodecahedronGeometry(1, 0);
     const rocks = new T.InstancedMesh(rockGeo, mat(desert ? '#a8834a' : '#8a8c93', { flatShading: true }), Math.max(1, kinds.a.length));
     kinds.a.forEach((s, i) => {
-      dummy.position.set(s.x, s.r * 0.4, s.y); dummy.scale.set(s.r, s.r * 0.75, s.r); dummy.rotation.set(0, s.k * 6, 0); dummy.updateMatrix();
+      dummy.position.set(s.x, ter.ground(s.x, s.y) + s.r * 0.4, s.y); dummy.scale.set(s.r, s.r * 0.75, s.r); dummy.rotation.set(0, s.k * 6, 0); dummy.updateMatrix();
       rocks.setMatrixAt(i, dummy.matrix);
     });
     rocks.count = kinds.a.length;
@@ -381,8 +495,8 @@ export function driverView(g, api, opts = {}) {
       const arms = new T.InstancedMesh(new T.CylinderGeometry(0.32, 0.32, 1, 6), cactusMat, Math.max(1, kinds.b.length));
       kinds.b.forEach((s, i) => {
         const hgt = 2.5 + s.r * 1.5;
-        dummy.rotation.set(0, 0, 0); dummy.position.set(s.x, hgt / 2, s.y); dummy.scale.set(1, hgt, 1); dummy.updateMatrix(); cacti.setMatrixAt(i, dummy.matrix);
-        dummy.position.set(s.x + 0.7, hgt * 0.6, s.y); dummy.scale.set(1, hgt * 0.4, 1); dummy.updateMatrix(); arms.setMatrixAt(i, dummy.matrix);
+        dummy.rotation.set(0, 0, 0); dummy.position.set(s.x, ter.ground(s.x, s.y) + hgt / 2, s.y); dummy.scale.set(1, hgt, 1); dummy.updateMatrix(); cacti.setMatrixAt(i, dummy.matrix);
+        dummy.position.set(s.x + 0.7, ter.ground(s.x, s.y) + hgt * 0.6, s.y); dummy.scale.set(1, hgt * 0.4, 1); dummy.updateMatrix(); arms.setMatrixAt(i, dummy.matrix);
       });
       cacti.count = arms.count = kinds.b.length;
       group.add(cacti, arms);
@@ -392,8 +506,8 @@ export function driverView(g, api, opts = {}) {
       kinds.b.forEach((s, i) => {
         const k = s.r * 1.1;
         dummy.rotation.set(0, 0, 0);
-        dummy.position.set(s.x, 1.2 * k + 1.3 * k, s.y); dummy.scale.set(k, k, k); dummy.updateMatrix(); tops.setMatrixAt(i, dummy.matrix);
-        dummy.position.set(s.x, 0.6 * k, s.y); dummy.scale.set(k, 1.2 * k, k); dummy.updateMatrix(); trunks.setMatrixAt(i, dummy.matrix);
+        dummy.position.set(s.x, ter.ground(s.x, s.y) + 1.2 * k + 1.3 * k, s.y); dummy.scale.set(k, k, k); dummy.updateMatrix(); tops.setMatrixAt(i, dummy.matrix);
+        dummy.position.set(s.x, ter.ground(s.x, s.y) + 0.6 * k, s.y); dummy.scale.set(k, 1.2 * k, k); dummy.updateMatrix(); trunks.setMatrixAt(i, dummy.matrix);
       });
       tops.count = trunks.count = kinds.b.length;
       group.add(tops, trunks);
@@ -404,6 +518,34 @@ export function driverView(g, api, opts = {}) {
       const m = new T.Mesh(new T.OctahedronGeometry(1.1), new T.MeshLambertMaterial({ color: 0xffffff, emissive: 0x66ccff, emissiveIntensity: 0.6, transparent: true, opacity: 0.92 }));
       group.add(m);
       return m;
+    });
+
+    // Lava (or quicksand) pits: a glowing pool on the road with a dark rim.
+    r.pits = tr.pits.map((pit) => {
+      const y = Y(pit.i);
+      const rim = new T.Mesh(new T.CircleGeometry(pit.r + 0.5, 28), mat('#2b1a10'));
+      rim.rotation.x = -Math.PI / 2; rim.position.set(pit.x, y + 0.09, pit.y);
+      const pool = new T.Mesh(new T.CircleGeometry(pit.r, 28), desert
+        ? new T.MeshLambertMaterial({ color: 0x8a6a3a, emissive: 0x2a1a08 })
+        : new T.MeshBasicMaterial({ color: 0xff6a1f, toneMapped: false }));
+      pool.rotation.x = -Math.PI / 2; pool.position.set(pit.x, y + 0.1, pit.y);
+      group.add(rim, pool);
+      return pool;
+    });
+    // Sweepers: a post with an arm that turns.
+    r.sweepers = tr.sweepers.map((sw) => {
+      const y = Y(sw.i);
+      const post = new T.Mesh(new T.CylinderGeometry(0.6, 0.8, 2.2, 12), mat('#30323a'));
+      post.position.set(sw.x, y + 1.1, sw.y);
+      const armGeo = new T.BoxGeometry(sw.len, 0.6, 0.6);
+      armGeo.translate(sw.len / 2, 0, 0);
+      const arm = new T.Mesh(armGeo, mat('#ffd23f'));
+      arm.position.set(sw.x, y + 0.9, sw.y);
+      const stripe = new T.Mesh(new T.BoxGeometry(sw.len * 0.98, 0.62, 0.2).translate(sw.len / 2, 0, 0), mat('#111111'));
+      arm.add(stripe);
+      post.castShadow = arm.castShadow = true;
+      group.add(post, arm);
+      return { sw, arm };
     });
 
     group.traverse((o) => { if (o.isInstancedMesh) { o.castShadow = true; o.receiveShadow = true; } });
@@ -531,11 +673,15 @@ export function driverView(g, api, opts = {}) {
     r.crowd.instanceMatrix.needsUpdate = true;
     r.flags.forEach((f, k) => { f.rotation.y = Math.sin(t * 3 + k) * 0.5; });
 
+    for (const { sw, arm } of r.sweepers) arm.rotation.y = -sweeperAngle(sw, g.time || 0);
+    for (const pool of r.pits) if (pool.material.isMeshBasicMaterial) pool.material.color.setHSL(0.05 + 0.015 * Math.sin(t * 3), 1, 0.45 + 0.05 * Math.sin(t * 5));
+    if (r.molten) r.molten.material.color.setHSL(0.045 + 0.01 * Math.sin(t * 1.7), 1, 0.45 + 0.04 * Math.sin(t * 2.3));
+    if (r.water) r.water.position.y = (r.water.userData.y ??= r.water.position.y) + Math.sin(t * 0.8) * 0.08;
     r.boxes.forEach((m, i) => {
       const b = g.track.boxes[i];
       m.visible = !!b && b.active;
       if (!m.visible) return;
-      m.position.set(b.x, 1.6 + Math.sin(t * 3 + i) * 0.25, b.y);
+      m.position.set(b.x, roadHeight(g.track, b.i ?? 0) + 1.6 + Math.sin(t * 3 + i) * 0.25, b.y);
       m.rotation.y = t * 1.5 + i;
       m.material.emissive.setHSL(((t * 0.25 + i * 0.11) % 1), 0.9, 0.5);
     });
@@ -553,14 +699,38 @@ export function driverView(g, api, opts = {}) {
         r.karts.set(id, k);
       }
       k.group.visible = k.label.visible = k.marker.visible = true;
-      k.group.position.set(p.x, 0, p.y);
+      let base = kartBase(p);
+      // Wiped out: tumble into the canyon or the water, sink into lava, or vanish (weapons).
+      if (p.dead > 0) {
+        const since = Math.max(0, 1.5 - p.dead);
+        if (p.deadCause === 'gap' || p.deadCause === 'water') {
+          if (k.fallFrom == null) k.fallFrom = base;
+          base = k.fallFrom - since * since * 14;
+          if (p.deadCause === 'water' && base < (r.water?.position.y ?? -99) - 1) k.group.visible = false;
+          k.group.rotation.x += dt * 3;
+        } else if (p.deadCause === 'pit') {
+          if (k.fallFrom == null) k.fallFrom = base;
+          base = k.fallFrom - since * 1.4;
+          if (Math.random() < 0.5) parts.push({ x: p.x, y: p.y, h: k.fallFrom + 0.5, floor: k.fallFrom, vx: (Math.random() - 0.5) * 2, vy: (Math.random() - 0.5) * 2, vh: 3, life: 0.7, max: 0.7, color: '#555555' });
+        } else k.group.visible = false;
+        k.label.visible = k.marker.visible = false;
+      } else { k.fallFrom = null; k.group.rotation.x = 0; }
+      k.group.position.set(p.x, base, p.y);
       k.group.rotation.y = -p.a;
+      // Blink while untouchable after a respawn.
+      const blink = p.ghost > 0 && Math.sin(t * 25) > 0;
+      if (blink !== k.blinking) { k.blinking = blink; for (const m2 of k.mats) m2.opacity = blink ? 0.3 : 1; k.faded = blink; }
       // Lean outwards in corners, nose up when accelerating, a little bounce, wheels turning.
       const speed = p.speed || 0, sf = Math.min(1, Math.abs(speed) / 30), steer = p.ix || 0;
       const accel = dt > 0 ? (speed - k.lastSpeed) / dt : 0;
       k.lastSpeed = speed;
       k.lean += (-steer * sf * 0.14 - k.lean) * Math.min(1, dt * 8);
-      k.pitch += (Math.max(-0.08, Math.min(0.08, accel * 0.004)) - k.pitch) * Math.min(1, dt * 6);
+      // Nose follows the slope of the road (and the ramp), plus a little squat under acceleration.
+      const tp = g.track.pts[p.idx ?? 0], dir = tp ? Math.sign(Math.cos(p.a) * tp.tx + Math.sin(p.a) * tp.ty) || 1 : 1;
+      const ds = g.track.ds || 1, N2 = g.track.pts.length;
+      const slope = tp && !p.air ? (roadHeight(g.track, ((p.idx + 2) % N2)) - roadHeight(g.track, ((p.idx - 2 + N2) % N2))) / (4 * ds) : 0;
+      const pitchTarget = Math.atan(slope) * dir + Math.max(-0.08, Math.min(0.08, accel * 0.004)) + (p.air ? -0.12 : 0);
+      k.pitch += (pitchTarget - k.pitch) * Math.min(1, dt * 6);
       k.chassis.rotation.set(k.lean, 0, k.pitch);
       k.chassis.position.y = Math.abs(Math.sin(t * 17 + id)) * 0.05 * sf;
       k.spin += (speed * dt) / 0.48;
@@ -569,14 +739,14 @@ export function driverView(g, api, opts = {}) {
       if (k.brake) k.brake.color.setHex(p.iy > 0.5 && speed > -1 ? 0xff2a2a : 0x5a1010);
       if (speed > 6 && Math.random() < 0.3) {
         const bx = p.x - Math.cos(p.a) * 2.1, by = p.y - Math.sin(p.a) * 2.1;
-        parts.push({ x: bx, y: by, h: 0.75, vx: -Math.cos(p.a) * 2, vy: -Math.sin(p.a) * 2, vh: 0.8, life: 0.35, max: 0.35, color: '#aaaaaa' });
+        parts.push({ x: bx, y: by, h: base + 0.75, floor: base, vx: -Math.cos(p.a) * 2, vy: -Math.sin(p.a) * 2, vh: 0.8, life: 0.35, max: 0.35, color: '#aaaaaa' });
       }
       k.flame.visible = p.boostT > 0;
       k.bubble.visible = p.shieldT > 0;
       if (k.bubble.visible) k.bubble.material.opacity = p.shieldT < 2 ? 0.1 + 0.15 * (Math.sin(t * 20) > 0) : 0.22;
       if (k.flame.visible) k.flame.scale.set(1, 0.8 + Math.random() * 0.6, 1);
-      k.label.position.set(p.x, 3.5, p.y);
-      k.marker.position.set(p.x, 4.6 + Math.sin(t * 5) * 0.25, p.y);
+      k.label.position.set(p.x, base + 3.5, p.y);
+      k.marker.position.set(p.x, base + 4.6 + Math.sin(t * 5) * 0.25, p.y);
       k.marker.rotation.y = t * 2;
     });
     for (const [id, k] of r.karts) if (!racing.has(id)) k.group.visible = k.label.visible = k.marker.visible = false;
@@ -584,7 +754,7 @@ export function driverView(g, api, opts = {}) {
     pool(r.hazards, () => {
       const m = new T.Mesh(new T.CylinderGeometry(2.2, 2.2, 0.06, 20), mat('#15151c'));
       return m;
-    }, g.hazards.length).forEach((m, i) => { if (i < g.hazards.length) m.position.set(g.hazards[i].x, 0.08, g.hazards[i].y); });
+    }, g.hazards.length).forEach((m, i) => { if (i < g.hazards.length) { const hz = g.hazards[i]; m.position.set(hz.x, gy(hz.x, hz.y) + 0.08, hz.y); m.material.color.set(hz.kind === 'mine' ? 0x3a1010 : 0x15151c); m.scale.set(hz.kind === 'mine' ? 0.6 : 1, hz.kind === 'mine' ? 8 : 1, hz.kind === 'mine' ? 0.6 : 1); } });
     pool(r.bombs, () => {
       const grp = new T.Group();
       grp.add(new T.Mesh(new T.SphereGeometry(0.9, 14, 10), mat('#111111')));
@@ -592,7 +762,7 @@ export function driverView(g, api, opts = {}) {
       spark.position.set(0, 1, 0);
       grp.add(spark);
       return grp;
-    }, g.bombs.length).forEach((m, i) => { if (i < g.bombs.length) m.position.set(g.bombs[i].x, 0.9, g.bombs[i].y); });
+    }, g.bombs.length).forEach((m, i) => { if (i < g.bombs.length) m.position.set(g.bombs[i].x, gy(g.bombs[i].x, g.bombs[i].y) + 0.9, g.bombs[i].y); });
 
     pool(r.missiles, () => {
       const grp = new T.Group();
@@ -607,23 +777,24 @@ export function driverView(g, api, opts = {}) {
     }, g.missiles.length).forEach((m, i) => {
       const q = g.missiles[i];
       if (!q) return;
-      m.position.set(q.x, 1, q.y);
+      const qy = gy(q.x, q.y) + 1;
+      m.position.set(q.x, qy, q.y);
       m.rotation.y = -q.a;
-      if (Math.random() < 0.8) parts.push({ x: q.x - Math.cos(q.a) * 1.2, y: q.y - Math.sin(q.a) * 1.2, h: 1, vx: 0, vy: 0, vh: 0.5, life: 0.4, max: 0.4, color: '#dddddd' });
+      if (Math.random() < 0.8) parts.push({ x: q.x - Math.cos(q.a) * 1.2, y: q.y - Math.sin(q.a) * 1.2, h: qy, floor: qy - 1, vx: 0, vy: 0, vh: 0.5, life: 0.4, max: 0.4, color: '#dddddd' });
     });
     pool(r.blasts, () => new T.Mesh(new T.SphereGeometry(1, 20, 12), new T.MeshBasicMaterial({ color: 0xffb347, transparent: true, opacity: 0.5, depthWrite: false })), g.blasts.length).forEach((m, i) => {
       const b = g.blasts[i];
       if (!b) return;
       const life = b.kind === 'shock' ? 0.6 : b.kind === 'bomb' ? 0.5 : 0.4;
       const grow = 0.3 + 0.7 * (1 - b.t / life);
-      m.position.set(b.x, 0.5, b.y);
+      m.position.set(b.x, gy(b.x, b.y) + 0.5, b.y);
       m.scale.set(b.r * grow, b.kind === 'shock' ? 0.6 : b.r * grow * 0.7, b.r * grow);
       m.material.color.set(b.kind === 'shock' ? 0xb388ff : 0xffb347);
       m.material.opacity = 0.55 * (b.t / life);
     });
 
     // Particles.
-    for (const q of parts) { q.x += q.vx * dt; q.y += q.vy * dt; q.h = Math.max(0.1, q.h + q.vh * dt); q.vh -= 9 * dt; q.life -= dt; }
+    for (const q of parts) { q.x += q.vx * dt; q.y += q.vy * dt; q.h = Math.max((q.floor ?? 0) + 0.1, q.h + q.vh * dt); q.vh -= 9 * dt; q.life -= dt; }
     for (let i = parts.length - 1; i >= 0; i--) if (parts[i].life <= 0) parts.splice(i, 1);
     while (parts.length > r.maxParts) parts.shift();
     const pos = r.points.geometry.attributes.position, col = r.points.geometry.attributes.color, c = new T.Color();
@@ -652,8 +823,11 @@ export function driverView(g, api, opts = {}) {
     const shake = (p.hitFlash || 0) * 0.5;
     const sx = (Math.random() - 0.5) * shake, sy = (Math.random() - 0.5) * shake;
     c.boost = (c.boost || 0) + ((p.boostT > 0 ? 1 : 0) - (c.boost || 0)) * (1 - Math.exp(-dt * 4));
-    c.cam.position.set(c.x - fx * c.boost * 1.2 + sx, c.h + sy - c.boost * 0.3, c.y - fz * c.boost * 1.2);
-    c.cam.lookAt(p.x + fx * 6, 1.2, p.y + fz * 6);
+    // Follow the kart's height smoothly (hills, ramps, jumps); hold still while it falls.
+    const base = p.dead > 0 ? (c.base ?? 0) : kartBase(p);
+    c.base = c.base == null ? base : c.base + (base - c.base) * (1 - Math.exp(-dt * 6));
+    c.cam.position.set(c.x - fx * c.boost * 1.2 + sx, c.base + c.h + sy - c.boost * 0.3, c.y - fz * c.boost * 1.2);
+    c.cam.lookAt(p.x + fx * 6, c.base + 1.2, p.y + fz * 6);
     c.cam.userData.fovKick = c.boost * 12;
     return c.cam;
   }
@@ -685,8 +859,8 @@ export function driverView(g, api, opts = {}) {
     const cam = r.overview;
     if (lobby) {
       const a = t * 0.12;
-      cam.position.set(WORLD_W / 2 + Math.sin(a) * 95, 60, WORLD_H / 2 + Math.cos(a) * 95);
-    } else cam.position.set(WORLD_W / 2, 120, WORLD_H / 2 + 75);
+      cam.position.set(WORLD_W / 2 + Math.sin(a) * 190, 115, WORLD_H / 2 + Math.cos(a) * 190);
+    } else cam.position.set(WORLD_W / 2, 230, WORLD_H / 2 + 150);
     cam.lookAt(WORLD_W / 2, 0, WORLD_H / 2);
     cam.layers.enableAll();
     for (let l = 16; l <= 30; l++) cam.layers.disable(l);
@@ -788,14 +962,15 @@ export function driverView(g, api, opts = {}) {
       }
       // Big centre messages.
       let msg = '';
-      if (p.spinT > 0) msg = 'SPIN OUT!';
+      if (p.dead > 0) msg = `💥 WIPED OUT · ${Math.ceil(p.dead)}`;
+      else if (p.spinT > 0) msg = 'SPIN OUT!';
       else if (p.wrongWay > 1.2 && Math.sin(t * 8) > -0.3) msg = '↺ WRONG WAY';
       else if (p.finished && g.phase === 'play') msg = `🏁 ${ordinal(p.place)}!`;
       if (msg) {
         ctx.font = `900 ${Math.round(s * 0.12)}px system-ui, sans-serif`; ctx.textAlign = 'center';
         ctx.lineWidth = Math.max(4, s * 0.02);
         ctx.strokeText(msg, c.x + c.w / 2, c.y + c.h * 0.42);
-        ctx.fillStyle = p.spinT > 0 ? '#ffb347' : '#ffd23f';
+        ctx.fillStyle = p.dead > 0 ? '#ff4d6d' : p.spinT > 0 ? '#ffb347' : '#ffd23f';
         ctx.fillText(msg, c.x + c.w / 2, c.y + c.h * 0.42);
       }
       if (!p.connected) {
@@ -881,6 +1056,8 @@ export function driverView(g, api, opts = {}) {
           cam.layers.disable(layer);
           cam.layers.enable(layer + 15);
         } else cam = overviewCam(t, lobby);
+        // Test hook: window.__debugCam = {x, y, z, lx, ly, lz} points the overview camera anywhere.
+        if (!p && globalThis.__debugCam) { const d = globalThis.__debugCam; cam.position.set(d.x, d.y, d.z); cam.lookAt(d.lx, d.ly, d.lz); }
         if (p) seeThrough(p, cam);
         setAspect(cam, c.w, c.h);
         r.renderer.setViewport(c.x, H - c.y - c.h, c.w, c.h);

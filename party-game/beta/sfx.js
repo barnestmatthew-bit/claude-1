@@ -87,5 +87,12 @@ export class Sfx {
     e.o2.frequency.setTargetAtTime(hz * 1.5 + 3, t, 0.1);
     e.f.frequency.setTargetAtTime(350 + level * 900, t, 0.1);
   }
+  jump() { this.tone(300, 0.4, { type: 'triangle', vol: 0.2, slide: 2.5 }); }
+  wipeout(cause) {
+    if (cause === 'water') { this.noise(0.6, 0.4, 900); this.tone(400, 0.6, { type: 'sine', vol: 0.2, slide: 0.3 }); }
+    else if (cause === 'gap') this.tone(700, 1.0, { type: 'triangle', vol: 0.25, slide: 0.1 });
+    else { this.noise(0.7, 0.5, 400); this.tone(120, 0.6, { type: 'sawtooth', vol: 0.25, slide: 0.4 }); }
+  }
+  respawn() { [400, 600, 900].forEach((f, i) => this.tone(f, 0.12, { type: 'sine', vol: 0.15, delay: i * 0.06 })); }
   fanfare() { [523, 659, 784, 1047, 784, 1047].forEach((f, i) => this.tone(f, 0.35, { type: 'square', vol: 0.12, delay: i * 0.14 })); }
 }
