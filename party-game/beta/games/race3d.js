@@ -81,6 +81,9 @@ export function driverView(g, api, opts = {}) {
     // Sun shadows (skipped on phones). The shadow map is drawn once per frame,
     // not once per split-screen view.
     renderer.shadowMap.enabled = !opts.lite;
+    // Quality: 2 = shadows; 1 = no shadows (phones and tablets start here);
+    // 0 = no shadows and lower resolution. Drops automatically if frames run slow.
+    const mobile = !!opts.lite || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
     renderer.shadowMap.type = T.PCFSoftShadowMap;
     renderer.shadowMap.autoUpdate = false;
     const scene = new T.Scene();
@@ -88,7 +91,7 @@ export function driverView(g, api, opts = {}) {
     const sun = new T.DirectionalLight(0xfff4e0, 2.6);
     sun.position.set(WORLD_W / 2 - 90, 180, WORLD_H / 2 - 70);
     sun.target.position.set(WORLD_W / 2, 0, WORLD_H / 2);
-    sun.castShadow = !opts.lite;
+    sun.castShadow = !mobile;
     Object.assign(sun.shadow.camera, { left: -190, right: 190, top: 120, bottom: -120, near: 10, far: 500 });
     sun.shadow.mapSize.set(2048, 2048);
     sun.shadow.bias = -0.0005;
@@ -118,11 +121,19 @@ export function driverView(g, api, opts = {}) {
       overview: new T.PerspectiveCamera(50, 16 / 9, 1, 900),
       size: '',
       ratio: maxRatio, maxRatio, frameTimes: [], hud: new Map(),
+      sun, tier: mobile ? 1 : 2,
       noise: noiseTexture(),
     };
   }
 
   const mat = (color, extra = {}) => new T.MeshLambertMaterial({ color, ...extra });
+
+  function setTier(t) {
+    r.tier = t;
+    r.sun.castShadow = t >= 2 && !opts.lite;
+    for (const k of r.karts.values()) k.blob.visible = t < 2;
+    if (t === 0) { r.maxRatio = Math.min(r.maxRatio, 0.85); r.ratio = Math.min(r.ratio, r.maxRatio); r.renderer.setPixelRatio(r.ratio); r.size = ''; }
+  }
 
   // A soft grey speckle texture: multiplied over the road, curbs and barriers for some grit.
   function noiseTexture() {
@@ -176,6 +187,7 @@ export function driverView(g, api, opts = {}) {
     const puff = new T.IcosahedronGeometry(1, 1);
     let seed = 11;
     const rnd = () => ((seed = (seed * 9301 + 49297) % 233280) / 233280);
+    const clouds = new T.Group();
     for (let i = 0; i < 14; i++) {
       const cloud = new T.Group();
       for (let k = 0; k < 4; k++) {
@@ -186,8 +198,10 @@ export function driverView(g, api, opts = {}) {
       }
       const a = (i / 14) * Math.PI * 2 + rnd();
       cloud.position.set(WORLD_W / 2 + Math.cos(a) * (220 + rnd() * 120), 70 + rnd() * 50, WORLD_H / 2 + Math.sin(a) * (220 + rnd() * 120));
-      group.add(cloud);
+      clouds.add(cloud);
     }
+    group.add(clouds);
+    mergeUnder(clouds, cloudMat); // all the clouds in one draw
   }
 
   // Collects triangles with per-vertex colours into one mesh (road, curbs, lines…).
@@ -197,6 +211,7 @@ export function driverView(g, api, opts = {}) {
       tri(a, b, d, color) { c.set(color); for (const p of [a, b, d]) { pos.push(p[0], p[1], p[2]); col.push(c.r, c.g, c.b); } },
       quad(a, b, d, e, color) { this.tri(a, b, d, color); this.tri(a, d, e, color); },
       mesh() {
+        if (!pos.length) return new T.Group();
         const geo = new T.BufferGeometry();
         geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
         geo.setAttribute('color', new T.Float32BufferAttribute(col, 3));
@@ -267,22 +282,45 @@ export function driverView(g, api, opts = {}) {
       c.multiplyScalar(Math.max(0.6, Math.min(1.25, 1 + h[k] * 0.03)));
       col[k * 3] = c.r; col[k * 3 + 1] = c.g; col[k * 3 + 2] = c.b;
     }
-    const idx = [];
+    // Normals from the whole grid (so tiles join smoothly), then cut into tiles:
+    // each split-screen view only draws the tiles its camera can see.
+    const all = new T.BufferGeometry();
+    all.setAttribute('position', new T.BufferAttribute(pos, 3));
+    const fullIdx = [];
     for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
-      const a = j * nx + i, b2 = a + 1, d = a + nx, e = d + 1;
-      idx.push(a, d, b2, b2, d, e);
+      const a = j * nx + i;
+      fullIdx.push(a, a + nx, a + 1, a + 1, a + nx, a + nx + 1);
     }
-    const geo = new T.BufferGeometry();
-    geo.setAttribute('position', new T.BufferAttribute(pos, 3));
-    geo.setAttribute('color', new T.BufferAttribute(col, 3));
-    geo.setAttribute('uv', new T.BufferAttribute(uv, 2));
-    geo.setIndex(idx);
-    geo.computeVertexNormals();
+    all.setIndex(fullIdx);
+    all.computeVertexNormals();
+    const nor = all.attributes.normal.array;
     const tex = grassTexture('#ffffff');
     tex.repeat.set(1, 1);
-    const m = new T.Mesh(geo, new T.MeshLambertMaterial({ vertexColors: true, map: tex }));
-    m.receiveShadow = true;
-    return m;
+    const material = new T.MeshLambertMaterial({ vertexColors: true, map: tex });
+    const tiles = new T.Group(), TILE = 24;
+    for (let tj = 0; tj < ny - 1; tj += TILE) for (let ti = 0; ti < nx - 1; ti += TILE) {
+      const w = Math.min(TILE, nx - 1 - ti) + 1, h2 = Math.min(TILE, ny - 1 - tj) + 1;
+      const P = new Float32Array(w * h2 * 3), Nn = new Float32Array(w * h2 * 3), C = new Float32Array(w * h2 * 3), U = new Float32Array(w * h2 * 2);
+      for (let j = 0; j < h2; j++) for (let i = 0; i < w; i++) {
+        const src = (tj + j) * nx + (ti + i), dst = j * w + i;
+        for (let k = 0; k < 3; k++) { P[dst * 3 + k] = pos[src * 3 + k]; Nn[dst * 3 + k] = nor[src * 3 + k]; C[dst * 3 + k] = col[src * 3 + k]; }
+        U[dst * 2] = uv[src * 2]; U[dst * 2 + 1] = uv[src * 2 + 1];
+      }
+      const idx = [];
+      for (let j = 0; j < h2 - 1; j++) for (let i = 0; i < w - 1; i++) { const a = j * w + i; idx.push(a, a + w, a + 1, a + 1, a + w, a + w + 1); }
+      const geo = new T.BufferGeometry();
+      geo.setAttribute('position', new T.BufferAttribute(P, 3));
+      geo.setAttribute('normal', new T.BufferAttribute(Nn, 3));
+      geo.setAttribute('color', new T.BufferAttribute(C, 3));
+      geo.setAttribute('uv', new T.BufferAttribute(U, 2));
+      geo.setIndex(idx);
+      geo.computeBoundingSphere();
+      const m = new T.Mesh(geo, material);
+      m.receiveShadow = true;
+      tiles.add(m);
+    }
+    all.dispose();
+    return tiles;
   }
 
   function buildTrack() {
@@ -294,7 +332,7 @@ export function driverView(g, api, opts = {}) {
     const theme = tr.theme, desert = theme === 'desert', lava = theme === 'lava';
     const horizon = desert ? '#ffe2b8' : lava ? '#d9b8a8' : '#cfeaff', zenith = desert ? '#f0a860' : lava ? '#6b3a3a' : '#4a9be8';
     r.scene.background = new T.Color(horizon);
-    r.scene.fog = new T.Fog(horizon, 140, 520);
+    r.scene.fog = new T.Fog(horizon, 110, 320); // chase cameras don't draw past the haze
     const group = new T.Group();
     addSky(group, zenith, horizon);
 
@@ -323,13 +361,18 @@ export function driverView(g, api, opts = {}) {
     }
 
     // Road, curbs, centre line, ramps and bridge decks, all following the road height.
-    const b = builder();
+    // Built in sections along the lap, so each view only draws the sections it can see.
+    const SECTION = 80;
+    const sections = [];
+    const sec = (i) => (sections[Math.floor((((i % N) + N) % N) / SECTION)] ||= builder());
+    let b = null;
     const barrierA = desert ? '#f2f2f2' : '#ffffff', barrierB = desert ? '#2b6cb0' : lava ? '#ff8f3f' : '#e63946';
     const Y = (i) => roadHeight(tr, ((i % N) + N) % N);
     const at = (i, off, h) => { const p = tr.pts[((i % N) + N) % N]; return [p.x + p.nx * off, Y(i) + h, p.y + p.ny * off]; };
     const P = (i) => tr.pts[((i % N) + N) % N];
     for (let i = 0; i < N; i++) {
       const j = i + 1, p = P(i), q = P(j);
+      b = sec(i);
       if (p.gap || q.gap) continue; // the chasm
       const wi = p.w, wj = q.w;
       const atw = (k, side, extra, h) => at(k, side * ((k === i ? wi : wj) + extra), h);
@@ -357,6 +400,7 @@ export function driverView(g, api, opts = {}) {
     // The far lip of each jump: a striped landing edge, and the canyon walls' edge.
     for (const gp of tr.gaps) {
       const e = (gp.end + 1) % N, pe = P(e);
+      b = sec(e);
       b.quad(at(e, -pe.w, 0.04), at(e + 2, -pe.w, 0.04), at(e + 2, pe.w, 0.04), at(e, pe.w, 0.04), '#ffd23f');
     }
     // Solid barriers (inner face, top, outer face) along both edges, broken at gaps and bridges.
@@ -365,6 +409,7 @@ export function driverView(g, api, opts = {}) {
       for (const run of barrierRuns(tr, sd)) {
         for (let k = 0; k + 1 < run.length; k++) {
           const a2 = run[k], c = run[k + 1];
+          b = sec(a2.i);
           const pa = tr.pts[a2.i], pc = tr.pts[c.i], ya = Y(a2.i), yc = Y(c.i);
           const A = (off, hh) => [a2.x + pa.nx * off, ya + hh, a2.y + pa.ny * off];
           const C = (off, hh) => [c.x + pc.nx * off, yc + hh, c.y + pc.ny * off];
@@ -379,12 +424,14 @@ export function driverView(g, api, opts = {}) {
     const frame = (p, y0) => (u, v, h) => [p.x + p.tx * u + p.nx * v, y0 + h, p.y + p.ty * u + p.ny * v];
     // Start/finish checkers.
     const s0 = tr.pts[0], f0 = frame(s0, Y(0)), sq = tr.width / 8;
+    b = sec(0);
     for (let row = -1; row < 1; row++) for (let c = 0; c < 8; c++) {
       const u0 = row * sq, v0 = -w + c * sq;
       b.quad(f0(u0, v0, 0.07), f0(u0 + sq, v0, 0.07), f0(u0 + sq, v0 + sq, 0.07), f0(u0, v0 + sq, 0.07), (row + c) % 2 ? '#111111' : '#ffffff');
     }
     // Boost pads: orange plate with yellow chevrons.
     for (const pad of tr.pads) {
+      b = sec(pad.i);
       const f = frame({ x: pad.x, y: pad.y, tx: Math.cos(pad.a), ty: Math.sin(pad.a), nx: -Math.sin(pad.a), ny: Math.cos(pad.a) }, Y(pad.i));
       b.quad(f(-3, -2.2, 0.08), f(3, -2.2, 0.08), f(3, 2.2, 0.08), f(-3, 2.2, 0.08), '#ff9f1c');
       for (let k = 0; k < 3; k++) {
@@ -393,7 +440,7 @@ export function driverView(g, api, opts = {}) {
         b.quad(f(u - 0.6, 1.5, 0.09), f(u + 0.5, 0, 0.09), f(u + 1.1, 0, 0.09), f(u, 1.5, 0.09), '#fff6c2');
       }
     }
-    group.add(b.mesh());
+    for (const bs of sections) if (bs) { const m = bs.mesh(); m.geometry?.computeBoundingSphere(); group.add(m); }
 
     // Start gantry over the line.
     const gantry = new T.Group();
@@ -416,8 +463,9 @@ export function driverView(g, api, opts = {}) {
     }
     gantry.position.set(s0.x, Y(0), s0.y);
     gantry.rotation.y = -Math.atan2(s0.ty, s0.tx);
-    gantry.traverse((o) => { if (o.isMesh) o.castShadow = true; });
     group.add(gantry);
+    mergeUnder(gantry);
+    gantry.traverse((o) => { if (o.isMesh) o.castShadow = true; });
 
     // Grandstand beside the start straight, on whichever side has room.
     const clearAt = (side) => {
@@ -455,8 +503,9 @@ export function driverView(g, api, opts = {}) {
     r.crowd = crowd;
     stand.position.set(s0.x + s0.nx * standSide * (tr.wall + 2.5), Y(0) - 0.2, s0.y + s0.ny * standSide * (tr.wall + 2.5));
     stand.rotation.y = -Math.atan2(s0.ty, s0.tx);
-    stand.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
     group.add(stand);
+    mergeUnder(stand);
+    stand.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
 
     // Flags along the start straight, on the other side.
     r.flags = [];
@@ -554,6 +603,39 @@ export function driverView(g, api, opts = {}) {
     r.trackName = tr.name;
   }
 
+  // Collapse every plain-coloured mesh under `root` into ONE mesh with per-vertex
+  // colours. Looks the same, but the graphics chip draws it in one go instead of
+  // dozens (the big win on phones). Glowing parts (MeshBasic) and instanced
+  // meshes are left alone.
+  function mergeUnder(root, material = null) {
+    root.updateMatrixWorld(true);
+    const inv = new T.Matrix4().copy(root.matrixWorld).invert();
+    const pos = [], nor = [], col = [], gone = [];
+    root.traverse((o) => {
+      if (o === root || !o.isMesh || o.isInstancedMesh || o.material.isMeshBasicMaterial || !o.material.color) return;
+      let geo = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+      geo.applyMatrix4(new T.Matrix4().multiplyMatrices(inv, o.matrixWorld));
+      if (!geo.attributes.normal) geo.computeVertexNormals();
+      const p = geo.attributes.position, n = geo.attributes.normal, c = o.material.color;
+      for (let i = 0; i < p.count; i++) {
+        pos.push(p.getX(i), p.getY(i), p.getZ(i));
+        nor.push(n.getX(i), n.getY(i), n.getZ(i));
+        col.push(c.r, c.g, c.b);
+      }
+      geo.dispose();
+      gone.push(o);
+    });
+    for (const o of gone) o.parent.remove(o);
+    const geo = new T.BufferGeometry();
+    geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new T.Float32BufferAttribute(nor, 3));
+    geo.setAttribute('color', new T.Float32BufferAttribute(col, 3));
+    const mesh = new T.Mesh(geo, material || new T.MeshLambertMaterial({ vertexColors: true }));
+    if (material) material.vertexColors = true;
+    root.add(mesh);
+    return mesh;
+  }
+
   function labelSprite(text, color) {
     const c = document.createElement('canvas');
     c.width = 256; c.height = 64;
@@ -589,17 +671,20 @@ export function driverView(g, api, opts = {}) {
       ex.rotation.z = Math.PI / 2; ex.position.set(-1.85, 0.75, z);
       chassis.add(ex);
     }
-    const brakeMat = new T.MeshBasicMaterial({ color: 0x5a1010 });
-    for (const z of [-0.55, 0.55]) { const bl = new T.Mesh(new T.BoxGeometry(0.08, 0.16, 0.36), brakeMat); bl.position.set(-1.72, 0.98, z); chassis.add(bl); }
+    // One light bar across the back (lights up when braking).
+    const brakeBar = new T.Mesh(new T.BoxGeometry(0.08, 0.16, 1.46), new T.MeshBasicMaterial({ color: 0x5a1010 }));
+    brakeBar.position.set(-1.72, 0.98, 0);
+    chassis.add(brakeBar);
     // Wheels, each with a spoke so you can see them turn. Front ones steer.
     const wheels = [], pivots = [];
     for (const [x, z, rad, wid, front] of [[1.15, 1.0, 0.42, 0.4, true], [1.15, -1.0, 0.42, 0.4, true], [-1.1, 1.05, 0.5, 0.5, false], [-1.1, -1.05, 0.5, 0.5, false]]) {
       const pivot = new T.Group();
       pivot.position.set(x, rad, z);
-      const wh = new T.Mesh(new T.CylinderGeometry(rad, rad, wid, 14), black);
-      wh.rotation.x = Math.PI / 2;
-      const spoke = new T.Mesh(new T.BoxGeometry(rad * 1.5, wid + 0.02, 0.12), metal);
-      wh.add(spoke);
+      const wh = new T.Group(); // turns around its z axis
+      const tire = new T.Mesh(new T.CylinderGeometry(rad, rad, wid, 12), black);
+      tire.rotation.x = Math.PI / 2;
+      const spoke = new T.Mesh(new T.BoxGeometry(rad * 1.5, 0.12, wid + 0.02), metal);
+      wh.add(tire, spoke);
       pivot.add(wh);
       k.add(pivot);
       wheels.push(wh);
@@ -628,9 +713,14 @@ export function driverView(g, api, opts = {}) {
     const shadow = new T.Mesh(new T.CircleGeometry(1.9, 16), new T.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28 }));
     shadow.rotation.x = -Math.PI / 2;
     shadow.position.y = 0.04;
-    shadow.visible = !!opts.lite;
+    shadow.visible = r.tier < 2;
     k.add(shadow);
+    // Merge: the whole body is one mesh, each wheel is one mesh.
+    const body = mergeUnder(chassis);
+    const wheelMat = new T.MeshLambertMaterial({ vertexColors: true });
+    for (const wh of wheels) mergeUnder(wh, wheelMat);
     k.traverse((o) => { if (o.isMesh && o !== shadow && o !== bubble) o.castShadow = true; });
+    void body;
     r.scene.add(k);
     // Name label: everyone sees it except this kart's own camera.
     const label = labelSprite(p.name, p.color);
@@ -644,8 +734,8 @@ export function driverView(g, api, opts = {}) {
     const mats = [];
     // Each kart gets its own (always-transparent) materials, so it can fade per view without recompiling shaders.
     k.traverse((o) => { if (o.isMesh && o !== shadow && o !== flame && o !== bubble) { o.material = o.material.clone(); o.material.transparent = true; mats.push(o.material); } });
-    const brake = mats.find((m2) => m2.isMeshBasicMaterial && m2.color.getHex() === 0x5a1010);
-    return { group: k, chassis, wheels, pivots, brake, flame, bubble, label, marker, layer, name: p.name, mats, faded: false, spin: 0, lastSpeed: 0, pitch: 0, lean: 0 };
+    const brake = brakeBar.material;
+    return { group: k, chassis, wheels, pivots, brake, flame, bubble, blob: shadow, label, marker, layer, name: p.name, mats, faded: false, spin: 0, lastSpeed: 0, pitch: 0, lean: 0 };
   }
 
   function pool(list, make, n) {
@@ -734,7 +824,7 @@ export function driverView(g, api, opts = {}) {
       k.chassis.rotation.set(k.lean, 0, k.pitch);
       k.chassis.position.y = Math.abs(Math.sin(t * 17 + id)) * 0.05 * sf;
       k.spin += (speed * dt) / 0.48;
-      for (const wh of k.wheels) wh.rotation.y = k.spin;
+      for (const wh of k.wheels) wh.rotation.z = -k.spin;
       for (const pv of k.pivots) pv.rotation.y = -steer * 0.45;
       if (k.brake) k.brake.color.setHex(p.iy > 0.5 && speed > -1 ? 0xff2a2a : 0x5a1010);
       if (speed > 6 && Math.random() < 0.3) {
@@ -810,7 +900,7 @@ export function driverView(g, api, opts = {}) {
   function chaseCam(p, dt) {
     let c = r.cams.get(p.id);
     if (!c) {
-      c = { cam: new T.PerspectiveCamera(70, 1, 0.3, 600), ha: p.a, x: p.x, y: p.y, h: 3.7 };
+      c = { cam: new T.PerspectiveCamera(70, 1, 0.3, 330), ha: p.a, x: p.x, y: p.y, h: 3.7 };
       r.cams.set(p.id, c);
     }
     // Follow the kart's heading smoothly; hold still while it spins out.
@@ -1031,13 +1121,16 @@ export function driverView(g, api, opts = {}) {
       if (r.frameTimes.length >= 40) {
         const avg = r.frameTimes.reduce((a, b) => a + b, 0) / r.frameTimes.length;
         r.frameTimes.length = 0;
-        const next = avg > 0.026 ? Math.max(0.6, r.ratio - 0.15) : avg < 0.018 ? Math.min(r.maxRatio, r.ratio + 0.1) : r.ratio;
-        if (Math.abs(next - r.ratio) > 0.01) { r.ratio = next; r.renderer.setPixelRatio(next); r.size = ''; }
+        if (avg > 0.026 && r.tier > 0) setTier(r.tier - 1);
+        else {
+          const next = avg > 0.026 ? Math.max(0.6, r.ratio - 0.15) : avg < 0.018 ? Math.min(r.maxRatio, r.ratio + 0.1) : r.ratio;
+          if (Math.abs(next - r.ratio) > 0.01) { r.ratio = next; r.renderer.setPixelRatio(next); r.size = ''; }
+        }
       }
       const size = `${W}x${H}`;
       if (r.size !== size) { r.renderer.setSize(W, H, false); r.size = size; }
       updateScene(t, dt);
-      r.renderer.shadowMap.needsUpdate = true;
+      r.renderer.shadowMap.needsUpdate = r.sun.castShadow;
 
       const lobby = g.phase === 'lobby';
       let racers = lobby ? [] : g.order.map((id) => g.players.get(id)).filter((p) => p && p.inRace);
@@ -1062,7 +1155,10 @@ export function driverView(g, api, opts = {}) {
         setAspect(cam, c.w, c.h);
         r.renderer.setViewport(c.x, H - c.y - c.h, c.w, c.h);
         r.renderer.setScissor(c.x, H - c.y - c.h, c.w, c.h);
+        const fog = r.scene.fog;
+        if (!p && fog) { fog.near = 400; fog.far = 1200; }
         r.renderer.render(r.scene, cam);
+        if (!p && fog) { fog.near = 110; fog.far = 320; }
       });
       if (racers.length) hud(ctx, cells, racers, W, H, t);
     },
