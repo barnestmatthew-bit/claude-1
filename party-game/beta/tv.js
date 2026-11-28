@@ -2,10 +2,13 @@
 // whichever game is picked. Games live in ./games/ and share this interface:
 //   create(api) -> { meta, phase, matchWinner, addPlayer, removePlayer, setConnected,
 //                    input, press, canStart, start, toLobby, update, draw, status }
+// Optional: action(id, move) for games whose phones send their own moves (meta.cards:
+// the card game shows each player's hand on their phone), and matchWinnerName.
 import * as brawl from './games/brawl.js';
 import * as race from './games/race.js';
 import * as race3d from './games/race3d.js';
 import * as fps from './games/fps.js';
+import * as chroma from './games/chroma.js';
 import { COLORS } from './games/brawl-rules.js';
 import { Sfx } from './sfx.js';
 import { RoomManager } from './rooms.js';
@@ -14,7 +17,7 @@ import { setupStick, setupDash, keepAwake } from './pad.js';
 import { esc } from './fx.js';
 import qrcode from './vendor/qrcode.mjs';
 
-const GAMES = [brawl, race, race3d, fps];
+const GAMES = [brawl, race, race3d, fps, chroma];
 
 // The work-in-progress copy labels itself, so nobody mixes it up with the live game.
 if (location.pathname.includes('/beta/')) document.body.classList.add('is-beta');
@@ -83,6 +86,7 @@ const api = {
   toPhone: (id, msg) => (id === localId ? onLocal(msg) : toPhone(id, msg)),
   sync: () => syncPhones(),
   roomCode: () => roomCode,
+  isLocal: (id) => id === localId, // the player holding this screen: their hand can't be private
 };
 let game = null;
 function pickGame(id) {
@@ -248,6 +252,7 @@ async function onMessage(m) {
     }
     case 'in': game.input(m.id, m.x, m.y, m); break; // m may carry more (look, trigger)
     case 'dash': press(m.id); break; // the action button
+    case 'card': game.action?.(m.id, m.a); break; // a card move from a phone (card games)
     case 'start': if (m.id === bossId()) tryStart(); break;
     case 'again': if (m.id === bossId() && game.phase === 'matchover') tryStart(); break;
     case 'lobby': if (m.id === bossId() && game.phase === 'matchover') toLobby(); break;
@@ -288,13 +293,13 @@ function syncPhones() {
     api.toPhone(p.id, {
       t: 'you', name: p.name, color: p.color, vip: p.id === vip, phase,
       id: p.id,
-      game: { id: meta.id, name: meta.name, emoji: meta.emoji, stick: meta.stick, stickLabel: meta.stickLabel, stickHint: meta.stickHint, pov: !!meta.pov, brake: meta.stick === 'steer' },
+      game: { id: meta.id, name: meta.name, emoji: meta.emoji, stick: meta.stick, stickLabel: meta.stickLabel, stickHint: meta.stickHint, pov: !!meta.pov, brake: meta.stick === 'steer', cards: !!meta.cards },
       games: GAMES.map((m) => ({ id: m.meta.id, name: m.meta.name, emoji: m.meta.emoji })),
       button: st.button || meta.button, buttonOff: !!st.buttonOff,
       score: st.score || '', badge: st.badge || (phase === 'lobby' && p.id === vip ? 'VIP' : ''), badgeClass: st.badgeClass || '',
       overlay: st.overlay || null,
       canStart: game.canStart(), players: roster.size,
-      matchWinner: winner ? winner.name : null, youWon: winner === p,
+      matchWinner: winner ? winner.name : (game.matchWinnerName || null), youWon: winner === p,
     });
   }
   // Host-only phones get a control panel instead of controls.
@@ -350,7 +355,9 @@ function renderLobby() {
     ? 'Waiting for players to join…'
     : `<b>${esc(roster.get(vip)?.name || '')}</b>${vip === localId ? ' (VIP) taps <b>START</b> below' : ' (VIP) can pick the game and press <b>START</b> on their phone'}${n === 1 ? ' — or wait for friends!' : ''}`;
   $('start-btn').disabled = !game.canStart();
-  $('local-join').classList.toggle('hidden', localId !== null || !$('local-form').classList.contains('hidden'));
+  // Card games keep each hand private on its own phone, so nobody plays on the shared screen.
+  $('local-join').classList.toggle('hidden', localId !== null || !$('local-form').classList.contains('hidden') || !!game.meta.cards);
+  $('local-pad').classList.toggle('hidden', localId === null || !!game.meta.cards);
   if (localId !== null) $('local-form').classList.add('hidden');
 }
 
