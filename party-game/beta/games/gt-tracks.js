@@ -48,7 +48,7 @@ export const TRACKS = [
 
 export const THEMES = {
   coast: { grass: '#4f9a3f', gravel: '#cbb994', sky: '#4f9de8', horizon: '#d6ecff', far: '#6f9fbf', sun: [0.55, 0.62, 0.35], tree: 'palm', water: true },
-  alpine: { grass: '#4c8a3a', gravel: '#b8b0a0', sky: '#3f7fd0', horizon: '#dce9f5', far: '#7d8ea3', sun: [-0.4, 0.7, 0.45], tree: 'pine', snow: true },
+  alpine: { grass: '#4c8a3a', gravel: '#9d9585', sky: '#3f7fd0', horizon: '#dce9f5', far: '#7d8ea3', sun: [-0.4, 0.7, 0.45], tree: 'pine', snow: true },
   desert: { grass: '#c79a5c', gravel: '#d9bb86', sky: '#e8875a', horizon: '#ffd7a0', far: '#b77a5a', sun: [0.75, 0.22, -0.4], tree: 'cactus', sunset: true },
 };
 

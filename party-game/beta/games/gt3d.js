@@ -44,7 +44,7 @@ export function gtView(src, opts = {}) {
   const parts = [];
 
   import('../vendor/three.module.min.js')
-    .then((m) => { T = m; if (disposed) return; try { init(); } catch (e) { failed = '3D graphics are not supported on this device.'; console.error(e); } })
+    .then((m) => { T = m; if (disposed) return; try { init(); loadAssets(); } catch (e) { failed = '3D graphics are not supported on this device.'; console.error(e); } })
     .catch(() => { failed = "Couldn't load the 3D engine. Check the internet connection."; });
 
   // ---------- setup ----------
@@ -148,6 +148,62 @@ export function gtView(src, opts = {}) {
     g.userData.wheel = wheel;
     return g;
   }
+
+  // ---------- detailed assets (loaded in the background) ----------
+  // Car models made in Blender (tools/make_cars.py): three body styles plus a
+  // detailed wheel; and photographed skies (CC0, from Poly Haven) for lighting
+  // and reflections. Until they arrive the simple built-in shapes stand in.
+  const STYLE_WHEELS = { gt: [1.45, -1.42], super: [1.45, -1.45], touring: [1.45, -1.40] };
+  const STYLES = Object.keys(STYLE_WHEELS);
+  const ENV_FOR = { coast: 'park', alpine: 'sky', desert: 'sunset' };
+  async function loadAssets() {
+    try {
+      const [{ GLTFLoader }, { MeshoptDecoder }, { EXRLoader }] = await Promise.all([
+        import('../vendor/addons/GLTFLoader.js'), import('../vendor/addons/meshopt_decoder.module.js'), import('../vendor/addons/EXRLoader.js'),
+      ]);
+      if (!r) return;
+      r.exr = new EXRLoader();
+      if (r.trackKey) loadEnv(); // the circuit was built before the loader arrived
+      const gl = new GLTFLoader();
+      gl.setMeshoptDecoder(MeshoptDecoder);
+      const url = (f) => new URL(`../assets/cars/${f}`, import.meta.url).href;
+      const [wheel, ...bodies] = await Promise.all([gl.loadAsync(url('wheel.glb')), ...STYLES.map((st) => gl.loadAsync(url(`car-${st}.glb`)))]);
+      if (!r) return;
+      // The wheel: one instanced mesh per material, all sharing the same per-wheel matrices.
+      wheel.scene.updateMatrixWorld(true);
+      const partsW = [];
+      wheel.scene.traverse((o) => {
+        if (!o.isMesh) return;
+        const im = new T.InstancedMesh(o.geometry.clone().applyMatrix4(o.matrixWorld), o.material, 32);
+        im.count = 0; im.frustumCulled = false; im.castShadow = true;
+        partsW.push(im);
+        r.scene.add(im);
+      });
+      r.wheelParts = partsW;
+      r.wheels.visible = false;
+      r.models = Object.fromEntries(STYLES.map((st, i) => [st, bodies[i].scene]));
+      // Swap every car over to its detailed model.
+      for (const k of r.cars.values()) r.scene.remove(k.group);
+      r.cars.clear();
+    } catch (e) { console.warn('Detailed car models unavailable, using simple ones.', e); }
+  }
+  function loadEnv() {
+    const name = ENV_FOR[src.track.theme];
+    if (!r.exr || !name) return;
+    const want = src.track;
+    r.exr.load(new URL(`../assets/env/${name}.exr`, import.meta.url).href, (tex) => {
+      if (!r || r.trackKey !== want) { tex.dispose(); return; }
+      tex.mapping = T.EquirectangularReflectionMapping;
+      const pm = new T.PMREMGenerator(r.renderer);
+      const env = pm.fromEquirectangular(tex).texture;
+      pm.dispose(); tex.dispose();
+      r.env?.dispose();
+      r.env = env;
+      r.scene.environment = env;
+      r.scene.environmentIntensity = { park: 0.85, sky: 0.5, sunset: 0.75 }[name] ?? 0.8;
+    }, undefined, () => {});
+  }
+  const styleOf = (id) => { let h = 0; for (const ch of String(id)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return STYLES[h % STYLES.length]; };
 
   // ---------- procedural textures ----------
   function canvasTex(w, h, paint, repeat = true) {
@@ -406,6 +462,7 @@ export function gtView(src, opts = {}) {
     pm.dispose();
     r.scene.environment = r.env;
     r.scene.environmentIntensity = 0.9;
+    loadEnv(); // swapped for a photographed sky when it arrives
 
     // Terrain: hugs the road near the track, rolls into hills further out.
     const b = tr.bounds, G = r.mobile ? 10 : 7;
@@ -698,7 +755,8 @@ export function gtView(src, opts = {}) {
         // How much speed is shed into it?
         let top = L.v[i];
         for (let k = 1; k < 120; k++) top = Math.max(top, L.v[(i - k + N) % N]);
-        if (top - L.v[i] > 14) corners.push(i);
+        // One set of boards per corner (ignore little dips right next to a bigger one).
+        if (top - L.v[i] > 14 && !corners.some((c2) => Math.min(Math.abs(c2 - i), N - Math.abs(c2 - i)) * tr.ds < 220)) corners.push(i);
       }
     }
     const boards = [], tyres = [];
@@ -713,9 +771,15 @@ export function gtView(src, opts = {}) {
         boards.push({ x: q.x + q.nx * side * (run - 1.2), y: q.y + q.ny * side * (run - 1.2), h: q.h, a: Math.atan2(q.ty, q.tx), bars });
       }
       // Tyre wall in front of the barrier around the corner.
+      // Tyres touching side by side (four per track sample), three high.
       for (let k = -14; k <= 10; k += 1) {
-        const q = P(ci + k), run = side > 0 ? q.runL : q.runR;
-        for (let layer = 0; layer < 3; layer++) tyres.push({ x: q.x + q.nx * side * (run - 0.45), y: q.y + q.ny * side * (run - 0.45), h: q.h + 0.12 + layer * 0.24, red: (k + layer) % 2 === 0 });
+        const q = P(ci + k), q2 = P(ci + k + 1);
+        for (let sub = 0; sub < 4; sub++) {
+          const f = sub / 4, lerp = (a, b) => a + (b - a) * f;
+          const run = lerp(side > 0 ? q.runL : q.runR, side > 0 ? q2.runL : q2.runR) - 0.45;
+          const x = lerp(q.x + q.nx * side * run, q2.x + q2.nx * side * run), y = lerp(q.y + q.ny * side * run, q2.y + q2.ny * side * run);
+          for (let layer = 0; layer < 3; layer++) tyres.push({ x, y, h: lerp(q.h, q2.h) + 0.12 + layer * 0.24, red: (k * 4 + sub + layer) % 2 === 0 });
+        }
       }
     }
     const parts = [];
@@ -819,7 +883,8 @@ export function gtView(src, opts = {}) {
   function carMeshes(p) {
     let k = r.cars.get(p.id);
     if (k && k.color === p.color) return k;
-    if (k) { r.scene.remove(k.group); k.paint.dispose(); k.lightMat.dispose(); }
+    if (k) { r.scene.remove(k.group); k.paint.dispose(); k.lightMat?.dispose(); k.tail?.dispose(); }
+    if (r.models) return modelCar(p);
     const g = new T.Group();
     const paint = r.mobile
       ? new T.MeshStandardMaterial({ color: p.color, metalness: 0.2, roughness: 0.32 })
@@ -833,7 +898,32 @@ export function gtView(src, opts = {}) {
     const outer = new T.Group();
     outer.add(g);
     r.scene.add(outer);
-    k = { group: outer, body: g, paint, lightMat, color: p.color, spin: 0, last: null, smokeT: 0, skid: [null, null], cabin: [roof, glass], gear: 1 };
+    k = { group: outer, body: g, paint, lightMat, color: p.color, spin: 0, last: null, smokeT: 0, skid: [null, null], cabin: [roof, glass], gear: 1, wheelX: [1.4, -1.42] };
+    r.cars.set(p.id, k);
+    return k;
+  }
+
+  // A car from the detailed models: shared geometry, its own paint and tail lights.
+  function modelCar(p) {
+    const style = styleOf(p.id);
+    const g = r.models[style].clone(true);
+    const paint = r.mobile
+      ? new T.MeshStandardMaterial({ color: p.color, metalness: 0.35, roughness: 0.3 })
+      : new T.MeshPhysicalMaterial({ color: p.color, metalness: 0.3, roughness: 0.38, clearcoat: 1, clearcoatRoughness: 0.03 });
+    let tail = null;
+    const cabin = [];
+    g.traverse((o) => {
+      if (!o.isMesh) return;
+      o.castShadow = true;
+      const n = o.material.name;
+      if (n === 'Paint') o.material = paint;
+      else if (n === 'TailLight') { tail ||= o.material.clone(); o.material = tail; }
+      else if (n === 'Glass') cabin.push(o);
+    });
+    const outer = new T.Group();
+    outer.add(g);
+    r.scene.add(outer);
+    const k = { group: outer, body: g, paint, tail, color: p.color, spin: 0, last: null, smokeT: 0, skid: [null, null], cabin, gear: 1, wheelX: STYLE_WHEELS[style] };
     r.cars.set(p.id, k);
     return k;
   }
@@ -872,7 +962,8 @@ export function gtView(src, opts = {}) {
       k.paint.transparent = ghost; k.paint.opacity = ghost ? 0.45 : 1;
       // Brake lights.
       const braking = (p.brake || 0) > 0.1;
-      k.lightMat.color.setScalar(braking ? 1.8 : 0.9);
+      if (k.lightMat) k.lightMat.color.setScalar(braking ? 1.8 : 0.9);
+      if (k.tail) k.tail.emissiveIntensity = braking ? 5 : 1.2;
       k.group.updateMatrixWorld();
       // Light glows: brake lights flare when braking; headlights on at sunset.
       const wv = new T.Vector3();
@@ -888,12 +979,17 @@ export function gtView(src, opts = {}) {
       k.gear = c.gear;
       // Wheels (instanced): spin with speed; fronts steer.
       k.spin += (u * dt) / CAR.wheelR;
-      for (const [wx, wz, front] of [[1.4, 0.83, 1], [1.4, -0.83, 1], [-1.42, 0.84, 0], [-1.42, -0.84, 0]]) {
-        e.set(0, front ? -c.steer : 0, -k.spin, 'YZX');
+      const [wxF, wxR] = k.wheelX;
+      for (const [wx, wz, front] of [[wxF, 0.84, 1], [wxF, -0.84, 1], [wxR, 0.84, 0], [wxR, -0.84, 0]]) {
+        // The model's spokes face +z (the right side): turn the left wheels round.
+        const flip = wz < 0 && r.wheelParts;
+        e.set(0, (front ? -c.steer : 0) + (flip ? Math.PI : 0), flip ? k.spin : -k.spin, 'YZX');
         q.setFromEuler(e);
-        wl.compose(new T.Vector3(wx, CAR.wheelR, wz * (wz > 0 ? 1 : 1)), q, one);
+        wl.compose(new T.Vector3(wx, CAR.wheelR, wz), q, one);
         mtx.multiplyMatrices(k.body.matrixWorld, wl);
-        r.wheels.setMatrixAt(wn++, mtx);
+        if (r.wheelParts) for (const wp of r.wheelParts) wp.setMatrixAt(wn, mtx);
+        else r.wheels.setMatrixAt(wn, mtx);
+        wn++;
       }
       // Soft shadow under the car.
       e.set(0, -pose.a, 0); q.setFromEuler(e);
@@ -917,6 +1013,7 @@ export function gtView(src, opts = {}) {
     }
     for (const [id, k] of r.cars) if (!seen.has(id)) { k.group.visible = false; } else k.group.visible = true;
     r.wheels.count = wn; r.wheels.instanceMatrix.needsUpdate = true;
+    if (r.wheelParts) for (const wp of r.wheelParts) { wp.count = wn; wp.instanceMatrix.needsUpdate = true; }
     r.shadows.count = sn; r.shadows.instanceMatrix.needsUpdate = true;
     r.glows.geometry.setDrawRange(0, gn);
     r.glows.geometry.attributes.position.needsUpdate = true;

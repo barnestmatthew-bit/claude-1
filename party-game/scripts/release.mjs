@@ -23,7 +23,8 @@ let stamped = 0;
 for (const file of files('public').filter((f) => /\.(js|mjs|html)$/.test(f))) {
   const src = readFileSync(file, 'utf8');
   const out = src
-    .replace(/((?:from|import\()\s*['"])(\.{1,2}\/[^'"?]+\.m?js)(['"])/g, (m, a, path, b) => { stamped++; return `${a}${path}?v=${version}${b}`; })
+    // (Not vendor/ files: they import each other by plain path, so they must all share one URL each.)
+    .replace(/((?:from|import\()\s*['"])(\.{1,2}\/[^'"?]+\.m?js)(['"])/g, (m, a, path, b) => { if (path.includes('vendor/')) return m; stamped++; return `${a}${path}?v=${version}${b}`; })
     .replace(/(<script[^>]*\ssrc=")(\.\/[^"?]+\.js)(")/g, (m, a, path, b) => { stamped++; return `${a}${path}?v=${version}${b}`; })
     .replace(/(<link[^>]*\shref=")(\.\/[^"?]+\.css)(")/g, (m, a, path, b) => { stamped++; return `${a}${path}?v=${version}${b}`; });
   if (out !== src) writeFileSync(file, out);
