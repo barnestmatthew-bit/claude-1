@@ -1,6 +1,7 @@
 // Phone controller: joystick + dash button, plus lobby / status screens.
 import { openPeer, PEER_PREFIX, sleep, relayJoin, VERSION } from './net.js';
 import { setupStick, setupDash, keepAwake } from './pad.js';
+import { cardHTML, CARD_CSS, HUES, HUE_NAMES } from './games/chroma-cards.js';
 
 const $ = (id) => document.getElementById(id);
 if (location.pathname.includes('/beta/')) document.body.classList.add('is-beta');
@@ -156,6 +157,8 @@ function onMessage(m) {
     case 'buzz': navigator.vibrate?.(m.ms); break;
     case 'cooldown': cooldown(m.ms); break;
     case 'snap': pov?.apply(m); break;
+    case 'cards': cardsMsg = m; renderCards(); break;
+    case 'cardsErr': cardsFlash(m.error); break;
     case 'hostgone': hostHere = false; render(); break;
     case 'hostback': hostHere = true; render(); break;
   }
@@ -212,6 +215,10 @@ function render() {
   $('brake').classList.toggle('hidden', !me.game.brake);
   $('tilt-btn').classList.toggle('hidden', !steer || !tiltSupported);
   $('pov-btn').classList.toggle('hidden', !me.game.pov);
+  const cardsMode = !!me.game.cards;
+  $('pad').classList.toggle('cards', cardsMode);
+  $('cards').classList.toggle('hidden', !cardsMode);
+  if (!cardsMode) $('cards-pick').classList.add('hidden');
   if (!me.game.pov && povOn) setPov(false);
   if (!steer && tilt.on) toggleTilt();
   $('stick-label').textContent = me.game.stickLabel;
@@ -246,6 +253,96 @@ function render() {
   if (me.overlay) return showMsg(me.overlay.title, me.overlay.sub || '');
   hideMsg();
 }
+
+// ---------- card games: your hand ----------
+const cardStyle = document.createElement('style');
+cardStyle.textContent = CARD_CSS;
+document.head.appendChild(cardStyle);
+let cardsMsg = null, wildCard = null, flashT = 0, lastHand = new Set();
+const ORDER = { number: 0, block: 1, flip: 2, plus2: 3, prism: 4, prism4: 5 };
+const HUE_ORDER = ['ember', 'tide', 'bloom', 'moss'];
+const sortHand = (h) => [...h].sort((a, b) => (HUE_ORDER.indexOf(a.color) + 9) % 9 - (HUE_ORDER.indexOf(b.color) + 9) % 9 || ORDER[a.kind] - ORDER[b.kind] || (a.value ?? 0) - (b.value ?? 0));
+const cardMove = (a) => { send({ t: 'card', a }); navigator.vibrate?.(10); };
+const cardLegal = () => cardsMsg?.v?.legal || [];
+const canCard = (type) => cardLegal().some((a) => a.type === type);
+
+function cardsFlash(text) {
+  $('cards-status').textContent = text;
+  $('cards-status').classList.remove('mine');
+  clearTimeout(flashT);
+  flashT = setTimeout(renderCards, 1800);
+}
+
+function renderCards() {
+  const m = cardsMsg, v = m?.v;
+  if (!v) {
+    $('cards-pile').innerHTML = '';
+    $('cards-hand').innerHTML = '';
+    $('cards-status').textContent = 'Waiting for the deal…';
+    $('cards-log').innerHTML = '';
+    for (const id of ['c-draw', 'c-pass', 'c-catch', 'c-clash']) $(id).disabled = true;
+    return;
+  }
+  const nameOf = (k) => m.names?.[k] || '?';
+  const mine = v.phase === 'playing' && v.turn === v.you;
+  $('cards-pile').style.setProperty('--ring', HUES[v.currentColor] || '#fff');
+  $('cards-pile').innerHTML = v.topCard ? cardHTML(v.topCard, { chosen: v.topCard.color ? null : v.currentColor }) : '';
+  let status;
+  if (v.phase !== 'playing') status = 'Round over';
+  else if (mine && v.pendingDraw) status = `Stack a card, or take ${v.pendingDraw}`;
+  else if (mine && v.hasDrawn) status = 'Play the card you drew, or pass';
+  else if (mine) status = `Your turn · match ${HUE_NAMES[v.currentColor]}`;
+  else status = `${nameOf(v.turn)}'s turn`;
+  $('cards-status').textContent = status;
+  $('cards-status').classList.toggle('mine', mine);
+  $('cards-log').innerHTML = (m.log || []).slice(0, 2).map((l) => `<li></li>`).join('');
+  [...$('cards-log').children].forEach((li, i) => { li.textContent = m.log[i]; });
+
+  const playable = new Set(cardLegal().filter((a) => a.type === 'play').map((a) => a.cardId));
+  const fresh = new Set();
+  $('cards-hand').innerHTML = sortHand(v.hand).map((c) => {
+    const cls = [];
+    if (mine) cls.push(playable.has(c.id) ? 'playable' : 'dim');
+    if (c.id === v.drawnCardId) cls.push('drawn');
+    if (lastHand.size && !lastHand.has(c.id)) cls.push('deal');
+    fresh.add(c.id);
+    return cardHTML(c, { button: true, extra: cls.join(' ') });
+  }).join('');
+  lastHand = fresh;
+
+  $('c-draw').disabled = !canCard('draw');
+  $('c-draw').textContent = v.pendingDraw && mine ? `TAKE ${v.pendingDraw}` : 'DRAW';
+  $('c-draw').classList.toggle('go', mine && !playable.size && canCard('draw'));
+  $('c-pass').classList.toggle('hidden', !canCard('pass'));
+  const clash = canCard('clash');
+  $('c-clash').disabled = !clash;
+  $('c-clash').classList.toggle('hot', clash);
+  // Catch shows whenever someone is down to one card, so it never gives away who forgot.
+  const someoneOnOne = v.players.some((p) => p.id !== v.you && p.cardCount === 1);
+  $('c-catch').classList.toggle('hidden', !someoneOnOne || v.phase !== 'playing');
+}
+
+$('cards-hand').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-card]');
+  if (!b || !cardsMsg?.v) return;
+  const move = cardLegal().find((a) => a.type === 'play' && a.cardId === b.dataset.card);
+  if (!move) { if (cardsMsg.v.turn === cardsMsg.v.you) cardsFlash(cardsMsg.v.hasDrawn ? 'Play the card you drew, or pass' : "That card doesn't match"); return; }
+  if (move.needsColor) { wildCard = move.cardId; $('cards-pick').classList.remove('hidden'); return; }
+  cardMove({ type: 'play', cardId: move.cardId });
+});
+$('cards-hues').innerHTML = HUE_ORDER.map((c) => `<button data-hue="${c}" style="background:${HUES[c]}">${HUE_NAMES[c]}</button>`).join('');
+$('cards-hues').addEventListener('click', (e) => {
+  const c = e.target.closest('[data-hue]')?.dataset.hue;
+  if (!c || !wildCard) return;
+  $('cards-pick').classList.add('hidden');
+  cardMove({ type: 'play', cardId: wildCard, color: c });
+  wildCard = null;
+});
+$('cards-cancel').addEventListener('click', () => { wildCard = null; $('cards-pick').classList.add('hidden'); });
+$('c-draw').addEventListener('click', () => cardMove({ type: 'draw' }));
+$('c-pass').addEventListener('click', () => cardMove({ type: 'pass' }));
+$('c-clash').addEventListener('click', () => cardMove({ type: 'clash' }));
+$('c-catch').addEventListener('click', () => cardMove({ type: 'catch' }));
 
 // ---------- controls ----------
 const stick = setupStick($('stick-zone'), $('stick-base'), $('stick-knob'), { max: 70, onRelease: () => pushInput(true) });

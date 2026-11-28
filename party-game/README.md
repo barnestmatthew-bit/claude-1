@@ -65,6 +65,18 @@ karts between your camera and you turn see-through in your view. A mini-map sits
 meet. Tap **👁 My view** on your phone to see your own driver view right there, behind the
 controls (the TV streams the race to your phone).
 
+### 🃏 Chroma Clash (in beta)
+A color-matching card game for 2–8 players. The TV shows the table; **your cards are on your
+phone**, so nobody sees your hand. On your turn, tap a card that matches the top card's
+**color**, **number** or **symbol**, or tap **DRAW**. Prism cards are wild: you pick the next
+color. Action cards: **Block** (next player misses a turn), **Flip** (reverses the direction),
+**+2** and **Prism +4** (next player draws and misses a turn). Down to your last card? Tap
+**CLASH!** before the next player moves, or anyone can tap **CATCH!** and you draw 2.
+Emptying your hand scores the cards left in everyone else's (numbers at face value, action
+cards 20, Prism cards 50); first to 200 wins. Playing alone deals in two bots, and if a phone
+drops out, its turns play themselves until it's back. Each hand is private, so nobody plays on
+the TV's own screen in this game.
+
 ## Live and beta
 
 - **Live:** `.../party-game/public/tv.html`. This is what you play; it only changes on a release.
@@ -149,6 +161,7 @@ The game is a plain website, so GitHub Pages can host it:
 | `public/controller.js` | The phone: name/code entry, joystick, action button and status screens. It adapts to whichever game is on |
 | `public/games/*-rules.js` | Each game's rules and physics (pure logic, unit tested) |
 | `public/games/brawl.js`, `race.js` | Each game's drawing, sounds and phone feedback |
+| `beta/games/chroma.js`, `chroma-rules.js`, `chroma-cards.js` | Chroma Clash: the table on the TV, the rules (unit tested), and the card faces the phones draw |
 
 The TV page runs the game. Phones only send joystick and button input, so there's no lag
 fighting between devices. A free public PeerJS broker introduces the devices to each other so
@@ -159,4 +172,6 @@ instead (`public/mqtt.js`). The local server (`npm start`) runs its own broker a
 
 Add `public/games/<name>.js` exporting `meta` and `create(api)` (see `brawl.js` for the
 interface), and list it in `GAMES` at the top of `public/tv.js`. The phones need no changes:
-the TV tells them what the stick and button are called.
+the TV tells them what the stick and button are called. A game whose phones need their own
+screen (like a hand of cards) sets `meta.cards`, sends each phone its private view with
+`api.toPhone(id, {t:'cards', ...})`, and takes moves in `action(id, move)`.
