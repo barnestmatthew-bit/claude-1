@@ -186,3 +186,29 @@ body.in-lobby .local-pad { display: none; }
 #trigger2 { bottom: 6%; right: 5%; width: min(22vw, 34vh, 130px); aspect-ratio: 1; border-radius: 50%; font-size: 16px; }
 .trigger.pressed { transform: translateY(4px); box-shadow: 0 1px 0 color-mix(in srgb, var(--me) 45%, #000); filter: brightness(1.2); }
 .look-zone .zone-label { position: absolute; left: 12%; bottom: 10%; }
+
+/* ---------- card games (Chroma Clash): your hand on your phone ---------- */
+.pad.cards .pad-body { display: none; }
+.cards { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px max(8px, env(safe-area-inset-bottom)); position: relative; }
+.cards-top { display: flex; align-items: center; gap: 12px; }
+.cards-pile { --w: clamp(40px, 11vh, 66px); padding: 5px; border-radius: 12px; box-shadow: 0 0 0 3px var(--ring, #fff), 0 0 18px color-mix(in srgb, var(--ring, #fff) 50%, transparent); }
+.cards-info { flex: 1; min-width: 0; }
+.cards-status { font-size: 18px; font-weight: 900; line-height: 1.2; }
+.cards-status.mine { color: #ffd23f; }
+.cards-log { list-style: none; margin: 2px 0 0; padding: 0; font-size: 13px; color: var(--muted); }
+.cards-log li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cards-hand { flex: 1; min-height: 0; display: flex; align-items: center; overflow-x: auto; overflow-y: hidden; touch-action: pan-x; padding: 14px 6px 4px; --w: clamp(56px, min(18vw, 22vh), 100px); }
+.cards-hand .cc-card { margin-left: calc(var(--w) * -0.25); }
+.cards-hand .cc-card:first-child { margin-left: auto; }
+.cards-hand .cc-card:last-child { margin-right: auto; }
+.cards-acts { display: flex; gap: 8px; }
+.cbtn { flex: 1; min-height: 50px; font: inherit; font-size: 18px; font-weight: 900; color: var(--text); background: var(--panel); border: 3px solid #3a3570; border-radius: 14px; touch-action: manipulation; }
+.cbtn:disabled { opacity: 0.35; }
+.cbtn.go { border-color: #ffd23f; }
+.cbtn.clash { background: #e0334f; border-color: #ff6b85; color: #fff; }
+.cbtn.clash.hot { animation: cc-pulse 0.9s ease-in-out infinite; }
+@keyframes cc-pulse { 50% { transform: scale(1.06); } }
+.cards-pick { position: absolute; inset: 0; z-index: 4; display: flex; flex-direction: column; gap: 12px; align-items: center; justify-content: center; background: rgba(13,11,30,0.94); }
+.cards-hues { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; width: min(420px, 90%); }
+.cards-hues button { min-height: 64px; border: 0; border-radius: 16px; font: inherit; font-size: 20px; font-weight: 900; color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,0.4); }
+@media (prefers-reduced-motion: reduce) { .cbtn.clash.hot { animation: none; } }
