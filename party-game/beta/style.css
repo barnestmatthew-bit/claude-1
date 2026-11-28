@@ -186,3 +186,10 @@ body.in-lobby .local-pad { display: none; }
 #trigger2 { bottom: 6%; right: 5%; width: min(22vw, 34vh, 130px); aspect-ratio: 1; border-radius: 50%; font-size: 16px; }
 .trigger.pressed { transform: translateY(4px); box-shadow: 0 1px 0 color-mix(in srgb, var(--me) 45%, #000); filter: brightness(1.2); }
 .look-zone .zone-label { position: absolute; left: 12%; bottom: 10%; }
+
+.host-line { margin: 1.2vh 0 0; font-size: max(13px, 2.2vh); font-weight: 800; color: #ffd23f; min-height: 0; }
+.host-line:empty { display: none; }
+.pad.hosting .pad-body { visibility: hidden; }
+.join-buttons { display: flex; gap: 10px; align-items: stretch; }
+.join-buttons .big-btn { flex: 1; }
+.host-btn { font: inherit; font-size: 15px; font-weight: 800; color: var(--text); background: #2c2856; border: 0; border-radius: 16px; padding: 10px 14px; }

@@ -29,10 +29,12 @@
     <div class="players-card">
       <h2>Players <span id="count" class="muted"></span></h2>
       <ul id="player-list"></ul>
+      <p id="host-line" class="host-line"></p>
       <p id="lobby-hint" class="hint">Waiting for players to join…</p>
       <div class="lobby-actions">
         <button id="start-btn" class="big-btn small" disabled>START</button>
         <button id="local-join" class="ghost-btn">🎮 I'm playing on this screen</button>
+        <button id="local-leave" class="ghost-btn hidden">✋ Stop playing here</button>
         <form id="local-form" class="local-form hidden">
           <input id="local-name" maxlength="12" placeholder="Your name" autocomplete="nickname">
           <button class="ghost-btn" type="submit">Join</button>

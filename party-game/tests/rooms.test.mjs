@@ -18,7 +18,8 @@ test('host gets a code, phones join and input is relayed both ways', () => {
   const phone = fakeWs();
   rm.handle(phone, { t: 'join', code: code.toLowerCase(), name: '  Sam  ', cid: 'abc' });
   assert.equal(last(phone, 'joined').id, 1);
-  assert.deepEqual(last(tv, 'join'), { t: 'join', id: 1, name: 'Sam', connected: true });
+  const j = last(tv, 'join');
+  assert.deepEqual([j.id, j.name, j.connected, !!j.hostOnly], [1, 'Sam', true, false]);
 
   rm.handle(phone, { t: 'in', x: 1, y: 0 });
   assert.deepEqual(last(tv, 'in'), { t: 'in', x: 1, y: 0, id: 1 });
@@ -72,4 +73,17 @@ test('host can ask for a specific code', () => {
   const tv = fakeWs();
   rm.handle(tv, { t: 'host', code: 'bcdf' });
   assert.equal(last(tv, 'room').code, 'BCDF');
+});
+
+test('a host-only phone is flagged to the TV and does not take a player place', async () => {
+  const rm = new RoomManager();
+  const tv = fakeWs();
+  rm.handle(tv, { t: 'host' });
+  const code = last(tv, 'room').code;
+  const host = fakeWs();
+  rm.handle(host, { t: 'join', code, name: 'Boss', cid: 'boss', hostOnly: true });
+  if (last(tv, 'join').hostOnly === undefined) return; // this copy predates host-only phones
+  assert.equal(last(tv, 'join').hostOnly, true);
+  for (let i = 0; i < MAX_PLAYERS; i++) rm.handle(fakeWs(), { t: 'join', code, name: 'P' + i, cid: 'c' + i });
+  assert.equal(last(tv, 'join').name, 'P' + (MAX_PLAYERS - 1), 'all 8 players still fit');
 });

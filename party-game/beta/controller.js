@@ -83,7 +83,7 @@ async function connect() {
     link.on('data', (d) => { try { onMessage(JSON.parse(d)); } catch { /* ignore */ } });
     link.on('close', () => { if (conn === link) retry(); });
     $('conn').classList.add('hidden');
-    send({ t: 'join', code: want.code, name: want.name, cid });
+    send({ t: 'join', code: want.code, name: want.name, cid, hostOnly: !!want.hostOnly });
   } catch (errs) {
     if (seated) { hostHere = false; render(); retry(); return; }
     const list = Array.isArray(errs) ? errs : [];
@@ -161,8 +161,9 @@ function onMessage(m) {
   }
 }
 
-$('join').addEventListener('submit', (e) => {
-  e.preventDefault();
+$('join').addEventListener('submit', (e) => { e.preventDefault(); startJoin(false); });
+$('host-btn').addEventListener('click', () => startJoin(true));
+function startJoin(hostOnly) {
   const name = $('name').value.trim();
   const code = $('code').value.trim().toUpperCase();
   if (!name || code.length !== 4) { $('join-error').textContent = 'Enter your name and the 4-letter code.'; return; }
@@ -173,10 +174,10 @@ $('join').addEventListener('submit', (e) => {
   $('join-btn').disabled = true;
   $('join-btn').textContent = 'Connecting…';
   seated = false;
-  joined = { name, code };
+  joined = { name, code, hostOnly };
   connect();
   setTimeout(() => { if (joined && !seated && !$('join-error').textContent) progress('Connecting… (slow network, hang on)'); }, 6000);
-});
+}
 $('code').addEventListener('input', (e) => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z]/g, ''); });
 
 // ---------- status screens ----------
@@ -193,6 +194,8 @@ const hideMsg = () => $('msg').classList.add('hidden');
 
 function render() {
   if (!me) return;
+  $('pad').classList.toggle('hosting', me.role === 'host');
+  if (me.role === 'host') return renderHost();
   document.documentElement.style.setProperty('--me', me.color);
   $('me-dot').style.background = me.color;
   $('me-name').textContent = me.name;
@@ -223,7 +226,7 @@ function render() {
   if (!hostHere) return showMsg('TV disconnected', 'Waiting for the TV to come back…');
 
   if (me.phase === 'lobby') {
-    if (!me.vip) return showMsg("You're in!", `Next up: ${me.game.emoji} ${me.game.name}. Waiting for the VIP to start…`);
+    if (!me.vip) return showMsg("You're in!", `Next up: ${me.game.emoji} ${me.game.name}. Waiting for the game to start…`);
     showMsg("You're the VIP!", me.players > 1 ? `${me.players} players in. Pick a game and start when everyone's here.` : 'Pick a game. Start now to practice, or wait for friends.',
       { label: 'START', onClick: () => send({ t: 'start' }), disabled: !me.canStart });
     const box = $('msg-games');
@@ -245,6 +248,43 @@ function render() {
   }
   if (me.overlay) return showMsg(me.overlay.title, me.overlay.sub || '');
   hideMsg();
+}
+
+// A host-only phone: a control panel for the game, no controls.
+function renderHost() {
+  document.documentElement.style.setProperty('--me', '#ffd23f');
+  $('me-dot').style.background = '#ffd23f';
+  $('me-name').textContent = me.name;
+  $('me-score').textContent = '';
+  $('me-status').textContent = me.badge || '🎛 HOST';
+  $('me-status').className = 'status good';
+  for (const id of ['tilt-btn', 'pov-btn', 'aim-btn']) $(id).classList.add('hidden');
+  $('msg-games').classList.add('hidden');
+  if (!hostHere) return showMsg('TV disconnected', 'Waiting for the TV to come back…');
+  if (!me.vip) return showMsg('🎛 Backup host', 'Another host is running the game. You take over if they leave.');
+  const who = me.playerNames?.length ? me.playerNames.join(', ') : 'nobody yet';
+  if (me.phase === 'lobby') {
+    showMsg("🎛 You're hosting", `${me.players} player${me.players === 1 ? '' : 's'}: ${who}. Pick a game and start.`,
+      { label: 'START', onClick: () => send({ t: 'start' }), disabled: !me.canStart });
+    const box = $('msg-games');
+    box.innerHTML = '';
+    for (const gm of me.games) {
+      const b = document.createElement('button');
+      b.className = gm.id === me.game.id ? 'on' : '';
+      b.textContent = `${gm.emoji} ${gm.name}`;
+      b.onclick = () => send({ t: 'pick', game: gm.id });
+      box.appendChild(b);
+    }
+    box.classList.remove('hidden');
+    return;
+  }
+  if (me.phase === 'matchover') {
+    return showMsg(`🏆 ${me.matchWinner || 'Nobody'} wins!`, 'Run it back, or pick another game.',
+      { label: 'PLAY AGAIN', onClick: () => send({ t: 'again' }) },
+      { label: 'Back to lobby (switch game)', onClick: () => send({ t: 'lobby' }) });
+  }
+  showMsg(`${me.game.emoji} ${me.game.name}`, `In progress · ${who}`, null,
+    { label: 'End match now', onClick: () => { if (confirm('End this match and go back to the lobby?')) send({ t: 'end' }); } });
 }
 
 // ---------- controls ----------
@@ -466,7 +506,12 @@ function pushInput(force = false) {
 }
 // Over the relay route, send half as often to stay gentle on the public relay.
 let tick = 0;
-setInterval(() => { if (seated && (conn?.route !== 'relay' || ++tick % 2 === 0)) pushInput(); }, 33);
+setInterval(() => {
+  if (!seated) return;
+  // A host phone sends no input, so it just says "still here" twice a second.
+  if (me?.role === 'host') { if (++tick % 15 === 0) send({ t: 'ping' }); return; }
+  if (conn?.route !== 'relay' || ++tick % 2 === 0) pushInput();
+}, 33);
 
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || !joined) return;

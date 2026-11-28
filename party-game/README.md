@@ -65,6 +65,16 @@ karts between your camera and you turn see-through in your view. A mini-map sits
 meet. Tap **👁 My view** on your phone to see your own driver view right there, behind the
 controls (the TV streams the race to your phone).
 
+## Hosting without playing
+
+- **The TV screen itself** never plays unless someone taps **🎮 I'm playing on this screen** in
+  the lobby. Changed your mind? Tap **✋ Stop playing here** and the screen is just the TV again.
+  So a spare phone or tablet plugged into the TV can simply be the console.
+- **A host phone:** on the join screen, tap **🎛 Host only (don't play)** instead of JOIN. That
+  phone runs the show (pick the game, START, end a match early, PLAY AGAIN) but isn't a player:
+  no kart, blob or split-screen view. While a host is connected they're in charge; otherwise the
+  first player (the VIP) is. A second host phone waits as backup.
+
 ## Live and beta
 
 - **Live:** `.../party-game/public/tv.html`. This is what you play; it only changes on a release.

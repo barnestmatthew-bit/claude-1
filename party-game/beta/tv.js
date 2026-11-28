@@ -30,6 +30,11 @@ const leftAt = new Map(); // id -> time a player disconnected (lobby cleanup)
 const roster = new Map(); // id -> {id, name, color, connected}
 const order = [];
 const vipId = () => order.find((id) => roster.get(id)?.connected) ?? null;
+// Phones that run the game without playing (joined as "host only").
+const hosts = new Map(); // id -> {id, name, connected}
+const hostId = () => [...hosts.values()].find((h) => h.connected)?.id ?? null;
+// Who's in charge: a connected host if there is one, otherwise the VIP (first player).
+const bossId = () => hostId() ?? vipId();
 
 function addToRoster(id, name, connected) {
   let p = roster.get(id);
@@ -216,6 +221,16 @@ async function onMessage(m) {
       showJoinInfo();
       break;
     case 'join': {
+      if (m.hostOnly) {
+        if (roster.has(m.id)) removeFromRoster(m.id); // switched from playing to hosting
+        const fresh = !hosts.has(m.id);
+        hosts.set(m.id, { id: m.id, name: m.name, connected: m.connected !== false });
+        leftAt.delete(m.id);
+        if (fresh && !m.rejoin) sfx.join();
+        renderLobby(); syncPhones();
+        break;
+      }
+      hosts.delete(m.id);
       const fresh = addToRoster(m.id, m.name, m.connected !== false);
       leftAt.delete(m.id);
       if (fresh && !m.rejoin) sfx.join();
@@ -224,6 +239,7 @@ async function onMessage(m) {
     }
     case 'leave': {
       povWatch.delete(m.id);
+      if (hosts.has(m.id)) hosts.get(m.id).connected = false;
       const p = roster.get(m.id);
       if (p) { p.connected = false; game.setConnected(m.id, false); }
       leftAt.set(m.id, performance.now());
@@ -232,10 +248,11 @@ async function onMessage(m) {
     }
     case 'in': game.input(m.id, m.x, m.y, m); break; // m may carry more (look, trigger)
     case 'dash': press(m.id); break; // the action button
-    case 'start': if (m.id === vipId()) tryStart(); break;
-    case 'again': if (m.id === vipId() && game.phase === 'matchover') tryStart(); break;
-    case 'lobby': if (m.id === vipId() && game.phase === 'matchover') toLobby(); break;
-    case 'pick': if (m.id === vipId()) pickGame(m.game); break;
+    case 'start': if (m.id === bossId()) tryStart(); break;
+    case 'again': if (m.id === bossId() && game.phase === 'matchover') tryStart(); break;
+    case 'lobby': if (m.id === bossId() && game.phase === 'matchover') toLobby(); break;
+    case 'end': if (m.id === bossId() && game.phase !== 'lobby') toLobby(); break; // host ends a match early
+    case 'pick': if (m.id === bossId()) pickGame(m.game); break;
     case 'pov': // a phone wants (or no longer wants) its own driver view
       if (m.on) povWatch.set(m.id, { every: 1000 / Math.min(20, Math.max(4, Number(m.rate) || 12)), last: 0, names: 0 });
       else povWatch.delete(m.id);
@@ -262,7 +279,7 @@ function toLobby() {
 // Tell every phone what it should show.
 function syncPhones() {
   if (!game) return;
-  const vip = vipId();
+  const vip = bossId();
   const phase = game.phase;
   const meta = game.meta;
   const winner = game.matchWinner != null ? roster.get(game.matchWinner) : null;
@@ -280,6 +297,18 @@ function syncPhones() {
       matchWinner: winner ? winner.name : null, youWon: winner === p,
     });
   }
+  // Host-only phones get a control panel instead of controls.
+  for (const h of hosts.values()) {
+    api.toPhone(h.id, {
+      t: 'you', role: 'host', name: h.name, color: '#ffd23f', vip: h.id === vip, phase, id: h.id,
+      game: { id: meta.id, name: meta.name, emoji: meta.emoji, stick: meta.stick },
+      games: GAMES.map((m) => ({ id: m.meta.id, name: m.meta.name, emoji: m.meta.emoji })),
+      canStart: game.canStart(), players: roster.size,
+      playerNames: order.map((id) => roster.get(id)).filter((p) => p.connected).map((p) => p.name),
+      matchWinner: winner ? winner.name : null,
+      badge: h.id === vip ? '🎛 HOST' : 'HOST (backup)', score: '', overlay: null,
+    });
+  }
 }
 
 // ---------- lobby UI ----------
@@ -289,7 +318,7 @@ function renderLobby() {
   $('lobby').classList.toggle('hidden', !inLobby);
   document.body.classList.toggle('in-lobby', inLobby);
   if (!inLobby) return;
-  const vip = vipId();
+  const vip = bossId();
   const picker = $('game-pick');
   picker.innerHTML = '';
   for (const m of GAMES) {
@@ -312,7 +341,12 @@ function renderLobby() {
   }
   const n = roster.size;
   $('count').textContent = n ? `${n}/8` : '';
-  $('lobby-hint').innerHTML = !n
+  const host = hosts.get(hostId());
+  $('host-line').textContent = host ? `🎛 Hosted by ${host.name} (not playing)` : '';
+  $('local-leave').classList.toggle('hidden', localId === null);
+  $('lobby-hint').innerHTML = host
+    ? `<b>${esc(host.name)}</b> is hosting: they pick the game and press <b>START</b> on their phone`
+    : !n
     ? 'Waiting for players to join…'
     : `<b>${esc(roster.get(vip)?.name || '')}</b>${vip === localId ? ' (VIP) taps <b>START</b> below' : ' (VIP) can pick the game and press <b>START</b> on their phone'}${n === 1 ? ' — or wait for friends!' : ''}`;
   $('start-btn').disabled = !game.canStart();
@@ -366,6 +400,15 @@ $('local-join').addEventListener('click', () => {
   $('local-name').focus();
 });
 $('start-btn').addEventListener('click', () => { bigScreen(); tryStart(); });
+// The TV's own player stops playing: this screen goes back to just being the TV.
+$('local-leave').addEventListener('click', () => {
+  if (localId === null) return;
+  sessionStorage.removeItem('bb-local-name');
+  rm.rooms.get(roomCode)?.players.delete(localId);
+  removeFromRoster(localId);
+  localWs.close();
+  renderLobby(); syncPhones();
+});
 $('again-btn').addEventListener('click', () => tryStart());
 $('lobby-btn').addEventListener('click', () => toLobby());
 $('fs-btn').addEventListener('click', () => bigScreen(true));
@@ -416,7 +459,10 @@ function frame(now) {
   // Lobby: forget players who left more than 20s ago.
   if (game.phase === 'lobby') {
     for (const [id, at] of leftAt) {
-      if (now - at > 20000) { removeFromRoster(id); leftAt.delete(id); send({ t: 'kick', id }); renderLobby(); syncPhones(); }
+      if (now - at > 20000) {
+        if (hosts.has(id)) hosts.delete(id); else removeFromRoster(id);
+        leftAt.delete(id); send({ t: 'kick', id }); renderLobby(); syncPhones();
+      }
     }
   }
   if (now - lastSync > (game.meta.syncEvery || 3000)) { lastSync = now; syncPhones(); }

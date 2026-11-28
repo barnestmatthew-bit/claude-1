@@ -15,7 +15,10 @@
   <h1 class="logo small">COUCH<span>CLASH</span></h1>
   <label>Your name<input id="name" maxlength="12" autocomplete="nickname" placeholder="e.g. Sam" required></label>
   <label>Room code<input id="code" maxlength="4" autocapitalize="characters" autocomplete="off" placeholder="ABCD" required></label>
-  <button id="join-btn" type="submit" class="big-btn">JOIN</button>
+  <div class="join-buttons">
+    <button id="join-btn" type="submit" class="big-btn">JOIN</button>
+    <button id="host-btn" type="button" class="host-btn" title="Run the game from this phone without playing">🎛 Host only<br><small>(don't play)</small></button>
+  </div>
   <p id="join-progress" class="progress"></p>
   <p id="join-error" class="error"></p>
   <p id="join-detail" class="detail"></p>
