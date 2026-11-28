@@ -13,7 +13,7 @@ import { Mqtt } from './mqtt.js';
 export const PEER_PREFIX = 'blobbrawl-v1-';
 
 // Shown on the TV and phones, so we can tell when a device has an old copy cached.
-export const VERSION = 'v9';
+export const VERSION = 'v10';
 
 let cfgPromise = null;
 export function config() {

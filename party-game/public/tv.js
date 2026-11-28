@@ -2,9 +2,13 @@
 // whichever game is picked. Games live in ./games/ and share this interface:
 //   create(api) -> { meta, phase, matchWinner, addPlayer, removePlayer, setConnected,
 //                    input, press, canStart, start, toLobby, update, draw, status }
+// Optional: action(id, move) for games whose phones send their own moves (meta.cards:
+// the card game shows each player's hand on their phone), and matchWinnerName.
 import * as brawl from './games/brawl.js';
 import * as race from './games/race.js';
 import * as race3d from './games/race3d.js';
+import * as fps from './games/fps.js';
+import * as chroma from './games/chroma.js';
 import { COLORS } from './games/brawl-rules.js';
 import { Sfx } from './sfx.js';
 import { RoomManager } from './rooms.js';
@@ -13,7 +17,7 @@ import { setupStick, setupDash, keepAwake } from './pad.js';
 import { esc } from './fx.js';
 import qrcode from './vendor/qrcode.mjs';
 
-const GAMES = [brawl, race, race3d];
+const GAMES = [brawl, race, race3d, fps, chroma];
 
 // The work-in-progress copy labels itself, so nobody mixes it up with the live game.
 if (location.pathname.includes('/beta/')) document.body.classList.add('is-beta');
@@ -29,6 +33,11 @@ const leftAt = new Map(); // id -> time a player disconnected (lobby cleanup)
 const roster = new Map(); // id -> {id, name, color, connected}
 const order = [];
 const vipId = () => order.find((id) => roster.get(id)?.connected) ?? null;
+// Phones that run the game without playing (joined as "host only").
+const hosts = new Map(); // id -> {id, name, connected}
+const hostId = () => [...hosts.values()].find((h) => h.connected)?.id ?? null;
+// Who's in charge: a connected host if there is one, otherwise the VIP (first player).
+const bossId = () => hostId() ?? vipId();
 
 function addToRoster(id, name, connected) {
   let p = roster.get(id);
@@ -51,6 +60,20 @@ function removeFromRoster(id) {
   game.removePlayer(id);
 }
 
+// Phones showing their own driver view: id -> {every (ms), last, names}.
+const povWatch = new Map();
+function streamPov(now) {
+  if (!povWatch.size || !game.snapshot || game.phase === 'lobby') return;
+  let plain = null, named = null;
+  for (const [id, w] of povWatch) {
+    if (now - w.last < w.every) continue;
+    w.last = now;
+    const withNames = now - w.names > 2000;
+    if (withNames) w.names = now;
+    toPhone(id, withNames ? (named ||= game.snapshot(true)) : (plain ||= game.snapshot(false)));
+  }
+}
+
 // ---------- the current game ----------
 const popups = [];
 let shake = 0;
@@ -63,6 +86,7 @@ const api = {
   toPhone: (id, msg) => (id === localId ? onLocal(msg) : toPhone(id, msg)),
   sync: () => syncPhones(),
   roomCode: () => roomCode,
+  isLocal: (id) => id === localId, // the player holding this screen: their hand can't be private
 };
 let game = null;
 function pickGame(id) {
@@ -201,6 +225,16 @@ async function onMessage(m) {
       showJoinInfo();
       break;
     case 'join': {
+      if (m.hostOnly) {
+        if (roster.has(m.id)) removeFromRoster(m.id); // switched from playing to hosting
+        const fresh = !hosts.has(m.id);
+        hosts.set(m.id, { id: m.id, name: m.name, connected: m.connected !== false });
+        leftAt.delete(m.id);
+        if (fresh && !m.rejoin) sfx.join();
+        renderLobby(); syncPhones();
+        break;
+      }
+      hosts.delete(m.id);
       const fresh = addToRoster(m.id, m.name, m.connected !== false);
       leftAt.delete(m.id);
       if (fresh && !m.rejoin) sfx.join();
@@ -208,18 +242,26 @@ async function onMessage(m) {
       break;
     }
     case 'leave': {
+      povWatch.delete(m.id);
+      if (hosts.has(m.id)) hosts.get(m.id).connected = false;
       const p = roster.get(m.id);
       if (p) { p.connected = false; game.setConnected(m.id, false); }
       leftAt.set(m.id, performance.now());
       renderLobby(); syncPhones();
       break;
     }
-    case 'in': game.input(m.id, m.x, m.y); break;
+    case 'in': game.input(m.id, m.x, m.y, m); break; // m may carry more (look, trigger)
     case 'dash': press(m.id); break; // the action button
-    case 'start': if (m.id === vipId()) tryStart(); break;
-    case 'again': if (m.id === vipId() && game.phase === 'matchover') tryStart(); break;
-    case 'lobby': if (m.id === vipId() && game.phase === 'matchover') toLobby(); break;
-    case 'pick': if (m.id === vipId()) pickGame(m.game); break;
+    case 'card': game.action?.(m.id, m.a); break; // a card move from a phone (card games)
+    case 'start': if (m.id === bossId()) tryStart(); break;
+    case 'again': if (m.id === bossId() && game.phase === 'matchover') tryStart(); break;
+    case 'lobby': if (m.id === bossId() && game.phase === 'matchover') toLobby(); break;
+    case 'end': if (m.id === bossId() && game.phase !== 'lobby') toLobby(); break; // host ends a match early
+    case 'pick': if (m.id === bossId()) pickGame(m.game); break;
+    case 'pov': // a phone wants (or no longer wants) its own driver view
+      if (m.on) povWatch.set(m.id, { every: 1000 / Math.min(20, Math.max(4, Number(m.rate) || 12)), last: 0, names: 0 });
+      else povWatch.delete(m.id);
+      break;
   }
 }
 
@@ -242,7 +284,7 @@ function toLobby() {
 // Tell every phone what it should show.
 function syncPhones() {
   if (!game) return;
-  const vip = vipId();
+  const vip = bossId();
   const phase = game.phase;
   const meta = game.meta;
   const winner = game.matchWinner != null ? roster.get(game.matchWinner) : null;
@@ -250,13 +292,26 @@ function syncPhones() {
     const st = phase === 'lobby' || phase === 'matchover' ? {} : game.status(p.id) || {};
     api.toPhone(p.id, {
       t: 'you', name: p.name, color: p.color, vip: p.id === vip, phase,
-      game: { id: meta.id, name: meta.name, emoji: meta.emoji, stick: meta.stick, stickLabel: meta.stickLabel, stickHint: meta.stickHint },
+      id: p.id,
+      game: { id: meta.id, name: meta.name, emoji: meta.emoji, stick: meta.stick, stickLabel: meta.stickLabel, stickHint: meta.stickHint, pov: !!meta.pov, brake: meta.stick === 'steer', cards: !!meta.cards },
       games: GAMES.map((m) => ({ id: m.meta.id, name: m.meta.name, emoji: m.meta.emoji })),
       button: st.button || meta.button, buttonOff: !!st.buttonOff,
       score: st.score || '', badge: st.badge || (phase === 'lobby' && p.id === vip ? 'VIP' : ''), badgeClass: st.badgeClass || '',
       overlay: st.overlay || null,
       canStart: game.canStart(), players: roster.size,
-      matchWinner: winner ? winner.name : null, youWon: winner === p,
+      matchWinner: winner ? winner.name : (game.matchWinnerName || null), youWon: winner === p,
+    });
+  }
+  // Host-only phones get a control panel instead of controls.
+  for (const h of hosts.values()) {
+    api.toPhone(h.id, {
+      t: 'you', role: 'host', name: h.name, color: '#ffd23f', vip: h.id === vip, phase, id: h.id,
+      game: { id: meta.id, name: meta.name, emoji: meta.emoji, stick: meta.stick },
+      games: GAMES.map((m) => ({ id: m.meta.id, name: m.meta.name, emoji: m.meta.emoji })),
+      canStart: game.canStart(), players: roster.size,
+      playerNames: order.map((id) => roster.get(id)).filter((p) => p.connected).map((p) => p.name),
+      matchWinner: winner ? winner.name : null,
+      badge: h.id === vip ? '🎛 HOST' : 'HOST (backup)', score: '', overlay: null,
     });
   }
 }
@@ -268,7 +323,7 @@ function renderLobby() {
   $('lobby').classList.toggle('hidden', !inLobby);
   document.body.classList.toggle('in-lobby', inLobby);
   if (!inLobby) return;
-  const vip = vipId();
+  const vip = bossId();
   const picker = $('game-pick');
   picker.innerHTML = '';
   for (const m of GAMES) {
@@ -291,11 +346,18 @@ function renderLobby() {
   }
   const n = roster.size;
   $('count').textContent = n ? `${n}/8` : '';
-  $('lobby-hint').innerHTML = !n
+  const host = hosts.get(hostId());
+  $('host-line').textContent = host ? `🎛 Hosted by ${host.name} (not playing)` : '';
+  $('local-leave').classList.toggle('hidden', localId === null);
+  $('lobby-hint').innerHTML = host
+    ? `<b>${esc(host.name)}</b> is hosting: they pick the game and press <b>START</b> on their phone`
+    : !n
     ? 'Waiting for players to join…'
     : `<b>${esc(roster.get(vip)?.name || '')}</b>${vip === localId ? ' (VIP) taps <b>START</b> below' : ' (VIP) can pick the game and press <b>START</b> on their phone'}${n === 1 ? ' — or wait for friends!' : ''}`;
   $('start-btn').disabled = !game.canStart();
-  $('local-join').classList.toggle('hidden', localId !== null || !$('local-form').classList.contains('hidden'));
+  // Card games keep each hand private on its own phone, so nobody plays on the shared screen.
+  $('local-join').classList.toggle('hidden', localId !== null || !$('local-form').classList.contains('hidden') || !!game.meta.cards);
+  $('local-pad').classList.toggle('hidden', localId === null || !!game.meta.cards);
   if (localId !== null) $('local-form').classList.add('hidden');
 }
 
@@ -345,6 +407,15 @@ $('local-join').addEventListener('click', () => {
   $('local-name').focus();
 });
 $('start-btn').addEventListener('click', () => { bigScreen(); tryStart(); });
+// The TV's own player stops playing: this screen goes back to just being the TV.
+$('local-leave').addEventListener('click', () => {
+  if (localId === null) return;
+  sessionStorage.removeItem('bb-local-name');
+  rm.rooms.get(roomCode)?.players.delete(localId);
+  removeFromRoster(localId);
+  localWs.close();
+  renderLobby(); syncPhones();
+});
 $('again-btn').addEventListener('click', () => tryStart());
 $('lobby-btn').addEventListener('click', () => toLobby());
 $('fs-btn').addEventListener('click', () => bigScreen(true));
@@ -377,10 +448,14 @@ resize();
 let last = performance.now();
 let lastSync = 0;
 function frame(now) {
-  const dt = Math.min(0.05, (now - last) / 1000);
+  // Real time since the last frame (capped, e.g. after the tab was hidden). Physics
+  // runs in small steps, so the game keeps real speed even on a slow device.
+  const dt = Math.min(0.25, (now - last) / 1000);
   last = now;
   if (localId !== null) game.input(localId, localStick.x, localStick.y);
-  game.update(dt);
+  const steps = Math.max(1, Math.ceil(dt / 0.034));
+  for (let i = 0; i < steps; i++) game.update(dt / steps);
+  streamPov(now);
 
   for (const p of popups) p.t -= dt * 0.8;
   while (popups.length && popups[0].t <= 0) popups.shift();
@@ -391,7 +466,10 @@ function frame(now) {
   // Lobby: forget players who left more than 20s ago.
   if (game.phase === 'lobby') {
     for (const [id, at] of leftAt) {
-      if (now - at > 20000) { removeFromRoster(id); leftAt.delete(id); send({ t: 'kick', id }); renderLobby(); syncPhones(); }
+      if (now - at > 20000) {
+        if (hosts.has(id)) hosts.delete(id); else removeFromRoster(id);
+        leftAt.delete(id); send({ t: 'kick', id }); renderLobby(); syncPhones();
+      }
     }
   }
   if (now - lastSync > (game.meta.syncEvery || 3000)) { lastSync = now; syncPhones(); }

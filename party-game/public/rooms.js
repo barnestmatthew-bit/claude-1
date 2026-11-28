@@ -77,7 +77,7 @@ export class RoomManager {
     send(ws, { t: 'room', code: room.code });
     // Tell a reclaiming TV who is still here.
     for (const p of room.players.values()) {
-      send(ws, { t: 'join', id: p.id, name: p.name, rejoin: true, connected: !!p.ws });
+      send(ws, { t: 'join', id: p.id, name: p.name, rejoin: true, connected: !!p.ws, hostOnly: !!p.hostOnly });
     }
   }
 
@@ -91,20 +91,23 @@ export class RoomManager {
 
     // Same phone coming back (refresh, screen lock): give it its old seat.
     let player = cid && [...room.players.values()].find((p) => p.cid === cid);
+    const hostOnly = !!msg.hostOnly; // runs the game from this phone but doesn't play
     if (player) {
       if (player.ws && player.ws !== ws) { player.ws.role = null; player.ws.close(); }
       player.ws = ws;
       player.name = name;
+      player.hostOnly = hostOnly;
     } else {
-      if (room.players.size >= MAX_PLAYERS) return send(ws, { t: 'error', reason: 'This game is full (8 players).' });
-      player = { id: room.nextId++, cid, name, ws };
+      const playing = [...room.players.values()].filter((p) => !p.hostOnly).length;
+      if (!hostOnly && playing >= MAX_PLAYERS) return send(ws, { t: 'error', reason: 'This game is full (8 players).' });
+      player = { id: room.nextId++, cid, name, ws, hostOnly };
       room.players.set(player.id, player);
     }
     ws.role = 'player';
     ws.code = code;
     ws.playerId = player.id;
     send(ws, { t: 'joined', id: player.id, code });
-    send(room.host, { t: 'join', id: player.id, name: player.name, connected: true });
+    send(room.host, { t: 'join', id: player.id, name: player.name, connected: true, hostOnly });
     if (!room.host || room.host.readyState !== 1) send(ws, { t: 'hostgone' });
   }
 

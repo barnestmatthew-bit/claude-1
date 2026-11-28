@@ -1,6 +1,7 @@
 // Phone controller: joystick + dash button, plus lobby / status screens.
 import { openPeer, PEER_PREFIX, sleep, relayJoin, VERSION } from './net.js';
 import { setupStick, setupDash, keepAwake } from './pad.js';
+import { cardHTML, CARD_CSS, HUES, HUE_NAMES } from './games/chroma-cards.js';
 
 const $ = (id) => document.getElementById(id);
 if (location.pathname.includes('/beta/')) document.body.classList.add('is-beta');
@@ -22,6 +23,7 @@ let conn = null;
 let joined = null;   // {name, code} once we've pressed JOIN
 let seated = false;  // the TV accepted us at least once
 let me = null;       // latest 'you' state from the TV
+let myId = null;     // our player id in this room
 let hostHere = true;
 let connecting = false;
 
@@ -82,7 +84,7 @@ async function connect() {
     link.on('data', (d) => { try { onMessage(JSON.parse(d)); } catch { /* ignore */ } });
     link.on('close', () => { if (conn === link) retry(); });
     $('conn').classList.add('hidden');
-    send({ t: 'join', code: want.code, name: want.name, cid });
+    send({ t: 'join', code: want.code, name: want.name, cid, hostOnly: !!want.hostOnly });
   } catch (errs) {
     if (seated) { hostHere = false; render(); retry(); return; }
     const list = Array.isArray(errs) ? errs : [];
@@ -137,6 +139,8 @@ function onMessage(m) {
   switch (m.t) {
     case 'joined':
       progress('');
+      myId = m.id;
+      if (povOn) send({ t: 'pov', on: true, rate: povRate() });
       seated = true;
       hostHere = true;
       store.set('bb-code', m.code);
@@ -152,13 +156,17 @@ function onMessage(m) {
     case 'you': me = m; hostHere = true; render(); break;
     case 'buzz': navigator.vibrate?.(m.ms); break;
     case 'cooldown': cooldown(m.ms); break;
+    case 'snap': pov?.apply(m); break;
+    case 'cards': cardsMsg = m; renderCards(); break;
+    case 'cardsErr': cardsFlash(m.error); break;
     case 'hostgone': hostHere = false; render(); break;
     case 'hostback': hostHere = true; render(); break;
   }
 }
 
-$('join').addEventListener('submit', (e) => {
-  e.preventDefault();
+$('join').addEventListener('submit', (e) => { e.preventDefault(); startJoin(false); });
+$('host-btn').addEventListener('click', () => startJoin(true));
+function startJoin(hostOnly) {
   const name = $('name').value.trim();
   const code = $('code').value.trim().toUpperCase();
   if (!name || code.length !== 4) { $('join-error').textContent = 'Enter your name and the 4-letter code.'; return; }
@@ -169,10 +177,10 @@ $('join').addEventListener('submit', (e) => {
   $('join-btn').disabled = true;
   $('join-btn').textContent = 'Connecting…';
   seated = false;
-  joined = { name, code };
+  joined = { name, code, hostOnly };
   connect();
   setTimeout(() => { if (joined && !seated && !$('join-error').textContent) progress('Connecting… (slow network, hang on)'); }, 6000);
-});
+}
 $('code').addEventListener('input', (e) => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z]/g, ''); });
 
 // ---------- status screens ----------
@@ -189,6 +197,8 @@ const hideMsg = () => $('msg').classList.add('hidden');
 
 function render() {
   if (!me) return;
+  $('pad').classList.toggle('hosting', me.role === 'host');
+  if (me.role === 'host') return renderHost();
   document.documentElement.style.setProperty('--me', me.color);
   $('me-dot').style.background = me.color;
   $('me-name').textContent = me.name;
@@ -196,6 +206,24 @@ function render() {
   $('me-status').textContent = me.badge || '';
   $('me-status').className = `status ${me.badgeClass || ''}`;
   // The controls adapt to the game: stick label and what the button does.
+  const steer = me.game.stick === 'steer';
+  const fps = me.game.stick === 'fps';
+  $('pad').classList.toggle('steer', steer);
+  $('pad').classList.toggle('fps', fps);
+  $('look-zone').classList.toggle('hidden', !fps);
+  $('aim-btn').classList.toggle('hidden', !fps || !tiltSupported);
+  if (!fps && gyro.on) toggleGyro();
+  if (!fps) fireHeld = false;
+  $('wheel').classList.toggle('hidden', !steer);
+  $('brake').classList.toggle('hidden', !me.game.brake);
+  $('tilt-btn').classList.toggle('hidden', !steer || !tiltSupported);
+  $('pov-btn').classList.toggle('hidden', !me.game.pov);
+  const cardsMode = !!me.game.cards;
+  $('pad').classList.toggle('cards', cardsMode);
+  $('cards').classList.toggle('hidden', !cardsMode);
+  if (!cardsMode) $('cards-pick').classList.add('hidden');
+  if (!me.game.pov && povOn) setPov(false);
+  if (!steer && tilt.on) toggleTilt();
   $('stick-label').textContent = me.game.stickLabel;
   $('stick-hint').textContent = me.game.stickHint;
   $('btn-label').textContent = me.button;
@@ -205,7 +233,7 @@ function render() {
   if (!hostHere) return showMsg('TV disconnected', 'Waiting for the TV to come back…');
 
   if (me.phase === 'lobby') {
-    if (!me.vip) return showMsg("You're in!", `Next up: ${me.game.emoji} ${me.game.name}. Waiting for the VIP to start…`);
+    if (!me.vip) return showMsg("You're in!", `Next up: ${me.game.emoji} ${me.game.name}. Waiting for the game to start…`);
     showMsg("You're the VIP!", me.players > 1 ? `${me.players} players in. Pick a game and start when everyone's here.` : 'Pick a game. Start now to practice, or wait for friends.',
       { label: 'START', onClick: () => send({ t: 'start' }), disabled: !me.canStart });
     const box = $('msg-games');
@@ -229,40 +257,358 @@ function render() {
   hideMsg();
 }
 
-// ---------- controls ----------
-const stick = setupStick($('stick-zone'), $('stick-base'), $('stick-knob'), { onRelease: () => pushInput(true) });
-const cooldown = setupDash($('dash'), $('cool-ring'), () => { send({ t: 'dash' }); navigator.vibrate?.(15); });
+// A host-only phone: a control panel for the game, no controls.
+function renderHost() {
+  document.documentElement.style.setProperty('--me', '#ffd23f');
+  $('me-dot').style.background = '#ffd23f';
+  $('me-name').textContent = me.name;
+  $('me-score').textContent = '';
+  $('me-status').textContent = me.badge || '🎛 HOST';
+  $('me-status').className = 'status good';
+  for (const id of ['tilt-btn', 'pov-btn', 'aim-btn']) $(id).classList.add('hidden');
+  $('msg-games').classList.add('hidden');
+  if (!hostHere) return showMsg('TV disconnected', 'Waiting for the TV to come back…');
+  if (!me.vip) return showMsg('🎛 Backup host', 'Another host is running the game. You take over if they leave.');
+  const who = me.playerNames?.length ? me.playerNames.join(', ') : 'nobody yet';
+  if (me.phase === 'lobby') {
+    showMsg("🎛 You're hosting", `${me.players} player${me.players === 1 ? '' : 's'}: ${who}. Pick a game and start.`,
+      { label: 'START', onClick: () => send({ t: 'start' }), disabled: !me.canStart });
+    const box = $('msg-games');
+    box.innerHTML = '';
+    for (const gm of me.games) {
+      const b = document.createElement('button');
+      b.className = gm.id === me.game.id ? 'on' : '';
+      b.textContent = `${gm.emoji} ${gm.name}`;
+      b.onclick = () => send({ t: 'pick', game: gm.id });
+      box.appendChild(b);
+    }
+    box.classList.remove('hidden');
+    return;
+  }
+  if (me.phase === 'matchover') {
+    return showMsg(`🏆 ${me.matchWinner || 'Nobody'} wins!`, 'Run it back, or pick another game.',
+      { label: 'PLAY AGAIN', onClick: () => send({ t: 'again' }) },
+      { label: 'Back to lobby (switch game)', onClick: () => send({ t: 'lobby' }) });
+  }
+  showMsg(`${me.game.emoji} ${me.game.name}`, `In progress · ${who}`, null,
+    { label: 'End match now', onClick: () => { if (confirm('End this match and go back to the lobby?')) send({ t: 'end' }); } });
+}
 
-// Keyboard (for testing on a computer): WASD/arrows + space.
+// ---------- card games: your hand ----------
+const cardStyle = document.createElement('style');
+cardStyle.textContent = CARD_CSS;
+document.head.appendChild(cardStyle);
+let cardsMsg = null, wildCard = null, flashT = 0, lastHand = new Set();
+const ORDER = { number: 0, block: 1, flip: 2, plus2: 3, prism: 4, prism4: 5 };
+const HUE_ORDER = ['ember', 'tide', 'bloom', 'moss'];
+const sortHand = (h) => [...h].sort((a, b) => (HUE_ORDER.indexOf(a.color) + 9) % 9 - (HUE_ORDER.indexOf(b.color) + 9) % 9 || ORDER[a.kind] - ORDER[b.kind] || (a.value ?? 0) - (b.value ?? 0));
+const cardMove = (a) => { send({ t: 'card', a }); navigator.vibrate?.(10); };
+const cardLegal = () => cardsMsg?.v?.legal || [];
+const canCard = (type) => cardLegal().some((a) => a.type === type);
+
+function cardsFlash(text) {
+  $('cards-status').textContent = text;
+  $('cards-status').classList.remove('mine');
+  clearTimeout(flashT);
+  flashT = setTimeout(renderCards, 1800);
+}
+
+function renderCards() {
+  const m = cardsMsg, v = m?.v;
+  if (!v) {
+    $('cards-pile').innerHTML = '';
+    $('cards-hand').innerHTML = '';
+    $('cards-status').textContent = 'Waiting for the deal…';
+    $('cards-log').innerHTML = '';
+    for (const id of ['c-draw', 'c-pass', 'c-catch', 'c-clash']) $(id).disabled = true;
+    return;
+  }
+  const nameOf = (k) => m.names?.[k] || '?';
+  const mine = v.phase === 'playing' && v.turn === v.you;
+  $('cards-pile').style.setProperty('--ring', HUES[v.currentColor] || '#fff');
+  $('cards-pile').innerHTML = v.topCard ? cardHTML(v.topCard, { chosen: v.topCard.color ? null : v.currentColor }) : '';
+  let status;
+  if (v.phase !== 'playing') status = 'Round over';
+  else if (mine && v.pendingDraw) status = `Stack a card, or take ${v.pendingDraw}`;
+  else if (mine && v.hasDrawn) status = 'Play the card you drew, or pass';
+  else if (mine) status = `Your turn · match ${HUE_NAMES[v.currentColor]}`;
+  else status = `${nameOf(v.turn)}'s turn`;
+  $('cards-status').textContent = status;
+  $('cards-status').classList.toggle('mine', mine);
+  $('cards-log').innerHTML = (m.log || []).slice(0, 2).map((l) => `<li></li>`).join('');
+  [...$('cards-log').children].forEach((li, i) => { li.textContent = m.log[i]; });
+
+  const playable = new Set(cardLegal().filter((a) => a.type === 'play').map((a) => a.cardId));
+  const fresh = new Set();
+  $('cards-hand').innerHTML = sortHand(v.hand).map((c) => {
+    const cls = [];
+    if (mine) cls.push(playable.has(c.id) ? 'playable' : 'dim');
+    if (c.id === v.drawnCardId) cls.push('drawn');
+    if (lastHand.size && !lastHand.has(c.id)) cls.push('deal');
+    fresh.add(c.id);
+    return cardHTML(c, { button: true, extra: cls.join(' ') });
+  }).join('');
+  lastHand = fresh;
+
+  $('c-draw').disabled = !canCard('draw');
+  $('c-draw').textContent = v.pendingDraw && mine ? `TAKE ${v.pendingDraw}` : 'DRAW';
+  $('c-draw').classList.toggle('go', mine && !playable.size && canCard('draw'));
+  $('c-pass').classList.toggle('hidden', !canCard('pass'));
+  const clash = canCard('clash');
+  $('c-clash').disabled = !clash;
+  $('c-clash').classList.toggle('hot', clash);
+  // Catch shows whenever someone is down to one card, so it never gives away who forgot.
+  const someoneOnOne = v.players.some((p) => p.id !== v.you && p.cardCount === 1);
+  $('c-catch').classList.toggle('hidden', !someoneOnOne || v.phase !== 'playing');
+}
+
+$('cards-hand').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-card]');
+  if (!b || !cardsMsg?.v) return;
+  const move = cardLegal().find((a) => a.type === 'play' && a.cardId === b.dataset.card);
+  if (!move) { if (cardsMsg.v.turn === cardsMsg.v.you) cardsFlash(cardsMsg.v.hasDrawn ? 'Play the card you drew, or pass' : "That card doesn't match"); return; }
+  if (move.needsColor) { wildCard = move.cardId; $('cards-pick').classList.remove('hidden'); return; }
+  cardMove({ type: 'play', cardId: move.cardId });
+});
+$('cards-hues').innerHTML = HUE_ORDER.map((c) => `<button data-hue="${c}" style="background:${HUES[c]}">${HUE_NAMES[c]}</button>`).join('');
+$('cards-hues').addEventListener('click', (e) => {
+  const c = e.target.closest('[data-hue]')?.dataset.hue;
+  if (!c || !wildCard) return;
+  $('cards-pick').classList.add('hidden');
+  cardMove({ type: 'play', cardId: wildCard, color: c });
+  wildCard = null;
+});
+$('cards-cancel').addEventListener('click', () => { wildCard = null; $('cards-pick').classList.add('hidden'); });
+$('c-draw').addEventListener('click', () => cardMove({ type: 'draw' }));
+$('c-pass').addEventListener('click', () => cardMove({ type: 'pass' }));
+$('c-clash').addEventListener('click', () => cardMove({ type: 'clash' }));
+$('c-catch').addEventListener('click', () => cardMove({ type: 'catch' }));
+
+// ---------- controls ----------
+const stick = setupStick($('stick-zone'), $('stick-base'), $('stick-knob'), { max: 70, onRelease: () => pushInput(true) });
+const cooldown = setupDash($('dash'), $('cool-ring'), () => { send({ t: 'dash' }); navigator.vibrate?.(15); });
+const clamp1 = (v) => Math.max(-1, Math.min(1, v));
+
+// BRAKE (racing): hold it down.
+let brakeHeld = false;
+const brakeBtn = $('brake');
+brakeBtn.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  try { brakeBtn.setPointerCapture(e.pointerId); } catch { /* not a real touch */ }
+  brakeHeld = true;
+  brakeBtn.classList.add('pressed');
+  navigator.vibrate?.(10);
+  pushInput(true);
+});
+for (const ev of ['pointerup', 'pointercancel']) brakeBtn.addEventListener(ev, () => { brakeHeld = false; brakeBtn.classList.remove('pressed'); pushInput(true); });
+
+// Tilt steering: turn the phone like a steering wheel. Uses the direction of
+// gravity across the screen, measured from how you held it when you switched
+// tilt on (so it works the same on iPhone and Android, in any orientation).
+const tilt = { on: false, x: 0, zero: null, angle: 0 };
+// Motion sensors only work on secure (https) pages, e.g. the GitHub Pages site.
+const tiltSupported = window.isSecureContext && typeof DeviceMotionEvent !== 'undefined';
+function onMotion(e) {
+  const a = e.accelerationIncludingGravity;
+  if (!tilt.on || !a || a.x == null) return;
+  const ang = Math.atan2(a.x, a.y);
+  if (tilt.zero == null) tilt.zero = ang;
+  const d = Math.atan2(Math.sin(ang - tilt.zero), Math.cos(ang - tilt.zero));
+  const target = clamp1(-d / (32 * Math.PI / 180));
+  tilt.x += (target - tilt.x) * 0.35; // smooth out jitter
+}
+async function toggleTilt() {
+  if (tilt.on) {
+    tilt.on = false;
+    removeEventListener('devicemotion', onMotion);
+    $('tilt-btn').classList.remove('on');
+    pushInput(true);
+    return;
+  }
+  try {
+    if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
+      if (await DeviceMotionEvent.requestPermission() !== 'granted') throw new Error('denied');
+    }
+  } catch {
+    showMsg('Tilt not allowed', 'Allow motion access for this site to steer by tilting.', { label: 'OK', onClick: () => render() });
+    return;
+  }
+  tilt.on = true; tilt.zero = null; tilt.x = 0;
+  addEventListener('devicemotion', onMotion);
+  $('tilt-btn').classList.add('on');
+  navigator.vibrate?.(20);
+}
+$('tilt-btn').addEventListener('click', toggleTilt);
+
+// "My view": your own 3D driver view, drawn on this phone behind the controls.
+let pov = null, povOn = false;
+const povRate = () => (conn?.route === 'relay' ? 6 : 15);
+async function setPov(on) {
+  povOn = on;
+  $('pov-btn').classList.toggle('on', on);
+  $('pad').classList.toggle('pov', on);
+  $('pov2d').classList.toggle('hidden', !on);
+  if (!on) { send({ t: 'pov', on: false }); pov?.stop(); return; }
+  try {
+    if (!pov) {
+      const mod = await import('./pov.js');
+      pov = mod.createPov($('pov2d'), { top: document.querySelector('.pad-top').offsetHeight });
+    }
+  } catch {
+    povOn = false;
+    $('pov-btn').classList.remove('on'); $('pad').classList.remove('pov'); $('pov2d').classList.add('hidden');
+    showMsg('My view unavailable', "This phone couldn't load the 3D view.", { label: 'OK', onClick: () => render() });
+    return;
+  }
+  if (!povOn) return;
+  pov.start(myId);
+  send({ t: 'pov', on: true, rate: povRate() });
+  requestAnimationFrame(povFrame);
+}
+function povFrame(now) {
+  if (!povOn || !pov) return;
+  pov.frame(now / 1000);
+  requestAnimationFrame(povFrame);
+}
+$('pov-btn').addEventListener('click', () => setPov(!povOn));
+
+// ---------- first-person games: look pad, triggers, gyro aim, volume key ----------
+const LOOK_SENS = 0.006;        // radians per pixel dragged
+const look = { dx: 0, dy: 0 };  // look change not yet sent
+let fireHeld = false, lastFire = false;
+{
+  const zone = $('look-zone');
+  let id = null, lx = 0, ly = 0;
+  zone.addEventListener('pointerdown', (e) => {
+    if (e.target.classList.contains('trigger') || id !== null) return;
+    id = e.pointerId; lx = e.clientX; ly = e.clientY;
+    zone.setPointerCapture(e.pointerId);
+  });
+  zone.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== id) return;
+    look.dx += (e.clientX - lx) * LOOK_SENS;
+    look.dy -= (e.clientY - ly) * LOOK_SENS; // drag up = look up
+    lx = e.clientX; ly = e.clientY;
+  });
+  const end = (e) => { if (e.pointerId === id) id = null; };
+  zone.addEventListener('pointerup', end);
+  zone.addEventListener('pointercancel', end);
+}
+// Triggers: hold to keep firing.
+for (const btn of [$('trigger'), $('trigger2')]) {
+  btn.addEventListener('pointerdown', (e) => {
+    e.preventDefault(); e.stopPropagation();
+    try { btn.setPointerCapture(e.pointerId); } catch { /* not a real touch */ }
+    btn.classList.add('pressed');
+    fireHeld = true;
+    navigator.vibrate?.(8);
+    pushInput(true);
+  });
+  for (const ev of ['pointerup', 'pointercancel']) btn.addEventListener(ev, () => {
+    btn.classList.remove('pressed');
+    fireHeld = $('trigger').classList.contains('pressed') || $('trigger2').classList.contains('pressed');
+    pushInput(true);
+  });
+}
+// The volume-up key as a trigger, on the few devices that let a web page see it
+// (most phones keep the volume keys to themselves).
+const isVolumeUp = (e) => e.key === 'AudioVolumeUp' || e.code === 'AudioVolumeUp' || e.keyCode === 175 || e.keyCode === 24;
+addEventListener('keydown', (e) => { if (isVolumeUp(e) && me?.game?.stick === 'fps') { e.preventDefault(); fireHeld = true; pushInput(true); } }, true);
+addEventListener('keyup', (e) => { if (isVolumeUp(e) && me?.game?.stick === 'fps') { e.preventDefault(); fireHeld = false; pushInput(true); } }, true);
+// Gyro aim: turn and tilt the phone to look around.
+const gyro = { on: false };
+function onGyro(e) {
+  const rr = e.rotationRate;
+  if (!gyro.on || !rr || rr.alpha == null) return;
+  const dt = Math.min(0.1, (e.interval || 16) > 1 ? (e.interval || 16) / 1000 : e.interval || 0.016);
+  const rad = Math.PI / 180;
+  const ang = screen.orientation?.angle ?? window.orientation ?? 0;
+  let yaw, pitch; // rates: + = turn right, + = look up
+  if (ang === 90) { yaw = -rr.beta; pitch = -rr.gamma; }
+  else if (ang === 270 || ang === -90) { yaw = rr.beta; pitch = rr.gamma; }
+  else { yaw = -rr.gamma; pitch = rr.beta; }
+  look.dx += yaw * rad * dt;
+  look.dy += pitch * rad * dt;
+}
+async function toggleGyro() {
+  if (gyro.on) { gyro.on = false; removeEventListener('devicemotion', onGyro); $('aim-btn').classList.remove('on'); return; }
+  try {
+    if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
+      if (await DeviceMotionEvent.requestPermission() !== 'granted') throw new Error('denied');
+    }
+  } catch {
+    showMsg('Motion not allowed', 'Allow motion access for this site to aim by moving the phone.', { label: 'OK', onClick: () => render() });
+    return;
+  }
+  gyro.on = true;
+  addEventListener('devicemotion', onGyro);
+  $('aim-btn').classList.add('on');
+  navigator.vibrate?.(20);
+}
+$('aim-btn').addEventListener('click', toggleGyro);
+
+// Keyboard (for testing on a computer): WASD/arrows + space, B to brake.
 const keys = new Set();
 const kb = { x: 0, y: 0 };
 addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT') return;
-  if (e.code === 'Space') { if (!e.repeat) send({ t: 'dash' }); e.preventDefault(); return; }
+  if (e.code === 'Space') {
+    if (me?.game?.stick === 'fps') { fireHeld = true; } else if (!e.repeat) send({ t: 'dash' });
+    e.preventDefault(); return;
+  }
   keys.add(e.code); keyStick();
 });
-addEventListener('keyup', (e) => { keys.delete(e.code); keyStick(); });
+addEventListener('keyup', (e) => {
+  if (e.code === 'Space' && me?.game?.stick === 'fps') fireHeld = false;
+  keys.delete(e.code); keyStick();
+});
 function keyStick() {
   const k = (...c) => c.some((x) => keys.has(x));
-  kb.x = (k('KeyD', 'ArrowRight') ? 1 : 0) - (k('KeyA', 'ArrowLeft') ? 1 : 0);
-  kb.y = (k('KeyS', 'ArrowDown') ? 1 : 0) - (k('KeyW', 'ArrowUp') ? 1 : 0);
+  const fps = me?.game?.stick === 'fps';
+  kb.x = (k('KeyD', ...(fps ? [] : ['ArrowRight'])) ? 1 : 0) - (k('KeyA', ...(fps ? [] : ['ArrowLeft'])) ? 1 : 0);
+  kb.y = (k('KeyS', 'KeyB', ...(fps ? [] : ['ArrowDown'])) ? 1 : 0) - (k('KeyW', ...(fps ? [] : ['ArrowUp'])) ? 1 : 0);
+  kb.lookX = fps ? (k('ArrowRight') ? 1 : 0) - (k('ArrowLeft') ? 1 : 0) : 0;
+  kb.lookY = fps ? (k('ArrowUp') ? 1 : 0) - (k('ArrowDown') ? 1 : 0) : 0;
 }
 
-// Send the joystick ~30 times a second while it changes, plus a slow heartbeat.
+// Current steering/brake from whichever control is in use.
+function currentInput() {
+  const steer = me?.game?.stick === 'steer';
+  let x = stick.active ? stick.x : tilt.on ? tilt.x : kb.x;
+  let y = stick.active ? stick.y : kb.y;
+  if (steer) y = brakeHeld || (stick.active && stick.y > 0.6) || kb.y > 0 ? 1 : 0;
+  return { x: clamp1(x), y: clamp1(y) };
+}
+
+// Send input ~30 times a second while it changes, plus a slow heartbeat.
 let lastSent = '', lastAt = 0;
 function pushInput(force = false) {
-  const sx = stick.active ? stick.x : kb.x, sy = stick.active ? stick.y : kb.y;
+  const { x: sx, y: sy } = currentInput();
   const x = Math.round(sx * 100) / 100, y = Math.round(sy * 100) / 100;
   const key = `${x},${y}`;
   const now = performance.now();
-  if (force || key !== lastSent || now - lastAt > 500) {
+  if (me?.game?.stick === 'fps') {
+    look.dx += (kb.lookX || 0) * 0.05; look.dy += (kb.lookY || 0) * 0.04;
+    const moved = Math.abs(look.dx) > 1e-4 || Math.abs(look.dy) > 1e-4;
+    if (force || moved || key !== lastSent || fireHeld !== lastFire || now - lastAt > 500) {
+      send({ t: 'in', x, y, lx: Math.round(look.dx * 1000) / 1000, ly: Math.round(look.dy * 1000) / 1000, f: fireHeld });
+      look.dx = 0; look.dy = 0;
+      lastSent = key; lastAt = now; lastFire = fireHeld;
+    }
+  } else if (force || key !== lastSent || now - lastAt > 500) {
     send({ t: 'in', x, y });
     lastSent = key; lastAt = now;
   }
+  $('wheel').style.transform = `rotate(${x * 110}deg)`;
 }
 // Over the relay route, send half as often to stay gentle on the public relay.
 let tick = 0;
-setInterval(() => { if (seated && (conn?.route !== 'relay' || ++tick % 2 === 0)) pushInput(); }, 33);
+setInterval(() => {
+  if (!seated) return;
+  // A host phone sends no input, so it just says "still here" twice a second.
+  if (me?.role === 'host') { if (++tick % 15 === 0) send({ t: 'ping' }); return; }
+  if (conn?.route !== 'relay' || ++tick % 2 === 0) pushInput();
+}, 33);
 
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || !joined) return;

@@ -136,3 +136,86 @@ body.in-lobby .local-pad { display: none; }
 .progress { color: var(--accent2); min-height: 1.2em; margin: 0; font-weight: 700; }
 .detail { color: var(--muted); font-size: 12px; margin: 0; min-height: 1em; }
 .gl-view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+
+/* ---------- Phone controller, landscape-first ---------- */
+.pad-top { position: relative; z-index: 2; gap: 8px; padding: 8px 12px; font-size: 16px; }
+.pad-top .spacer { flex: 1; }
+.pad-top .status { margin-left: 0; }
+.chip { font: inherit; font-size: 13px; font-weight: 800; color: var(--text); background: #2c2856; border: 2px solid transparent; border-radius: 99px; padding: 5px 10px; }
+.chip.on { border-color: var(--me); background: color-mix(in srgb, var(--me) 35%, #1b1838); }
+.pad-body { position: relative; z-index: 1; }
+.action-zone { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4vh; }
+.pad.steer .action-zone { flex-direction: row; gap: 5vw; }
+.pad.steer .dash-btn { width: min(34vw, 52vh, 200px); }
+.brake-btn { font: inherit; font-weight: 900; font-size: 18px; color: #fff; width: min(20vw, 34vh, 120px); aspect-ratio: 1; border-radius: 24px; border: 0;
+  background: linear-gradient(180deg, #5a5f73, #3a3e4e); box-shadow: 0 7px 0 #22252f; touch-action: none; }
+.brake-btn.pressed { transform: translateY(6px); box-shadow: 0 1px 0 #22252f; background: linear-gradient(180deg, #ff6b6b, #c43c3c); }
+.wheel { position: absolute; width: min(46vh, 34vw, 240px); height: min(46vh, 34vw, 240px); pointer-events: none; transition: opacity 0.2s; }
+.wheel .rim { fill: none; stroke: var(--me); stroke-width: 8; opacity: 0.85; }
+.wheel .hub { fill: var(--me); opacity: 0.7; }
+.wheel .spoke { stroke: var(--me); stroke-width: 6; stroke-linecap: round; opacity: 0.7; }
+.wheel .mark { fill: #fff; }
+.pad.steer .stick-base { display: none; }
+.pad.steer .zone-label { position: absolute; bottom: 8%; }
+.rotate-hint { display: none; position: absolute; top: 56px; left: 50%; transform: translateX(-50%); z-index: 3; background: #ffd23f; color: #000; font-weight: 800; padding: 6px 14px; border-radius: 99px; font-size: 14px; pointer-events: none; }
+@media (orientation: portrait) {
+  .pad.steer .rotate-hint { display: block; }
+  .pad-body { flex-direction: column; }
+  .stick-zone { border-right: 0; border-bottom: 1px dashed #2f2b5c; }
+}
+/* My view: the 3D driver view fills the phone behind the controls. */
+.pov2d { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; }
+.pad .gl-view { z-index: 0; }
+.pad.pov { background: #000; }
+.pad.pov .pad-top { background: rgba(10, 9, 24, 0.55); border-bottom-color: transparent; }
+.pad.pov .stick-zone { border: 0; }
+.pad.pov .zone-label { display: none; }
+.pad.pov .wheel { opacity: 0.45; }
+.pad.pov .dash-btn { opacity: 0.78; }
+.pad.pov .brake-btn { opacity: 0.7; }
+.pad-msg { z-index: 5; }
+
+/* ---------- First-person controller: move stick, look pad, triggers ---------- */
+.look-zone { flex: 1.2; position: relative; display: flex; align-items: center; justify-content: center; touch-action: none; }
+.pad.fps .action-zone { display: none; }
+.pad.fps .stick-zone { flex: 1; }
+.trigger { position: absolute; font: inherit; font-weight: 900; font-size: 20px; color: #fff; border: 0; touch-action: none;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--me) 80%, #fff), var(--me)); box-shadow: 0 6px 0 color-mix(in srgb, var(--me) 45%, #000); }
+/* The main trigger sits on the top-right edge, under your index finger, like a shoulder button. */
+#trigger { top: 0; right: 0; width: 46%; height: 42%; border-radius: 0 0 0 40px; }
+#trigger2 { bottom: 6%; right: 5%; width: min(22vw, 34vh, 130px); aspect-ratio: 1; border-radius: 50%; font-size: 16px; }
+.trigger.pressed { transform: translateY(4px); box-shadow: 0 1px 0 color-mix(in srgb, var(--me) 45%, #000); filter: brightness(1.2); }
+.look-zone .zone-label { position: absolute; left: 12%; bottom: 10%; }
+
+.host-line { margin: 1.2vh 0 0; font-size: max(13px, 2.2vh); font-weight: 800; color: #ffd23f; min-height: 0; }
+.host-line:empty { display: none; }
+.pad.hosting .pad-body { visibility: hidden; }
+.join-buttons { display: flex; gap: 10px; align-items: stretch; }
+.join-buttons .big-btn { flex: 1; }
+.host-btn { font: inherit; font-size: 15px; font-weight: 800; color: var(--text); background: #2c2856; border: 0; border-radius: 16px; padding: 10px 14px; }
+
+/* ---------- card games (Chroma Clash): your hand on your phone ---------- */
+.pad.cards .pad-body { display: none; }
+.cards { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px max(8px, env(safe-area-inset-bottom)); position: relative; }
+.cards-top { display: flex; align-items: center; gap: 12px; }
+.cards-pile { --w: clamp(40px, 11vh, 66px); padding: 5px; border-radius: 12px; box-shadow: 0 0 0 3px var(--ring, #fff), 0 0 18px color-mix(in srgb, var(--ring, #fff) 50%, transparent); }
+.cards-info { flex: 1; min-width: 0; }
+.cards-status { font-size: 18px; font-weight: 900; line-height: 1.2; }
+.cards-status.mine { color: #ffd23f; }
+.cards-log { list-style: none; margin: 2px 0 0; padding: 0; font-size: 13px; color: var(--muted); }
+.cards-log li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cards-hand { flex: 1; min-height: 0; display: flex; align-items: center; overflow-x: auto; overflow-y: hidden; touch-action: pan-x; padding: 14px 6px 4px; --w: clamp(56px, min(18vw, 22vh), 100px); }
+.cards-hand .cc-card { margin-left: calc(var(--w) * -0.25); }
+.cards-hand .cc-card:first-child { margin-left: auto; }
+.cards-hand .cc-card:last-child { margin-right: auto; }
+.cards-acts { display: flex; gap: 8px; }
+.cbtn { flex: 1; min-height: 50px; font: inherit; font-size: 18px; font-weight: 900; color: var(--text); background: var(--panel); border: 3px solid #3a3570; border-radius: 14px; touch-action: manipulation; }
+.cbtn:disabled { opacity: 0.35; }
+.cbtn.go { border-color: #ffd23f; }
+.cbtn.clash { background: #e0334f; border-color: #ff6b85; color: #fff; }
+.cbtn.clash.hot { animation: cc-pulse 0.9s ease-in-out infinite; }
+@keyframes cc-pulse { 50% { transform: scale(1.06); } }
+.cards-pick { position: absolute; inset: 0; z-index: 4; display: flex; flex-direction: column; gap: 12px; align-items: center; justify-content: center; background: rgba(13,11,30,0.94); }
+.cards-hues { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; width: min(420px, 90%); }
+.cards-hues button { min-height: 64px; border: 0; border-radius: 16px; font: inherit; font-size: 20px; font-weight: 900; color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,0.4); }
+@media (prefers-reduced-motion: reduce) { .cbtn.clash.hot { animation: none; } }
