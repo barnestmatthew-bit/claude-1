@@ -1,4 +1,4 @@
-import { Mqtt } from './mqtt.js';
+import { Mqtt } from './mqtt.js?v=v11';
 
 // Peer-to-peer networking (WebRTC via PeerJS), so no game server is needed.
 //
@@ -13,7 +13,7 @@ import { Mqtt } from './mqtt.js';
 export const PEER_PREFIX = 'blobbrawl-v1-';
 
 // Shown on the TV and phones, so we can tell when a device has an old copy cached.
-export const VERSION = 'v10';
+export const VERSION = 'v11';
 
 let cfgPromise = null;
 export function config() {

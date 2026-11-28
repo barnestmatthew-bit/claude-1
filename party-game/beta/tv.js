@@ -16,6 +16,7 @@ import { openPeer, wrapConn, config, PEER_PREFIX, sleep, relayHost, VERSION } fr
 import { setupStick, setupDash, keepAwake } from './pad.js';
 import { esc } from './fx.js';
 import qrcode from './vendor/qrcode.mjs';
+import { watchForUpdates, reloadFresh } from './updates.js';
 
 const GAMES = [brawl, race, race3d, fps, chroma];
 
@@ -508,3 +509,13 @@ pickGame(savedGame || GAMES[0].meta.id);
 if (new URLSearchParams(location.search).has('debug')) window.__console = { get game() { return game; }, roster };
 startHosting();
 requestAnimationFrame(frame);
+
+// A newer version went live: in the lobby, just reload (the room code is kept and
+// phones reconnect); mid-game, offer a button instead of interrupting.
+watchForUpdates((v) => {
+  if (game.phase === 'lobby') { setTimeout(() => reloadFresh(v), 1500); return; }
+  const b = $('update-btn');
+  b.textContent = `⬆ New version (${v}) — tap to update`;
+  b.onclick = () => reloadFresh(v);
+  b.classList.remove('hidden');
+});

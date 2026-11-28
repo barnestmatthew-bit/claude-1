@@ -157,6 +157,10 @@ The game is a plain website, so GitHub Pages can host it:
   device-to-device traffic, or on mobile data). The route in use shows at the top of the phone.
   The TV lobby shows which routes it has under the room code (`direct ✓ · relay ✓`).
   If both show ✗, the TV device has no internet.
+- **Still seeing the old version after an update:** browsers can keep an old copy for a few
+  minutes. Open pages check for a new version every minute: the TV reloads itself when it's in
+  the lobby, and phones show an **⬆ Update** button (one tap, and you rejoin automatically). To
+  get it immediately, open the link in a private/incognito tab.
 - **Phone screen locked mid-game:** unlock it. It reconnects to the same seat automatically.
 
 ## How it's built

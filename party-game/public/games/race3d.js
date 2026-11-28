@@ -1,11 +1,11 @@
 // Turbo Tumble 3D: the same race as race.js, seen from behind each kart,
 // with the TV split into one view per player.
-import * as R from './race-rules.js';
-import { WORLD_W, WORLD_H, SAMPLES, WALL_GAP, barrierRuns, sweeperAngle, roadHeight } from './race-tracks.js';
+import * as R from './race-rules.js?v=v11';
+import { WORLD_W, WORLD_H, SAMPLES, WALL_GAP, barrierRuns, sweeperAngle, roadHeight } from './race-tracks.js?v=v11';
 
 const WALL_EDGE = WALL_GAP; // gravel strip out to the barrier
-import { createRaceGame, scenery, meta as raceMeta } from './race.js';
-import { ordinal, shade } from '../fx.js';
+import { createRaceGame, scenery, meta as raceMeta } from './race.js?v=v11';
+import { ordinal, shade } from '../fx.js?v=v11';
 
 export const meta = {
   ...raceMeta,
@@ -62,7 +62,7 @@ export function driverView(g, api, opts = {}) {
     },
   };
 
-  import('../vendor/three.module.min.js')
+  import('../vendor/three.module.min.js?v=v11')
     .then((m) => { T = m; if (disposed) return; try { init(); } catch (e) { failed = '3D graphics are not supported on this device.'; console.error(e); } })
     .catch(() => { failed = "Couldn't load the 3D engine. Check the internet connection."; });
 

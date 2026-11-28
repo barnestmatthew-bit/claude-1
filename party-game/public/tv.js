@@ -4,18 +4,19 @@
 //                    input, press, canStart, start, toLobby, update, draw, status }
 // Optional: action(id, move) for games whose phones send their own moves (meta.cards:
 // the card game shows each player's hand on their phone), and matchWinnerName.
-import * as brawl from './games/brawl.js';
-import * as race from './games/race.js';
-import * as race3d from './games/race3d.js';
-import * as fps from './games/fps.js';
-import * as chroma from './games/chroma.js';
-import { COLORS } from './games/brawl-rules.js';
-import { Sfx } from './sfx.js';
-import { RoomManager } from './rooms.js';
-import { openPeer, wrapConn, config, PEER_PREFIX, sleep, relayHost, VERSION } from './net.js';
-import { setupStick, setupDash, keepAwake } from './pad.js';
-import { esc } from './fx.js';
-import qrcode from './vendor/qrcode.mjs';
+import * as brawl from './games/brawl.js?v=v11';
+import * as race from './games/race.js?v=v11';
+import * as race3d from './games/race3d.js?v=v11';
+import * as fps from './games/fps.js?v=v11';
+import * as chroma from './games/chroma.js?v=v11';
+import { COLORS } from './games/brawl-rules.js?v=v11';
+import { Sfx } from './sfx.js?v=v11';
+import { RoomManager } from './rooms.js?v=v11';
+import { openPeer, wrapConn, config, PEER_PREFIX, sleep, relayHost, VERSION } from './net.js?v=v11';
+import { setupStick, setupDash, keepAwake } from './pad.js?v=v11';
+import { esc } from './fx.js?v=v11';
+import qrcode from './vendor/qrcode.mjs?v=v11';
+import { watchForUpdates, reloadFresh } from './updates.js?v=v11';
 
 const GAMES = [brawl, race, race3d, fps, chroma];
 
@@ -508,3 +509,13 @@ pickGame(savedGame || GAMES[0].meta.id);
 if (new URLSearchParams(location.search).has('debug')) window.__console = { get game() { return game; }, roster };
 startHosting();
 requestAnimationFrame(frame);
+
+// A newer version went live: in the lobby, just reload (the room code is kept and
+// phones reconnect); mid-game, offer a button instead of interrupting.
+watchForUpdates((v) => {
+  if (game.phase === 'lobby') { setTimeout(() => reloadFresh(v), 1500); return; }
+  const b = $('update-btn');
+  b.textContent = `⬆ New version (${v}) — tap to update`;
+  b.onclick = () => reloadFresh(v);
+  b.classList.remove('hidden');
+});

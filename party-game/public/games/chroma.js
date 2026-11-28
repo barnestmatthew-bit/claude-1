@@ -1,10 +1,10 @@
 // Chroma Clash on the TV: a color-matching card game. The TV shows the table; each phone
 // shows its own hand (sent privately with api.toPhone) and sends back card plays.
 // Rules live in chroma-rules.js (pure logic, unit tested); card art in chroma-cards.js.
-import * as R from './chroma-rules.js';
-import { HUES, HUE_NAMES, cardName } from './chroma-cards.js';
-import { esc } from '../fx.js';
-import { COLORS as SEAT_COLORS } from './brawl-rules.js';
+import * as R from './chroma-rules.js?v=v11';
+import { HUES, HUE_NAMES, cardName } from './chroma-cards.js?v=v11';
+import { esc } from '../fx.js?v=v11';
+import { COLORS as SEAT_COLORS } from './brawl-rules.js?v=v11';
 
 export const meta = {
   id: 'chroma',

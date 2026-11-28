@@ -1,6 +1,6 @@
 // "My view" on a phone: draws your own 3D driver view from race snapshots the TV streams.
-import { driverView } from './games/race3d.js';
-import { createMirror, applySnapshot, smooth } from './games/race-mirror.js';
+import { driverView } from './games/race3d.js?v=v11';
+import { createMirror, applySnapshot, smooth } from './games/race-mirror.js?v=v11';
 
 export function createPov(canvas2d, { top = 0 } = {}) {
   const mirror = createMirror();

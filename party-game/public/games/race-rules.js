@@ -4,7 +4,7 @@
 // button) and fire items. Barriers line both sides of the track, scenery is
 // solid, and karts shove each other around. A Grand Prix is RACES races of LAPS laps.
 
-import { TRACKS, buildTrack, locate, sweeperAngle, SAMPLES, WORLD_W, WORLD_H, RAMP_HEIGHT } from './race-tracks.js';
+import { TRACKS, buildTrack, locate, sweeperAngle, SAMPLES, WORLD_W, WORLD_H, RAMP_HEIGHT } from './race-tracks.js?v=v11';
 
 export const LAPS = 3;
 export const RACES = 3;

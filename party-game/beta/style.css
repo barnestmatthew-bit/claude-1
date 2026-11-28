@@ -219,3 +219,5 @@ body.in-lobby .local-pad { display: none; }
 .cards-hues { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; width: min(420px, 90%); }
 .cards-hues button { min-height: 64px; border: 0; border-radius: 16px; font: inherit; font-size: 20px; font-weight: 900; color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,0.4); }
 @media (prefers-reduced-motion: reduce) { .cbtn.clash.hot { animation: none; } }
+
+.update-btn { position: fixed; top: 10px; right: 10px; z-index: 20; font: inherit; font-weight: 800; font-size: 14px; color: #000; background: #ffd23f; border: 0; border-radius: 99px; padding: 8px 14px; box-shadow: 0 4px 14px rgba(0,0,0,0.4); }

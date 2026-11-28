@@ -1,8 +1,8 @@
 // Turbo Tumble on the TV: drawing, sound and phone feedback around race-rules.js.
-import * as R from './race-rules.js';
-import { WORLD_W, WORLD_H, barrierRuns, sweeperAngle } from './race-tracks.js';
-import { snapshot } from './race-mirror.js';
-import { Particles, shade, esc, ordinal, star } from '../fx.js';
+import * as R from './race-rules.js?v=v11';
+import { WORLD_W, WORLD_H, barrierRuns, sweeperAngle } from './race-tracks.js?v=v11';
+import { snapshot } from './race-mirror.js?v=v11';
+import { Particles, shade, esc, ordinal, star } from '../fx.js?v=v11';
 
 export const meta = {
   id: 'race',

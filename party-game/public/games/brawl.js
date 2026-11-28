@@ -1,6 +1,6 @@
 // Blob Brawl on the TV: wraps the rules in brawl-rules.js with drawing, sound and phone feedback.
-import * as R from './brawl-rules.js';
-import { Particles, shade, star, esc, spaceBackground } from '../fx.js';
+import * as R from './brawl-rules.js?v=v11';
+import { Particles, shade, star, esc, spaceBackground } from '../fx.js?v=v11';
 
 export const meta = {
   id: 'brawl',

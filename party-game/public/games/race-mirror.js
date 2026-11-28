@@ -2,8 +2,8 @@
 // The TV turns its race state into a compact snapshot several times a second;
 // a phone rebuilds a mirror of the race from them (positions smoothed between
 // snapshots) and draws it with the same 3D view as the TV.
-import * as R from './race-rules.js';
-import { TRACKS, buildTrack } from './race-tracks.js';
+import * as R from './race-rules.js?v=v11';
+import { TRACKS, buildTrack } from './race-tracks.js?v=v11';
 
 const PHASES = ['lobby', 'countdown', 'play', 'roundover', 'matchover'];
 const BLASTS = ['bomb', 'shock', 'missile'];

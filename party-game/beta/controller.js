@@ -1,6 +1,7 @@
 // Phone controller: joystick + dash button, plus lobby / status screens.
 import { openPeer, PEER_PREFIX, sleep, relayJoin, VERSION } from './net.js';
 import { setupStick, setupDash, keepAwake } from './pad.js';
+import { watchForUpdates, reloadFresh } from './updates.js';
 import { cardHTML, CARD_CSS, HUES, HUE_NAMES } from './games/chroma-cards.js';
 
 const $ = (id) => document.getElementById(id);
@@ -618,3 +619,20 @@ document.addEventListener('visibilitychange', () => {
 document.addEventListener('contextmenu', (e) => e.preventDefault());
 
 $('version').textContent = VERSION;
+
+// A newer version went live: offer a one-tap reload (your name and room are remembered).
+watchForUpdates((v) => {
+  const b = $('update-btn');
+  b.textContent = `⬆ Update to ${v}`;
+  b.onclick = () => {
+    // Come straight back into the same game after the reload.
+    if (joined) { try { sessionStorage.setItem('bb-autojoin', joined.hostOnly ? 'host' : 'play'); } catch { /* ignore */ } }
+    reloadFresh(v);
+  };
+  b.classList.remove('hidden');
+});
+{
+  let auto = null;
+  try { auto = sessionStorage.getItem('bb-autojoin'); sessionStorage.removeItem('bb-autojoin'); } catch { /* ignore */ }
+  if (auto && $('name').value && $('code').value.length === 4) startJoin(auto === 'host');
+}

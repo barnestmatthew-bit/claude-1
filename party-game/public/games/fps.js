@@ -1,7 +1,7 @@
 // Paint Blasters on the TV: split-screen first-person views around fps-rules.js.
-import * as F from './fps-rules.js';
-import { layout } from './race3d.js';
-import { esc, ordinal, shade } from '../fx.js';
+import * as F from './fps-rules.js?v=v11';
+import { layout } from './race3d.js?v=v11';
+import { esc, ordinal, shade } from '../fx.js?v=v11';
 
 export const meta = {
   id: 'fps',
@@ -126,7 +126,7 @@ function fpsView(g, api) {
   let T = null, r = null, failed = '', lastT = 0, disposed = false;
   const parts = [];
 
-  import('../vendor/three.module.min.js')
+  import('../vendor/three.module.min.js?v=v11')
     .then((m) => { T = m; if (disposed) return; try { init(); } catch (e) { failed = '3D graphics are not supported on this device.'; console.error(e); } })
     .catch(() => { failed = "Couldn't load the 3D engine. Check the internet connection."; });
 
