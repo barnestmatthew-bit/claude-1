@@ -14,21 +14,29 @@ and the first to 3 round wins takes the match. Grab the glowing ⭐ to turn big 
 
 ### 🏎️ Turbo Tumble
 Top-down kart racing, 3 laps per race, 3 races per Grand Prix (10, 8, 6, 5… points by place).
-Karts drive themselves: **steer** with the joystick and **pull it down to brake or reverse**.
-Drive through the ✦ crystals to get an item, then press **ITEM**:
+Barriers line both sides of every track, so you bounce and slide along them instead of
+leaving the course, and the scenery is solid. Karts drive themselves: **drag the wheel** on
+your phone to steer (or switch on **📱 Tilt** and turn the phone like a wheel) and hold
+**BRAKE**. Drive through the ✦ crystals: a roulette spins, then press **ITEM**:
 
-- 🚀 **Rocket**: a big burst of speed
-- 🛢️ **Oil slick**: dropped behind you, so whoever drives over it spins out
-- 💣 **Bomb**: thrown ahead, spinning out everyone near where it blows up
+- 🚀 **Rocket boost**: a big burst of speed
+- 🔥 **Triple turbo**: three shorter boosts
+- 🛢️ **Oil slick**: dropped behind you; whoever drives over it spins out
+- 💣 **Bouncing bomb**: thrown ahead, bounces off the barriers, blows up near karts
+- 🎯 **Homing missile**: hunts down the kart directly ahead of you
+- 🛡️ **Shield**: blocks the next hit for 8 seconds
+- 🌀 **Shockwave**: spins out everyone close to you
 
-Orange boost pads give a free speed burst, and grass slows you down. Players further back get
-better items and a tiny speed boost, so races stay close. Tracks: Bean Loop, Pine Twister, Desert Dash.
+Leaders get more defensive items; the back of the pack gets missiles, shockwaves and turbos.
+Orange boost pads give a free speed burst. Results show finish times and best laps.
 
 ### 🎥 Turbo Tumble 3D (in beta)
 The same race from behind your own kart, with the TV split into a view per player: top and bottom for
 2, quarters for 3–4 (the spare quarter shows the whole track), and smaller views for up to 8.
-Each view shows your place, lap and item. A floating arrow marks your own kart, and karts between
-your camera and you turn see-through in your view. A mini-map sits where the views meet.
+Each view shows your place, lap, race clock and item. A floating arrow marks your own kart, and
+karts between your camera and you turn see-through in your view. A mini-map sits where the views
+meet. Tap **👁 My view** on your phone to see your own driver view right there, behind the
+controls (the TV streams the race to your phone).
 
 ## Live and beta
 
