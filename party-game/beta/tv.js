@@ -438,15 +438,50 @@ $('local-leave').addEventListener('click', () => {
 $('again-btn').addEventListener('click', () => tryStart());
 $('lobby-btn').addEventListener('click', () => toLobby());
 $('fs-btn').addEventListener('click', () => bigScreen(true));
+$('fs-corner').addEventListener('click', (e) => { e.stopPropagation(); bigScreen(true); });
+$('fs-help-ok').addEventListener('click', () => $('fs-help').classList.add('hidden'));
+const fsLabel = () => { $('fs-corner').textContent = document.fullscreenElement || document.webkitFullscreenElement ? '✕ Exit full screen' : '⛶ Full screen'; setTimeout(resize, 200); };
+document.addEventListener('fullscreenchange', fsLabel);
+document.addEventListener('webkitfullscreenchange', fsLabel);
+// Lobby size: A- / A+, remembered on this screen.
+let uiChosen = false;
+try { uiChosen = localStorage.getItem('bb-ui') != null; } catch { /* private mode */ }
+let uiScale = uiChosen ? Number(localStorage.getItem('bb-ui')) || 1 : 1;
+const applyScale = (save = true) => {
+  uiScale = Math.max(0.5, Math.min(1.6, Math.round(uiScale * 100) / 100));
+  document.documentElement.style.setProperty('--ui', String(uiScale));
+  if (save) { uiChosen = true; try { localStorage.setItem('bb-ui', String(uiScale)); } catch { /* private mode */ } }
+};
+$('zoom-in').addEventListener('click', (e) => { e.stopPropagation(); uiScale += 0.1; applyScale(); });
+$('zoom-out').addEventListener('click', (e) => { e.stopPropagation(); uiScale -= 0.1; applyScale(); });
+// Until someone picks a size, shrink the lobby to fit whatever screen this is.
+function autoFit() {
+  if (uiChosen) return;
+  const o = $('lobby');
+  uiScale = 1; applyScale(false);
+  for (let i = 0; i < 10 && o.scrollHeight > o.clientHeight + 2 && uiScale > 0.55; i++) { uiScale -= 0.05; applyScale(false); }
+}
+applyScale(uiChosen);
+addEventListener('resize', () => setTimeout(autoFit, 50));
+setTimeout(autoFit, 300);
+// The corner buttons fade away during a game and come back when you touch or move the mouse.
+let toolsT = 0;
+const showTools = () => { $('screen-tools').classList.remove('faded'); clearTimeout(toolsT); toolsT = setTimeout(() => { if (!document.body.classList.contains('in-lobby')) $('screen-tools').classList.add('faded'); }, 3500); };
+for (const ev of ['pointerdown', 'pointermove', 'keydown']) addEventListener(ev, showTools, { passive: true });
+showTools();
 
 // Fullscreen + landscape + screen stays on: what you want on a phone plugged into a TV.
 function bigScreen(toggle = false) {
   sfx.unlock();
   keepAwake();
   const el = document.documentElement;
-  if (document.fullscreenElement) { if (toggle) document.exitFullscreen(); return; }
+  if (document.fullscreenElement || document.webkitFullscreenElement) {
+    if (toggle) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    return;
+  }
   const req = el.requestFullscreen || el.webkitRequestFullscreen;
-  if (!req) return; // iPhone Safari: no fullscreen for pages (Add to Home Screen gets close)
+  const standalone = matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || navigator.standalone;
+  if (!req) { if (toggle && !standalone) $('fs-help').classList.remove('hidden'); return; } // iPhone: explain Add to Home Screen
   Promise.resolve(req.call(el))
     .then(() => screen.orientation?.lock?.('landscape'))
     .catch(() => {});
@@ -456,11 +491,16 @@ function bigScreen(toggle = false) {
 let W = 0, H = 0, dpr = 1;
 function resize() {
   dpr = Math.min(2, window.devicePixelRatio || 1);
-  W = innerWidth; H = innerHeight;
+  // The area you can actually see (phones: minus the browser's address bar).
+  const vv = window.visualViewport;
+  W = Math.round(vv ? vv.width : innerWidth); H = Math.round(vv ? vv.height : innerHeight);
+  document.documentElement.style.setProperty('--vh', `${H / 100}px`);
   canvas.width = W * dpr; canvas.height = H * dpr;
   canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
 }
 addEventListener('resize', resize);
+window.visualViewport?.addEventListener('resize', resize);
+addEventListener('orientationchange', () => setTimeout(resize, 300));
 resize();
 
 // ---------- main loop ----------

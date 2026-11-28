@@ -6,6 +6,10 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#07060f">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Couch Clash">
+<link rel="manifest" href="./tv.webmanifest">
+<link rel="apple-touch-icon" href="./assets/icon-192.png">
 <title>Couch Clash · TV</title>
 <link rel="stylesheet" href="./style.css">
 </head>
@@ -58,6 +62,17 @@
   <button id="l-dash" class="dash-btn l-dash"><svg viewBox="0 0 100 100" class="cool"><circle id="l-ring" cx="50" cy="50" r="46"/></svg><span id="l-label">DASH</span></button>
 </div>
 
+<div id="screen-tools" class="screen-tools">
+  <button id="zoom-out" class="zoom" title="Make the lobby smaller">A−</button>
+  <button id="zoom-in" class="zoom" title="Make the lobby bigger">A+</button>
+  <button id="fs-corner" title="Full screen (hides the browser bar)">⛶ Full screen</button>
+</div>
+<div id="fs-help" class="fs-help hidden"><div>
+  <h3>Full screen on iPhone / iPad</h3>
+  <p>Safari doesn't let web pages go full screen, but you can get the same thing:</p>
+  <ol><li>Tap the <b>Share</b> button (the square with an arrow).</li><li>Tap <b>Add to Home Screen</b>.</li><li>Open <b>Couch Clash</b> from your home screen. It opens with no browser bar.</li></ol>
+  <button id="fs-help-ok" class="big-btn small">OK</button>
+</div></div>
 <div id="sound-hint" class="sound-hint">Tap anywhere to turn on sound · F for fullscreen</div>
 <div id="conn" class="conn hidden"></div>
 <button id="update-btn" class="update-btn hidden"></button>
