@@ -236,3 +236,7 @@ body.in-lobby .local-pad { display: none; }
 .route.good { color: #3ddc97; }
 .route.ok { color: #ffd23f; }
 .route.bad { color: #ff6b6b; }
+.paddle { font: inherit; font-weight: 900; font-size: 26px; color: #fff; width: min(11vw, 18vh, 64px); height: min(11vw, 18vh, 64px); border-radius: 50%; border: 0; touch-action: none;
+  background: #3a3e4e; box-shadow: 0 4px 0 #22252f; align-self: center; margin-bottom: 14vh; }
+.paddle:active { transform: translateY(3px); box-shadow: 0 1px 0 #22252f; background: #565b70; }
+.pad.pedals.pov .paddle { opacity: 0.7; }

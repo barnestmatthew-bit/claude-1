@@ -6,8 +6,18 @@
 // falls away, so cars can slide and drift), shared with braking and drive
 // forces through a friction circle. Weight moves forward under braking and
 // back under power. An automatic six-speed gearbox drives a torque curve.
+// On top of that:
+//  - aerodynamic downforce (more grip the faster you go) and drag;
+//  - lateral weight transfer and tyre load sensitivity: a loaded tyre grips
+//    less per kilo, so the more the car leans, the less total grip an axle has
+//    (the front carries more of the roll stiffness, so the limit is understeer);
+//  - tyre temperature: cold tyres grip less, sliding heats them, overheated
+//    tyres go greasy;
+//  - with the aids off, real wheelspin (power oversteer) and brake lock-up
+//    (no steering while locked); optional manual gears.
 // Assists (on by default, like a racing game on its friendlier settings):
 // speed-sensitive steering, ABS, traction control and stability control.
+// stepCar's `assists`: true/2 = all aids; 1 = aids off; 0 = aids off + manual gears.
 
 import { locate, barrierAt, surfaceAt } from './gt-tracks.js';
 
@@ -27,12 +37,16 @@ export const CAR = {
   brake: 1.05,                      // max brake decel as a fraction of grip
   steerMax: 0.58,                   // full lock at walking pace (rad)
   steerRate: 3.2,                   // how fast the front wheels turn (rad/s)
+  cl: 1.3, aeroFront: 0.45,         // ½·ρ·Cl·A downforce, share on the front axle
+  trackW: 1.62,                     // distance between left and right wheels (m)
+  rollFront: 0.58,                  // share of roll stiffness at the front
+  loadSens: 0.12,                   // grip lost per extra unit of load on a tyre
 };
 CAR.L = CAR.a + CAR.b;
 
 const SURF = {
-  road: { mu: 1.3, drag: 0 },
-  curb: { mu: 1.2, drag: 0.6 },
+  road: { mu: 1.38, drag: 0 },
+  curb: { mu: 1.22, drag: 0.6 },
   grass: { mu: 0.62, drag: 2.2 },
   gravel: { mu: 0.5, drag: 7 },
 };
@@ -52,11 +66,25 @@ export function newCar(x, y, a) {
     i: -1, lat: 0,                    // where on the track (sample index, sideways offset)
     hit: 0,                           // last wall impact speed (m/s), for sound / buzz
     draft: 0,                         // 0..1 slipstream behind another car (less drag)
+    ay: 0,                            // sideways acceleration (for weight transfer)
+    tt: 62,                           // tyre temperature (°C); best around 85
+    lock: 0,                          // front brakes locked (aids off)
+    gu: null, gd: null,               // manual gearbox: shift requests already handled
   };
 }
 
 // Forward speed (m/s, negative when reversing).
 export const speedOf = (c) => c.vx * Math.cos(c.a) + c.vy * Math.sin(c.a);
+
+// How much grip an axle has: two tyres sharing load fz, with dF moved to the
+// outside one by cornering. Load sensitivity: grip per kilo drops as load rises.
+function axleGrip(mu, fz, dF, fz0) {
+  const o = fz / 2 + dF, i = Math.max(0, fz / 2 - dF);
+  const g1 = (f) => f * Math.max(0.6, 1 - CAR.loadSens * (f / fz0 - 1));
+  return mu * (g1(o) + g1(i));
+}
+// Tyre temperature to grip: cold or overheated tyres grip a little less.
+export const tyreGrip = (tt) => 0.9 + 0.1 * Math.max(0, 1 - ((tt - 85) / 45) ** 2);
 
 // Tyre grip from slip angle: rises, peaks, then falls away. The fronts peak
 // first and drop off more, so pushing too hard washes the nose wide
@@ -66,6 +94,8 @@ const B_REAR = 16, C_REAR = 1.25;
 
 // One physics step. inp = {steer -1..1, throttle 0..1, brake 0..1}.
 export function stepCar(c, inp, track, dt = DT, assists = true) {
+  const aids = assists === true || assists === 2;
+  const manual = assists === 0;
   const cosA = Math.cos(c.a), sinA = Math.sin(c.a);
   let u = c.vx * cosA + c.vy * sinA;      // forward speed
   let v = -c.vx * sinA + c.vy * cosA;     // sideways speed
@@ -87,7 +117,7 @@ export function stepCar(c, inp, track, dt = DT, assists = true) {
   if (c.rev) [throttle, brake] = [brake, throttle];
 
   // Steering: full lock is limited at speed to about what the tyres can use.
-  const lock = assists ? Math.min(CAR.steerMax, (CAR.L * mu * G) / Math.max(1, speed * speed) + 0.06) : CAR.steerMax * (1 / (1 + speed / 40));
+  const lock = aids ? Math.min(CAR.steerMax, (CAR.L * mu * G) / Math.max(1, speed * speed) + 0.06) : CAR.steerMax * (1 / (1 + speed / 40));
   const want = Math.max(-1, Math.min(1, inp.steer || 0)) * lock;
   c.steer += Math.max(-CAR.steerRate * dt, Math.min(CAR.steerRate * dt, want - c.steer));
   const d = c.steer;
@@ -95,13 +125,25 @@ export function stepCar(c, inp, track, dt = DT, assists = true) {
   // Weight on each axle, shifted by acceleration.
   const m = CAR.mass, L = CAR.L;
   const transfer = Math.max(-0.16, Math.min(0.16, (c.ax * CAR.hcg) / (G * L)));
-  const fzF = m * G * (CAR.b / L - transfer), fzR = m * G * (CAR.a / L + transfer);
+  const down = CAR.cl * u * u;
+  const fzF = m * G * (CAR.b / L - transfer) + down * CAR.aeroFront, fzR = m * G * (CAR.a / L + transfer) + down * (1 - CAR.aeroFront);
+  // Leaning in a corner moves load to the outside tyres (more of it at the front).
+  const latShift = (m * Math.abs(c.ay || 0) * CAR.hcg) / CAR.trackW;
+  const gf = tyreGrip(c.tt ?? 85);
+  const gripF = axleGrip(mu * gf, fzF, latShift * CAR.rollFront, (m * G * CAR.b) / L / 2);
+  const gripR0 = axleGrip(mu * gf, fzR, latShift * (1 - CAR.rollFront), (m * G * CAR.a) / L / 2);
 
   // Gearbox and engine.
   const ratio = (g) => CAR.gears[g - 1] * CAR.final;
   const wheelRpm = (Math.abs(u) / CAR.wheelR) * 60 / (2 * Math.PI);
+  if (manual) {
+    // Paddles: the phone counts presses; act on new ones (a lost message can't lose a shift).
+    if (c.gu == null || inp.gu == null) { c.gu = inp.gu ?? 0; c.gd = inp.gd ?? 0; }
+    if (inp.gu > c.gu) { c.gu = inp.gu; if (c.gear < CAR.gears.length && !c.rev) { c.gear++; c.shiftT = CAR.shiftTime * 0.7; } }
+    if (inp.gd > c.gd) { c.gd = inp.gd; if (c.gear > 1 && wheelRpm * ratio(c.gear - 1) < CAR.redline + 300) { c.gear--; c.shiftT = CAR.shiftTime * 0.5; } }
+  }
   if (c.shiftT > 0) c.shiftT -= dt;
-  else if (!c.rev) {
+  else if (!c.rev && !manual) {
     const rpmHere = wheelRpm * ratio(c.gear);
     if (rpmHere > CAR.upshift && c.gear < CAR.gears.length && throttle > 0.2) { c.gear++; c.shiftT = CAR.shiftTime; }
     else if (c.gear > 1 && rpmHere < CAR.downshift && wheelRpm * ratio(c.gear - 1) < CAR.upshift - 600) { c.gear--; c.shiftT = CAR.shiftTime * 0.6; }
@@ -120,39 +162,45 @@ export function stepCar(c, inp, track, dt = DT, assists = true) {
 
   // Rear tyre: drive force, limited by grip. Traction control also leaves the
   // rear tyres enough grip for the corner, so flooring it mid-corner doesn't spin you.
-  const gripR = mu * fzR;
+  const gripR = gripR0;
   const uu = Math.max(Math.abs(u), 3);
   const alphaR = Math.atan2(v - CAR.b * c.w, uu);
-  c.spin = 0;
-  if (assists) {
+  let spinTarget = 0;
+  if (aids) {
     const sideNeed = Math.abs(magic(alphaR, gripR, B_REAR, C_REAR));
     const room = Math.max(gripR * 0.3, Math.sqrt(Math.max(0, gripR * gripR - sideNeed * sideNeed))) * 0.92;
     if (Math.abs(drive) > room) drive = Math.sign(drive) * room;
-  } else if (Math.abs(drive) > gripR * 0.92) {
-    c.spin = Math.min(1, (Math.abs(drive) - gripR) / gripR + 0.3); drive = Math.sign(drive) * gripR * 0.85;
+  } else if (Math.abs(drive) > gripR * 0.95) {
+    // Wheelspin: the rears break loose, keep only sliding grip, and lose most of their sideways hold.
+    spinTarget = Math.min(1, (Math.abs(drive) - gripR * 0.95) / gripR + 0.35);
+    drive = Math.sign(drive) * gripR * 0.82;
   }
+  c.spin = (c.spin || 0) + (spinTarget - (c.spin || 0)) * Math.min(1, dt * 10);
   // Brakes, split 60/40 front/rear; ABS stops them locking.
   const sgn = Math.sign(u) || 1;
   const alphaF = Math.atan2(v + CAR.a * c.w, uu) - d * sgn;
   let bF = 0, bR = 0;
   if (brake > 0 && Math.abs(u) > 0.05) {
     const total = brake * CAR.brake * mu * m * G;
-    bF = Math.min(total * 0.6, mu * fzF * (assists ? 0.98 : 1.2));
-    bR = Math.min(total * 0.4, mu * fzR * (assists ? 0.98 : 1.2));
+    bF = total * 0.6; bR = total * 0.4;
+    // Without ABS, stamping on the brakes locks the fronts (and they stay locked until you ease off).
+    c.lock = !aids && bF > gripF * (c.lock ? 0.7 : 1) ? 1 : 0;
+    if (c.lock) bF = gripF * 0.8; // sliding friction only
+    bF = Math.min(bF, gripF * (aids ? 0.98 : 1));
+    bR = Math.min(bR, gripR * (aids ? 0.98 : 0.9));
     // ABS also keeps enough grip to hold the line while braking into a turn.
-    if (assists) {
-      const gripF = mu * fzF;
+    if (aids) {
       const needR = Math.abs(magic(alphaR, gripR, B_REAR, C_REAR)), needF = Math.abs(magic(alphaF, gripF));
       bR = Math.min(bR, Math.max(gripR * 0.15, Math.sqrt(Math.max(0, gripR * gripR - needR * needR)) * 0.9));
       bF = Math.min(bF, Math.max(gripF * 0.45, Math.sqrt(Math.max(0, gripF * gripF - needF * needF)) * 0.95));
     }
-  }
+  } else c.lock = 0;
   let fxR = drive - bR * sgn;
   const fxF = -bF * sgn;
 
   // Slip angles and sideways grip (what's left of the friction circle).
-  const capF = Math.sqrt(Math.max(0, (mu * fzF) ** 2 - fxF * fxF));
-  const capR = Math.sqrt(Math.max(0, (mu * fzR) ** 2 - fxR * fxR)) * (1 - c.spin * 0.6);
+  const capF = Math.sqrt(Math.max(0, gripF ** 2 - fxF * fxF)) * (c.lock ? 0.25 : 1);
+  const capR = Math.sqrt(Math.max(0, gripR ** 2 - fxR * fxR)) * (1 - c.spin * 0.65);
   let fyF = -magic(alphaF, capF);
   let fyR = -magic(alphaR, capR * 1.04, B_REAR, C_REAR);
   // Slow speeds: the tyre model gets twitchy, so blend toward simply rolling where the wheels point.
@@ -165,14 +213,21 @@ export function stepCar(c, inp, track, dt = DT, assists = true) {
 
   // Body-frame accelerations.
   const cosD = Math.cos(d), sinD = Math.sin(d);
-  const fx = fxR + fxF * cosD - fyF * sinD - resist;
-  const fy = fyR + fyF * cosD + fxF * sinD;
+  // Front tyre force in the car's frame (turned by the steering)…
+  let FxF = fxF * cosD - fyF * sinD, FyF = fyF * cosD + fxF * sinD;
+  if (c.lock) {
+    // …but locked wheels just skid against the way they're moving, whatever the steering says.
+    const vfx = u, vfy = v + CAR.a * c.w, vf = Math.hypot(vfx, vfy) || 1;
+    FxF = (-gripF * 0.8 * vfx) / vf; FyF = (-gripF * 0.8 * vfy) / vf;
+  }
+  const fx = fxR + FxF - resist;
+  const fy = fyR + FyF;
   let du = fx / m + v * c.w;
   let dv = fy / m - u * c.w;
-  let dw = (CAR.a * (fyF * cosD + fxF * sinD) - CAR.b * fyR) / CAR.iz;
+  let dw = (CAR.a * FyF - CAR.b * fyR) / CAR.iz;
   // Stability control: steer the car's rotation toward a steady, grippy turn
   // for the steering asked, stopping spins before they start…
-  if (assists && Math.abs(u) > 4) {
+  if (aids && Math.abs(u) > 4) {
     const lim = Math.sqrt(Math.max(0.1, (mu * G) ** 2 - c.ax * c.ax)) / Math.abs(u); // grip left after braking / accelerating
     const target = Math.max(-lim, Math.min(lim, (u * Math.tan(d)) / (L * (1 + (u * u) / 1600))));
     dw += (target - c.w) * 3.5;
@@ -181,6 +236,10 @@ export function stepCar(c, inp, track, dt = DT, assists = true) {
     if (Math.abs(slide) > 0.22) dw += (slide - Math.sign(slide) * 0.22) * 9;
   }
   c.ax += (du - v * c.w - c.ax) * Math.min(1, dt * 8);
+  c.ay = (c.ay || 0) + (dv + u * c.w - (c.ay || 0)) * Math.min(1, dt * 8);
+  // Tyres warm up from work (sliding most of all) and cool in the air.
+  const work = Math.abs(u) * (Math.abs(alphaF) + Math.abs(alphaR) + 0.03) + c.spin * Math.abs(u) * 2 + c.lock * Math.abs(u) * 2;
+  c.tt = (c.tt ?? 85) + (work * 0.32 - ((c.tt ?? 85) - 30) * 0.02) * dt;
 
   u += du * dt;
   v += dv * dt;
@@ -274,4 +333,4 @@ export function collideCars(a, b) {
 }
 
 // The state that has to match between the TV and a phone's prediction.
-export const PHYS_KEYS = ['x', 'y', 'a', 'vx', 'vy', 'w', 'steer', 'gear', 'rpm', 'shiftT', 'ax', 'i', 'rev', 'revHold', 'draft'];
+export const PHYS_KEYS = ['x', 'y', 'a', 'vx', 'vy', 'w', 'steer', 'gear', 'rpm', 'shiftT', 'ax', 'i', 'rev', 'revHold', 'draft', 'ay', 'tt', 'spin', 'lock', 'gu', 'gd'];

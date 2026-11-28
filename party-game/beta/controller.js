@@ -230,6 +230,8 @@ function render() {
   $('wheel').classList.toggle('hidden', !steer);
   $('brake').classList.toggle('hidden', !me.game.brake);
   $('gas').classList.toggle('hidden', !me.game.pedals);
+  $('aid-btn').classList.toggle('hidden', !me.game.pedals);
+  showAids();
   $('pad').classList.toggle('pedals', !!me.game.pedals);
   if (!me.game.pedals) gasHeld = false;
   $('tilt-btn').classList.toggle('hidden', !steer || !tiltSupported);
@@ -283,7 +285,7 @@ function renderHost() {
   $('me-score').textContent = '';
   $('me-status').textContent = me.badge || '🎛 HOST';
   $('me-status').className = 'status good';
-  for (const id of ['tilt-btn', 'pov-btn', 'aim-btn', 'cam-btn']) $(id).classList.add('hidden');
+  for (const id of ['tilt-btn', 'pov-btn', 'aim-btn', 'cam-btn', 'aid-btn', 'gear-up', 'gear-dn']) $(id).classList.add('hidden');
   $('msg-games').classList.add('hidden');
   if (!hostHere) return showMsg('TV disconnected', 'Waiting for the TV to come back…');
   if (!me.vip) return showMsg('🎛 Backup host', 'Another host is running the game. You take over if they leave.');
@@ -442,6 +444,24 @@ function pedals() {
   return { th: Math.round(gasLevel * 100) / 100, br };
 }
 
+// Driving aids (Apex GT): 2 = all on (ABS, traction, stability, braking line),
+// 1 = off, 0 = off with manual gears (the + / − paddles). Remembered on this phone.
+let aids = Number(store.get('bb-aids') ?? 2);
+if (![0, 1, 2].includes(aids)) aids = 2;
+let gearUp = 0, gearDn = 0; // presses so far (the TV acts on new ones, so a lost message can't lose a shift)
+const AID_LABEL = ['🛞 Aids off · manual', '🛞 Aids off', '🛟 Aids on'];
+function showAids() {
+  $('aid-btn').textContent = AID_LABEL[aids];
+  $('aid-btn').classList.toggle('on', aids < 2);
+  const manual = aids === 0 && !!me?.game?.pedals && me?.role !== 'host';
+  $('gear-up').classList.toggle('hidden', !manual);
+  $('gear-dn').classList.toggle('hidden', !manual);
+}
+$('aid-btn').addEventListener('click', () => { aids = (aids + 2) % 3; store.set('bb-aids', String(aids)); showAids(); pushInput(true); });
+for (const [id, up] of [['gear-up', true], ['gear-dn', false]]) {
+  $(id).addEventListener('pointerdown', (e) => { e.preventDefault(); if (up) gearUp++; else gearDn++; navigator.vibrate?.(12); pushInput(true); });
+}
+
 // Lag readout: how long a message takes to get to the TV and back.
 let lagMs = null;
 function showLag(ms) {
@@ -505,7 +525,7 @@ async function setPov(on) {
   try {
     if (!pov) {
       const mod = await import(me?.game?.pov === 'gt' ? './gt-pov.js' : './pov.js');
-      pov = mod.createPov($('pov2d'), { top: document.querySelector('.pad-top').offsetHeight, input: liveInput, lag: () => lagMs || 0 });
+      pov = mod.createPov($('pov2d'), { top: document.querySelector('.pad-top').offsetHeight, input: liveInput, lag: () => lagMs || 0, brakingLine: () => aids === 2 });
     }
   } catch {
     povOn = false;
@@ -525,7 +545,7 @@ function povFrame(now) {
 }
 $('pov-btn').addEventListener('click', () => setPov(!povOn));
 // Camera (Apex GT): chase → bonnet → far chase.
-$('cam-btn').addEventListener('click', () => { const m = pov?.cycleCam?.(); $('cam-btn').textContent = ['🎥 Chase', '🎥 Bonnet', '🎥 Far'][m || 0]; });
+$('cam-btn').addEventListener('click', () => { const m = pov?.cycleCam?.(); $('cam-btn').textContent = ['🎥 Chase', '🎥 Cockpit', '🎥 Bonnet', '🎥 Far'][m || 0]; });
 
 // ---------- first-person games: look pad, triggers, gyro aim, volume key ----------
 const LOOK_SENS = 0.006;        // radians per pixel dragged
@@ -630,7 +650,7 @@ function keyStick() {
 function liveInput() {
   const { x } = currentInput();
   const pd = me?.game?.pedals ? pedals() : { th: 0, br: 0 };
-  return { steer: x, throttle: pd.th, brake: pd.br };
+  return { steer: x, throttle: pd.th, brake: pd.br, as: aids, gu: gearUp, gd: gearDn };
 }
 
 // Current steering/brake from whichever control is in use.
@@ -659,12 +679,12 @@ function pushInput(force = false) {
     }
   } else {
     const pd = me?.game?.pedals ? pedals() : null;
-    const k2 = pd ? `${key},${pd.th},${pd.br}` : key;
+    const k2 = pd ? `${key},${pd.th},${pd.br},${aids},${gearUp},${gearDn}` : key;
     // On the fast lane a lost message is just replaced, so repeat often; otherwise only on change.
     const every = conn?.fast?.open ? 100 : 500;
     if (force || k2 !== lastSent || now - lastAt > every) {
       const m = { t: 'in', x, y, s: nextSeq() };
-      if (pd) { m.th = pd.th; m.br = pd.br; }
+      if (pd) { m.th = pd.th; m.br = pd.br; m.as = aids; m.gu = gearUp; m.gd = gearDn; }
       sendFast(m);
       pov?.sent?.(m);
       lastSent = k2; lastAt = now;

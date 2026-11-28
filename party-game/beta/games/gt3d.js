@@ -7,6 +7,8 @@
 //  - few draw calls: the circuit is merged into ~25 sections (each one draw,
 //    only the visible ones drawn), trees, wheels and shadows are instanced,
 //    each car is 4 draws; no real-time shadow maps (soft blob shadows);
+//  - real-time sun shadows only where they count (cars, on one-view screens),
+//    soft blob shadows elsewhere; light glows as one batch of sprites;
 //  - no post-processing passes: filmic tone mapping and a CSS vignette;
 //  - resolution adapts to keep the frame rate up.
 //
@@ -58,9 +60,18 @@ export function gtView(src, opts = {}) {
     renderer.setScissorTest(true);
     renderer.toneMapping = T.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.0;
+    // Sun shadows: cars cast them onto the track. Only for single-view screens
+    // (a phone, or the TV's broadcast view); dropped first if frames run slow.
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = T.PCFSoftShadowMap;
     const scene = new T.Scene();
     const hemi = new T.HemisphereLight(0xffffff, 0x445533, 0.5);
     const sun = new T.DirectionalLight(0xffffff, 2.4);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(mobile ? 1024 : 2048, mobile ? 1024 : 2048);
+    Object.assign(sun.shadow.camera, { left: -32, right: 32, top: 32, bottom: -32, near: 1, far: 400 });
+    sun.shadow.bias = -0.0004;
+    sun.shadow.normalBias = 0.04;
     scene.add(hemi, sun, sun.target);
     r = {
       canvas, renderer, scene, hemi, sun, mobile,
@@ -69,18 +80,73 @@ export function gtView(src, opts = {}) {
       camMode: 0, bcast: { cam: 0, focus: null, focusT: 0, pos: null, look: null },
       chase: new T.PerspectiveCamera(60, 16 / 9, 0.3, 3200),
       wheelGeo: wheelGeometry(),
+      shadowsOk: true, sunDir: new T.Vector3(0, 1, 0),
     };
     // Shared car parts.
     r.carGeo = carGeometry();
     r.glass = new T.MeshStandardMaterial({ color: 0x0a0e14, metalness: 0.9, roughness: 0.06 });
     r.trim = new T.MeshStandardMaterial({ color: 0x15161a, metalness: 0.3, roughness: 0.55 });
     r.wheels = new T.InstancedMesh(r.wheelGeo, new T.MeshStandardMaterial({ vertexColors: true, metalness: 0.6, roughness: 0.4 }), 32);
-    r.wheels.count = 0; r.wheels.frustumCulled = false;
-    r.shadows = new T.InstancedMesh(new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ map: blobTexture(), transparent: true, depthWrite: false, color: 0x000000, opacity: 0.6 }), 8);
+    r.wheels.count = 0; r.wheels.frustumCulled = false; r.wheels.castShadow = true;
+    r.shadows = new T.InstancedMesh(new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ map: blobTexture(), transparent: true, depthWrite: false, color: 0x000000, opacity: 0.45 }), 8);
     r.shadows.count = 0; r.shadows.frustumCulled = false; r.shadows.renderOrder = 1;
     scene.add(r.wheels, r.shadows);
     initParticles();
     initSkids();
+    initGlows();
+    r.cockpit = cockpitMesh();
+    r.cockpit.visible = false;
+    scene.add(r.cockpit);
+  }
+
+  // Brake lights, headlights and the like: one batch of soft additive sprites.
+  function initGlows() {
+    const max = 48;
+    const geo = new T.BufferGeometry();
+    geo.setAttribute('position', new T.BufferAttribute(new Float32Array(max * 3), 3));
+    geo.setAttribute('color', new T.BufferAttribute(new Float32Array(max * 3), 3));
+    const tex = canvasTex(64, 64, (x, w) => {
+      const g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+      g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.25, 'rgba(255,255,255,0.55)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+      x.fillStyle = g; x.fillRect(0, 0, w, w);
+    }, false);
+    r.glows = new T.Points(geo, new T.PointsMaterial({ size: 1.1, map: tex, vertexColors: true, transparent: true, depthWrite: false, blending: T.AdditiveBlending, toneMapped: false }));
+    r.glows.frustumCulled = false;
+    r.glows.renderOrder = 3;
+    r.scene.add(r.glows);
+    r.maxGlows = max;
+  }
+
+  // Inside the car for the cockpit camera: dashboard, dials, steering wheel, pillars, mirror.
+  function cockpitMesh() {
+    const g = new T.Group();
+    const dark = new T.MeshStandardMaterial({ color: 0x17181c, roughness: 0.8, metalness: 0.1 });
+    const dash = new T.Mesh(merge([
+      { geo: new T.BoxGeometry(0.55, 0.16, 1.62), matrix: M4(0.62, 0.86, 0), color: '#1b1c21' },
+      { geo: new T.BoxGeometry(0.2, 0.12, 0.42), matrix: M4(0.46, 0.96, -0.38, 0, 0.5), color: '#101114' },   // binnacle
+      { geo: new T.BoxGeometry(0.06, 0.6, 0.08), matrix: M4(0.72, 1.08, 0.78, 0, -0.65), color: '#1b1c21' }, // A-pillars
+      { geo: new T.BoxGeometry(0.06, 0.6, 0.08), matrix: M4(0.72, 1.08, -0.78, 0, -0.65), color: '#1b1c21' },
+      { geo: new T.BoxGeometry(1.2, 0.05, 1.5), matrix: M4(-0.1, 1.24, 0), color: '#222328' },                // roof lining
+      { geo: new T.BoxGeometry(0.04, 0.07, 0.26), matrix: M4(0.5, 1.17, 0), color: '#2a2b30' },              // mirror
+    ]), new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }));
+    g.add(dash);
+    // Dials glow a little.
+    const dials = new T.Mesh(merge([
+      { geo: new T.CircleGeometry(0.05, 20), matrix: M4(0.36, 0.97, -0.47, -Math.PI / 2, 0, 0).multiply(new T.Matrix4().makeRotationY(-Math.PI / 2)), color: '#ffffff' },
+      { geo: new T.CircleGeometry(0.05, 20), matrix: M4(0.36, 0.97, -0.3, -Math.PI / 2, 0, 0).multiply(new T.Matrix4().makeRotationY(-Math.PI / 2)), color: '#ffffff' },
+    ]), new T.MeshBasicMaterial({ vertexColors: true, color: 0x8fd3ff, toneMapped: false }));
+    g.add(dials);
+    const wheel = new T.Group();
+    wheel.add(new T.Mesh(new T.TorusGeometry(0.17, 0.022, 8, 28).rotateY(Math.PI / 2), dark));
+    wheel.add(new T.Mesh(new T.BoxGeometry(0.02, 0.03, 0.3), dark));
+    wheel.add(new T.Mesh(new T.BoxGeometry(0.02, 0.17, 0.03).translate(0, -0.085, 0), dark));
+    wheel.position.set(0.28, 0.93, -0.38);
+    wheel.rotation.z = -0.35;
+    const tilt = new T.Group();
+    tilt.add(wheel);
+    g.add(tilt);
+    g.userData.wheel = wheel;
+    return g;
   }
 
   // ---------- procedural textures ----------
@@ -290,6 +356,7 @@ export function gtView(src, opts = {}) {
     r.world = world;
     r.scene.add(world);
     const sunDir = new T.Vector3(...th.sun).normalize();
+    r.sunDir.copy(sunDir);
     r.sun.position.copy(sunDir).multiplyScalar(500).add(new T.Vector3(640, 0, 400));
     r.sun.target.position.set(640, 0, 400);
     r.sun.color.set(th.sunset ? 0xffc890 : 0xfff4e6);
@@ -300,11 +367,23 @@ export function gtView(src, opts = {}) {
     // Sky dome: a gradient with a glow around the sun.
     const skyMat = new T.ShaderMaterial({
       side: T.BackSide, depthWrite: false, fog: false,
-      uniforms: { zen: { value: new T.Color(th.sky) }, hor: { value: new T.Color(th.horizon) }, sun: { value: sunDir }, glow: { value: new T.Color(th.sunset ? '#ffb070' : '#fff6e0') } },
+      uniforms: { zen: { value: new T.Color(th.sky) }, hor: { value: new T.Color(th.horizon) }, sun: { value: sunDir }, glow: { value: new T.Color(th.sunset ? '#ffb070' : '#fff6e0') }, cover: { value: th.sunset ? 0.55 : th.snow ? 0.8 : 0.65 } },
       vertexShader: 'varying vec3 vd; void main(){ vd = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-      fragmentShader: `uniform vec3 zen; uniform vec3 hor; uniform vec3 sun; uniform vec3 glow; varying vec3 vd;
+      fragmentShader: `uniform vec3 zen; uniform vec3 hor; uniform vec3 sun; uniform vec3 glow; uniform float cover; varying vec3 vd;
+        float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
         void main(){ float h = max(vd.y, 0.0); vec3 c = mix(hor, zen, pow(h, 0.55));
           float s = max(dot(vd, sun), 0.0); c += glow * (pow(s, 600.0) * 4.0 + pow(s, 12.0) * 0.35);
+          // Clouds: a few octaves of value noise on the sky dome.
+          if (vd.y > 0.0) {
+            vec2 p = vd.xz / (vd.y + 0.18) * 1.6;
+            float n = 0.0, a = 0.55;
+            for (int k = 0; k < 4; k++) { n += a * vnoise(p); p = p * 2.03 + 1.7; a *= 0.5; }
+            float cl = smoothstep(0.52, 0.82, n) * smoothstep(0.0, 0.25, vd.y) * cover;
+            vec3 cc = mix(vec3(1.0), glow, 0.25) * (0.85 + 0.25 * s);
+            c = mix(c, cc, cl * 0.85);
+          }
           if (vd.y < 0.0) c = mix(hor, hor * 0.8, min(1.0, -vd.y * 4.0));
           gl_FragColor = vec4(c, 1.0);
           #include <tonemapping_fragment>
@@ -400,7 +479,9 @@ export function gtView(src, opts = {}) {
       geo.setAttribute('uv', new T.BufferAttribute(U, 2));
       geo.setIndex(idx);
       geo.computeBoundingSphere();
-      world.add(new T.Mesh(geo, grassMat));
+      const tile = new T.Mesh(geo, grassMat);
+      tile.receiveShadow = true;
+      world.add(tile);
     }
     full.dispose();
     // Beyond the terrain: a far ground ring, the sea, and a ring of mountains on the horizon.
@@ -446,9 +527,15 @@ export function gtView(src, opts = {}) {
       const p = P(i), q = P(i + 1), bd = sec(i), w = p.w, u0 = along / 8, u1 = (along + tr.ds) / 8;
       along += tr.ds;
       const A = (s, off, up) => at(i, s * off, up), B = (s, off, up) => at(i + 1, s * off, up);
-      // Tarmac (two halves so the texture runs across nicely).
-      bd.quad(A(-1, w, 0.02), B(-1, w, 0.02), B(1, 0, 0.02), A(1, 0, 0.02), asphalt, u0, u1, 0, 0.9);
-      bd.quad(A(1, 0, 0.02), B(1, 0, 0.02), B(1, w, 0.02), A(1, w, 0.02), asphalt, u0, u1, 0.9, 1.8);
+      // Tarmac in strips across the road, darker (rubbered in) along the racing line.
+      const lo = tr.line ? tr.line.o[i] : 0, lo2 = tr.line ? tr.line.o[(i + 1) % N] : 0;
+      const STR = 6;
+      for (let k2 = 0; k2 < STR; k2++) {
+        const a0 = -w + (2 * w * k2) / STR, a1 = -w + (2 * w * (k2 + 1)) / STR, mid = (a0 + a1) / 2;
+        const rub = Math.exp(-(((mid - (lo + lo2) / 2) / 2.2) ** 2));
+        const col3 = new T.Color(asphalt).multiplyScalar(1 - 0.28 * rub).getStyle();
+        bd.quad(A(1, a0, 0.02), B(1, a0, 0.02), B(1, a1, 0.02), A(1, a1, 0.02), col3, u0, u1, (k2 * 1.8) / STR, ((k2 + 1) * 1.8) / STR);
+      }
       // White edge lines.
       for (const s of [-1, 1]) bd.quad(A(s, w - 0.15, 0.035), B(s, w - 0.15, 0.035), B(s, w - 0.45, 0.035), A(s, w - 0.45, 0.035), line, u0, u1, 0, 0.1);
       for (const s of [-1, 1]) {
@@ -495,7 +582,7 @@ export function gtView(src, opts = {}) {
       }
     }
     const roadMat = new T.MeshStandardMaterial({ vertexColors: true, map: asphaltTexture(), roughness: 0.82, metalness: 0.0, envMapIntensity: 0.5, side: T.DoubleSide });
-    for (const bs of sections) if (bs) world.add(bs.mesh(roadMat));
+    for (const bs of sections) if (bs) { const m = bs.mesh(roadMat); m.receiveShadow = true; world.add(m); }
 
     // Start gantry with the five start lights.
     const s0 = P(0), w0 = tr.width / 2;
@@ -558,16 +645,118 @@ export function gtView(src, opts = {}) {
     // Trees, all instanced (pines, palms or cacti depending on the place).
     const trees = r.mobile ? tr.trees.filter((t, i) => i % 2 === 0) : tr.trees;
     world.add(treeMesh(th.tree, trees));
+    world.add(trackside(tr, th));
+    // The braking line (an assist, like the big racing games): green = flat out,
+    // amber = at the limit, red = brake. Phones only, for drivers with the aids on.
+    r.bline = brakingLine(tr);
+    world.add(r.bline);
 
     // Trackside broadcast cameras (TV view): every ~180 m, just outside the barrier.
     r.bcams = [];
     for (let i = 0; i < N; i += Math.round(180 / tr.ds)) {
       const p = P(i), side = p.k > 0 ? -1 : 1, run = side > 0 ? p.runL : p.runR;
-      r.bcams.push({ i, x: p.x + p.nx * side * (run + 6), y: p.y + p.ny * side * (run + 6), h: p.h + 5 + (i % 3) * 3 });
+      r.bcams.push({ i, x: p.x + p.nx * side * (run + 6), y: p.y + p.ny * side * (run + 6), h: p.h + 8 + (i % 3) * 3 }); // high enough to see over the wall
     }
     // Minimap outline.
     r.mini = { xs: tr.pts.map((p) => p.x), ys: tr.pts.map((p) => p.y) };
     r.trackKey = tr;
+  }
+
+  function brakingLine(tr) {
+    const L = tr.line, N = tr.N, pos = [], col = [];
+    const cG = new T.Color('#2bd16a'), cA = new T.Color('#ffc21a'), cR = new T.Color('#ff2a2a');
+    for (let i = 0; i < N; i += 2) {
+      const j = (i + 2) % N, p = tr.pts[i], q = tr.pts[j];
+      if (Math.floor(i / 2) % 3 === 2) continue; // dashed
+      const a = [L.x[i], p.h + 0.05, L.y[i]], b = [L.x[j], q.h + 0.05, L.y[j]];
+      const nx = -(b[2] - a[2]), nz = b[0] - a[0], nl = Math.hypot(nx, nz) || 1, hw = 0.32;
+      const ox = (nx / nl) * hw, oz = (nz / nl) * hw;
+      const c = L.zone[i] === 2 ? cR : L.zone[i] === 1 ? cA : cG;
+      for (const v of [[a[0] - ox, a[1], a[2] - oz], [b[0] - ox, b[1], b[2] - oz], [b[0] + ox, b[1], b[2] + oz], [a[0] - ox, a[1], a[2] - oz], [b[0] + ox, b[1], b[2] + oz], [a[0] + ox, a[1], a[2] + oz]]) {
+        pos.push(...v); col.push(c.r, c.g, c.b);
+      }
+    }
+    const geo = new T.BufferGeometry();
+    geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('color', new T.Float32BufferAttribute(col, 3));
+    const m = new T.Mesh(geo, new T.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.55, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, side: T.DoubleSide }));
+    m.renderOrder = 2;
+    m.visible = false;
+    return m;
+  }
+
+  // Distance boards before the big stops, tyre walls on the outside of the
+  // slowest corners, a pit building and billboards: one draw each.
+  function trackside(tr, th) {
+    const g = new T.Group(), N = tr.N, L = tr.line;
+    const P = (i) => tr.pts[((i % N) + N) % N];
+    // Corners: the slowest point of each braking zone.
+    const corners = [];
+    for (let i = 0; i < N; i++) {
+      const prev = L.v[(i - 1 + N) % N], next = L.v[(i + 1) % N];
+      if (L.v[i] <= prev && L.v[i] < next && L.v[i] < 45) {
+        // How much speed is shed into it?
+        let top = L.v[i];
+        for (let k = 1; k < 120; k++) top = Math.max(top, L.v[(i - k + N) % N]);
+        if (top - L.v[i] > 14) corners.push(i);
+      }
+    }
+    const boards = [], tyres = [];
+    for (const ci of corners) {
+      const p = P(ci), side = p.k > 0 ? -1 : 1; // outside of the corner
+      // Braking zone start: walk back while speeds are falling.
+      let b = ci;
+      while (L.v[(b - 1 + N) % N] > L.v[b] + 0.01 && (ci - b + N) % N < 200) b = (b - 1 + N) % N;
+      for (const [d, bars] of [[150, 3], [100, 2], [50, 1]]) {
+        const i = (b - Math.round((d - 50) / tr.ds) + N) % N, q = P(i);
+        const run = side > 0 ? q.runL : q.runR;
+        boards.push({ x: q.x + q.nx * side * (run - 1.2), y: q.y + q.ny * side * (run - 1.2), h: q.h, a: Math.atan2(q.ty, q.tx), bars });
+      }
+      // Tyre wall in front of the barrier around the corner.
+      for (let k = -14; k <= 10; k += 1) {
+        const q = P(ci + k), run = side > 0 ? q.runL : q.runR;
+        for (let layer = 0; layer < 3; layer++) tyres.push({ x: q.x + q.nx * side * (run - 0.45), y: q.y + q.ny * side * (run - 0.45), h: q.h + 0.12 + layer * 0.24, red: (k + layer) % 2 === 0 });
+      }
+    }
+    const parts = [];
+    for (const bd of boards) {
+      const m = M4(bd.x, bd.h, bd.y, -bd.a + Math.PI / 2);
+      parts.push({ geo: new T.BoxGeometry(1.4, 1.8, 0.08).translate(0, 1.5, 0).applyMatrix4(m), color: '#f2f2f2' });
+      parts.push({ geo: new T.BoxGeometry(0.1, 0.7, 0.1).translate(0, 0.35, 0).applyMatrix4(m), color: '#555555' });
+      for (let k = 0; k < bd.bars; k++) parts.push({ geo: new T.BoxGeometry(1.0, 0.16, 0.1).translate(0, 1.0 + k * 0.42 + (3 - bd.bars) * 0.21, 0).applyMatrix4(m), color: '#141414' });
+    }
+    // Pit building along the start straight, opposite the main grandstand.
+    const s0 = P(N - Math.round(130 / tr.ds)), standSide = tr.stands[0]?.side || 1, pside = -standSide, prun = pside > 0 ? s0.runL : s0.runR;
+    const pm = M4(s0.x + s0.nx * pside * (prun + 14), s0.h, s0.y + s0.ny * pside * (prun + 14), -Math.atan2(s0.ty, s0.tx));
+    parts.push({ geo: new T.BoxGeometry(150, 7, 16).translate(0, 3.5, pside * 2).applyMatrix4(pm), color: '#dfe3ea' });
+    parts.push({ geo: new T.BoxGeometry(152, 0.6, 19).translate(0, 7.3, pside * 1.5).applyMatrix4(pm), color: th.sunset ? '#2a64c8' : '#c8282e' });
+    for (let k = 0; k < 14; k++) parts.push({ geo: new T.BoxGeometry(7.5, 4.8, 0.2).translate(-68 + k * 10.4, 2.4, -pside * 6.05).applyMatrix4(pm), color: '#23262d' });
+    parts.push({ geo: new T.BoxGeometry(150, 1.2, 0.5).translate(0, 0.6, -pside * 9.5).applyMatrix4(pm), color: '#b9bcc4' }); // pit wall
+    const mesh = new T.Mesh(merge(parts.map((q) => ({ geo: q.geo, color: q.color }))), new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 }));
+    mesh.castShadow = false; mesh.receiveShadow = true;
+    g.add(mesh);
+    if (tyres.length) {
+      const tm = new T.InstancedMesh(new T.CylinderGeometry(0.32, 0.32, 0.24, 12), new T.MeshStandardMaterial({ roughness: 0.9 }), tyres.length);
+      const d = new T.Object3D();
+      tyres.forEach((t2, i) => { d.position.set(t2.x, t2.h, t2.y); d.updateMatrix(); tm.setMatrixAt(i, d.matrix); tm.setColorAt(i, new T.Color(t2.red ? '#c42a2a' : '#1a1a1c')); });
+      tm.computeBoundingSphere();
+      g.add(tm);
+    }
+    // Billboards on posts near the main straight.
+    const sign = canvasTex(512, 128, (x, w, h) => {
+      x.fillStyle = th.sunset ? '#1c3f8a' : '#b3141c'; x.fillRect(0, 0, w, h);
+      x.fillStyle = '#fff'; x.font = '900 82px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+      x.fillText('APEX GT', w / 2, h / 2 + 4);
+    }, false);
+    const bparts = [];
+    for (const f of [0.92, 0.3, 0.62]) {
+      const i = Math.round(f * N), q = P(i), sd = q.k > 0 ? -1 : 1, run = sd > 0 ? q.runL : q.runR;
+      const m = M4(q.x + q.nx * sd * (run + 3), q.h, q.y + q.ny * sd * (run + 3), -Math.atan2(q.ty, q.tx) + (sd > 0 ? Math.PI : 0));
+      bparts.push({ geo: new T.PlaneGeometry(16, 4).translate(0, 5, 0).applyMatrix4(m) });
+    }
+    const bb = new T.Mesh(merge(bparts), new T.MeshBasicMaterial({ map: sign, side: T.DoubleSide }));
+    g.add(bb);
+    return g;
   }
 
   function mountains(cx, cz, th) {
@@ -637,12 +826,14 @@ export function gtView(src, opts = {}) {
       : new T.MeshPhysicalMaterial({ color: p.color, metalness: 0.15, roughness: 0.45, clearcoat: 1, clearcoatRoughness: 0.04 });
     const lightMat = new T.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
     const body = new T.Mesh(r.carGeo.body, paint), roof = new T.Mesh(r.carGeo.roof, paint);
-    g.add(body, roof, new T.Mesh(r.carGeo.glass, r.glass), new T.Mesh(r.carGeo.trim, r.trim), new T.Mesh(r.carGeo.lights, lightMat));
+    const glass = new T.Mesh(r.carGeo.glass, r.glass), trim = new T.Mesh(r.carGeo.trim, r.trim);
+    g.add(body, roof, glass, trim, new T.Mesh(r.carGeo.lights, lightMat));
+    for (const m of [body, roof, glass, trim]) m.castShadow = true;
     // Body roll and pitch happen on an inner group; the outer group sits on the road.
     const outer = new T.Group();
     outer.add(g);
     r.scene.add(outer);
-    k = { group: outer, body: g, paint, lightMat, color: p.color, spin: 0, last: null, smokeT: 0, skid: [null, null] };
+    k = { group: outer, body: g, paint, lightMat, color: p.color, spin: 0, last: null, smokeT: 0, skid: [null, null], cabin: [roof, glass], gear: 1 };
     r.cars.set(p.id, k);
     return k;
   }
@@ -653,6 +844,10 @@ export function gtView(src, opts = {}) {
   };
 
   function placeCars(dt, list) {
+    let gn = 0;
+    const GP = r.glows.geometry.attributes.position.array, GC = r.glows.geometry.attributes.color.array;
+    const glow = (x, y, z, cr, cg, cb) => { if (gn >= r.maxGlows) return; GP[gn * 3] = x; GP[gn * 3 + 1] = y; GP[gn * 3 + 2] = z; GC[gn * 3] = cr; GC[gn * 3 + 1] = cg; GC[gn * 3 + 2] = cb; gn++; };
+    const night = (THEMES[src.track.theme] || {}).sunset;
     const tr = src.track, mtx = new T.Matrix4(), wl = new T.Matrix4(), q = new T.Quaternion(), e = new T.Euler(), one = new T.Vector3(1, 1, 1);
     let wn = 0, sn = 0;
     const seen = new Set();
@@ -679,6 +874,18 @@ export function gtView(src, opts = {}) {
       const braking = (p.brake || 0) > 0.1;
       k.lightMat.color.setScalar(braking ? 1.8 : 0.9);
       k.group.updateMatrixWorld();
+      // Light glows: brake lights flare when braking; headlights on at sunset.
+      const wv = new T.Vector3();
+      const lp = (lx, ly, lz) => wv.set(lx, ly, lz).applyMatrix4(k.body.matrixWorld);
+      for (const z of [0.5, -0.5]) {
+        lp(-2.25, 0.74, z);
+        const b2 = braking ? 1 : 0.18;
+        glow(wv.x, wv.y, wv.z, 1 * b2, 0.08 * b2, 0.05 * b2);
+        if (night) { lp(2.2, 0.55, z * 1.1); glow(wv.x, wv.y, wv.z, 0.9, 0.85, 0.7); }
+      }
+      // A pop from the exhaust on a quick upshift.
+      if (c.gear > (k.gear || 1) && (p.throttle || 0) > 0.6) { lp(-2.3, 0.32, 0.35); fx2([wv.x, wv.y - 0.3, wv.z], '#ffb347', 0.18); fx2([wv.x, wv.y - 0.3, wv.z], '#ff7a1f', 0.12); }
+      k.gear = c.gear;
       // Wheels (instanced): spin with speed; fronts steer.
       k.spin += (u * dt) / CAR.wheelR;
       for (const [wx, wz, front] of [[1.4, 0.83, 1], [1.4, -0.83, 1], [-1.42, 0.84, 0], [-1.42, -0.84, 0]]) {
@@ -711,6 +918,9 @@ export function gtView(src, opts = {}) {
     for (const [id, k] of r.cars) if (!seen.has(id)) { k.group.visible = false; } else k.group.visible = true;
     r.wheels.count = wn; r.wheels.instanceMatrix.needsUpdate = true;
     r.shadows.count = sn; r.shadows.instanceMatrix.needsUpdate = true;
+    r.glows.geometry.setDrawRange(0, gn);
+    r.glows.geometry.attributes.position.needsUpdate = true;
+    r.glows.geometry.attributes.color.needsUpdate = true;
   }
   function fx2(p, color, life) {
     parts.push({ x: p[0], y: p[2], h: p[1] + 0.3, vx: (Math.random() - 0.5) * 2, vy: (Math.random() - 0.5) * 2, vh: 0.8 + Math.random(), life, max: life, color, g: -0.4, grow: 1 });
@@ -738,25 +948,49 @@ export function gtView(src, opts = {}) {
     const c = p.car, pose = carPose(p), tr = src.track;
     const y = roadY(tr, Math.max(0, c.i), pose.x, pose.y);
     const u = Math.hypot(c.vx, c.vy);
-    const mode = phone ? r.camMode : 0;
+    const mode = phone ? r.camMode : 0; // 0 chase, 1 cockpit, 2 bonnet, 3 far chase
     // The camera's heading lags the car a little, so you see it rotate in a slide.
     if (!cam.st || Math.hypot(cam.st.x - pose.x, cam.st.y - pose.y) > 40) cam.st = { a: pose.a, x: pose.x, y: pose.y, h: y };
-    const k = 1 - Math.exp(-dt * (mode === 1 ? 30 : 6));
+    const k = 1 - Math.exp(-dt * (mode === 1 || mode === 2 ? 30 : 6));
     cam.st.a += angDiff(pose.a, cam.st.a) * k;
     cam.st.h += (y - cam.st.h) * (1 - Math.exp(-dt * 8));
     cam.st.x = pose.x; cam.st.y = pose.y;
     const fx = Math.cos(cam.st.a), fy = Math.sin(cam.st.a);
-    if (mode === 1) { // bonnet camera
-      const ca = Math.cos(pose.a), sa = Math.sin(pose.a);
-      cam.position.set(pose.x + ca * 0.6, y + 1.18, pose.y + sa * 0.6);
-      cam.lookAt(pose.x + ca * 30, y + 0.9, pose.y + sa * 30);
+    // Bumps: a little shake on curbs, grass and gravel (and more the faster you go).
+    const rough = c.surf === 'curb' ? 0.02 : c.surf === 'gravel' ? 0.05 : c.surf === 'grass' ? 0.03 : 0.0015;
+    const shake = rough * Math.min(1, u / 30);
+    const tt = performance.now() / 1000;
+    const sh = (f) => Math.sin(tt * f) * Math.sin(tt * f * 0.37 + 1.3) * shake;
+    // Your head (and the chase camera) lean with the g-forces.
+    cam.gx = (cam.gx || 0) + (Math.max(-1.6, Math.min(1.6, (c.ay || 0) / 9.81)) - (cam.gx || 0)) * Math.min(1, dt * 5);
+    cam.gz = (cam.gz || 0) + (Math.max(-1.4, Math.min(1.4, (c.ax || 0) / 9.81)) - (cam.gz || 0)) * Math.min(1, dt * 5);
+    const k3 = r.cars.get(p.id);
+    const inside = mode === 1;
+    if (k3) for (const m of k3.cabin) m.visible = !inside;
+    r.cockpit.visible = inside;
+    if (mode === 1 || mode === 2) { // cockpit / bonnet camera, fixed to the car
+      const body = k3 ? k3.body : null;
+      if (body) body.updateMatrixWorld();
+      const eye = mode === 1 ? new T.Vector3(-0.15 - cam.gz * 0.03, 1.08 + sh(31), -0.38 + cam.gx * 0.04) : new T.Vector3(0.7, 1.12 + sh(29), 0);
+      const ahead = new T.Vector3(30, mode === 1 ? 0.6 : 0.7, cam.gx * (mode === 1 ? -0.6 : 0));
+      if (body) { eye.applyMatrix4(body.matrixWorld); ahead.applyMatrix4(body.matrixWorld); }
+      cam.position.copy(eye);
+      cam.up.set(0, 1, 0);
+      cam.lookAt(ahead);
+      if (mode === 1 && body) {
+        r.cockpit.position.copy(new T.Vector3().setFromMatrixPosition(body.matrixWorld));
+        r.cockpit.quaternion.setFromRotationMatrix(body.matrixWorld);
+        r.cockpit.userData.wheel.rotation.x = c.steer * 4;
+      }
     } else {
-      const back = mode === 2 ? 10.5 : 6.6, up = mode === 2 ? 3.6 : 2.15;
-      cam.position.set(pose.x - fx * back, cam.st.h + up, pose.y - fy * back);
+      const back = mode === 3 ? 10.5 : 6.6, up = mode === 3 ? 3.6 : 2.15;
+      const side = -cam.gx * 0.45; // the car swings out a touch in the frame through corners
+      const sx = -fy * side, sy = fx * side;
+      cam.position.set(pose.x - fx * back + sx, cam.st.h + up + sh(23) * 6 - cam.gz * 0.12, pose.y - fy * back + sy);
       cam.lookAt(pose.x + fx * 3, cam.st.h + 1.05, pose.y + fy * 3);
     }
     // Wider view the faster you go: a sense of speed.
-    const fov = (mode === 1 ? 70 : 60) + Math.min(14, u * 0.2);
+    const fov = (mode === 1 ? 68 : mode === 2 ? 66 : 60) + Math.min(14, u * 0.2);
     cam.fov += (fov - cam.fov) * Math.min(1, dt * 4);
     return cam;
   }
@@ -778,15 +1012,15 @@ export function gtView(src, opts = {}) {
     }
     B.focusT -= dt;
     if (!B.focus || B.focusT <= 0 || !order.includes(B.focus)) {
-      // Follow the closest battle if there is one, otherwise the leader.
-      let best = order[0], gap = Infinity;
-      for (let i = 1; i < order.length; i++) {
-        const a = order[i - 1], b = order[i];
-        if (a.finished || b.finished) continue;
-        const g = (a.prog - b.prog) * src.track.ds;
-        if (g < gap) { gap = g; best = b; }
-      }
-      B.focus = gap < 40 ? best : order.find((p) => !p.finished) || order[0];
+      // Follow the people in the room (not the AI): take turns, favouring
+      // whoever is in a close fight; with no one racing, the leader.
+      const humans = order.filter((p) => !p.ai && !p.finished);
+      if (humans.length) {
+        B.turn = (B.turn || 0) + 1;
+        const fight = humans.filter((p) => { const i = order.indexOf(p); return i > 0 && (order[i - 1].prog - p.prog) * src.track.ds < 35; });
+        const pool = fight.length ? fight : humans;
+        B.focus = pool[B.turn % pool.length];
+      } else B.focus = order.find((p) => !p.finished) || order[0];
       B.focusT = 9;
     }
     const p = B.focus, pose = carPose(p), tr = src.track;
@@ -845,6 +1079,18 @@ export function gtView(src, opts = {}) {
     ctx.font = `900 ${Math.round(20 * s)}px system-ui, sans-serif`;
     ctx.fillStyle = rpm > 0.9 ? '#ff6b6b' : '#ffd23f';
     ctx.fillText(c.rev ? 'R' : String(c.gear), cx, by + 12 * s);
+    // Tyre temperature: blue = cold, green = in the window, red = overheating.
+    const tt = c.tt ?? 85;
+    ctx.font = `800 ${Math.round(11 * s)}px system-ui, sans-serif`;
+    ctx.fillStyle = tt < 65 ? '#6ec1ff' : tt > 108 ? '#ff6b6b' : '#3ddc97';
+    ctx.textAlign = 'right';
+    ctx.fillText(`TYRES ${Math.round(tt)}°`, cx - R - 14 * s, by + 4 * s);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#fff';
+    if (p.assists === 0) ctx.fillText('MANUAL', cx + R + 14 * s, by + 4 * s);
+    if (c.lock) { ctx.fillStyle = '#ff6b6b'; ctx.fillText('LOCKED', cx + R + 14 * s, by - 10 * s); }
+    else if ((c.spin || 0) > 0.2) { ctx.fillStyle = '#ffd23f'; ctx.fillText('WHEELSPIN', cx + R + 14 * s, by - 10 * s); }
+    ctx.textAlign = 'center';
     // Position and lap, top left.
     const pos = order.indexOf(p) + 1;
     ctx.textAlign = 'left';
@@ -973,6 +1219,7 @@ export function gtView(src, opts = {}) {
     const avg = r.frameTimes.reduce((a, b) => a + b, 0) / r.frameTimes.length;
     r.frameTimes.length = 0;
     let next = r.ratio;
+    if (avg > 0.024 && r.shadowsOk) { r.shadowsOk = false; return; } // shadows go first
     if (avg > 0.024) next = Math.max(0.6, r.ratio * 0.85);
     else if (avg < 0.0175 && r.ratio < r.maxRatio) next = Math.min(r.maxRatio, r.ratio * 1.08);
     if (Math.abs(next - r.ratio) > 0.02) { r.ratio = next; r.renderer.setPixelRatio(next); r.size = ''; }
@@ -981,7 +1228,7 @@ export function gtView(src, opts = {}) {
   let lastT = 0;
   return {
     fx,
-    setCam(mode) { if (r) r.camMode = mode; },
+    setCam(mode) { if (r) r.camMode = mode % 4; },
     get camMode() { return r ? r.camMode : 0; },
     update() {},
     stats() { return r ? { calls: r.renderer.info.render.calls, tris: r.renderer.info.render.triangles, ratio: r.ratio } : null; },
@@ -1030,8 +1277,22 @@ export function gtView(src, opts = {}) {
       }
       r.renderer.info.autoReset = false;
       r.renderer.info.reset();
+      // Real shadows only when there's a single view to draw (and frames are keeping up).
+      const shadows = views.length === 1 && r.shadowsOk;
+      r.sun.castShadow = shadows;
+      r.shadows.visible = true;
+      r.bline.visible = phone && opts.brakingLine?.() !== false && src.phase !== 'lobby';
+      if (!phone) { r.cockpit.visible = false; for (const k of r.cars.values()) for (const m of k.cabin) m.visible = true; }
       for (const v of views) {
         const cam = v.p ? chaseCam(v.p, dt, v.cell) : broadcastCam(dt, t);
+        if (shadows) {
+          // Keep the shadow box around what the camera is looking at.
+          const f = v.p ? carPose(v.p) : r.bcast.focus ? carPose(r.bcast.focus) : { x: cam.position.x, y: cam.position.z };
+          const fy2 = v.p ? roadY(src.track, Math.max(0, v.p.car.i), f.x, f.y) : 0;
+          r.sun.target.position.set(f.x, fy2, f.y);
+          r.sun.position.copy(r.sunDir).multiplyScalar(150).add(r.sun.target.position);
+          r.sun.target.updateMatrixWorld();
+        }
         cam.aspect = v.cell.w / v.cell.h;
         cam.updateProjectionMatrix();
         r.renderer.setViewport(v.cell.x, H - v.cell.y - v.cell.h, v.cell.w, v.cell.h);

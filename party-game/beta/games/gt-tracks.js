@@ -141,6 +141,7 @@ export function buildGtTrack(def) {
     const sd = side || ((locateOn(track, p.x + p.nx * 60, p.y + p.ny * 60).d > locateOn(track, p.x - p.nx * 60, p.y - p.ny * 60).d) ? 1 : -1);
     stands.push({ i: i0, side: sd });
   }
+  racingLine(track);
   track.trees = trees.filter((t) => !stands.some((s) => Math.hypot(pts[s.i].x - t.x, pts[s.i].y - t.y) < 60));
   track.stands = stands;
   return track;
@@ -171,4 +172,63 @@ export function barrierLine(track, side) {
     out.push(q);
   }
   return out;
+}
+
+// The racing line: the smoothest path within the tarmac (outside–apex–outside),
+// found by repeatedly pulling each point toward the middle of its neighbours.
+// Then the fastest speed at every point along it: limited by grip in the
+// corners (with downforce), by braking before them and by the engine after.
+// Used by the AI drivers and the braking-line assist.
+export function racingLine(track) {
+  const { pts, N, ds } = track;
+  const o = new Float32Array(N), lim = (i) => pts[i].w - 1.4;
+  const K = 4;
+  for (let it = 0; it < 500; it++) {
+    for (let i = 0; i < N; i++) {
+      const a = pts[(i - K + N) % N], b = pts[(i + K) % N], p = pts[i];
+      const ax = a.x + a.nx * o[(i - K + N) % N], ay = a.y + a.ny * o[(i - K + N) % N];
+      const bx = b.x + b.nx * o[(i + K) % N], by = b.y + b.ny * o[(i + K) % N];
+      const want = ((ax + bx) / 2 - p.x) * p.nx + ((ay + by) / 2 - p.y) * p.ny;
+      o[i] = Math.max(-lim(i), Math.min(lim(i), o[i] + (want - o[i]) * 0.6));
+    }
+  }
+  const lx = new Float32Array(N), ly = new Float32Array(N), lk = new Float32Array(N), v = new Float32Array(N);
+  for (let i = 0; i < N; i++) { lx[i] = pts[i].x + pts[i].nx * o[i]; ly[i] = pts[i].y + pts[i].ny * o[i]; }
+  for (let i = 0; i < N; i++) {
+    const a = (i - 3 + N) % N, b = (i + 3) % N;
+    const h1 = Math.atan2(ly[i] - ly[a], lx[i] - lx[a]), h2 = Math.atan2(ly[b] - ly[i], lx[b] - lx[i]);
+    const d = Math.hypot(lx[b] - lx[a], ly[b] - ly[a]) / 2 || 1;
+    lk[i] = Math.atan2(Math.sin(h2 - h1), Math.cos(h2 - h1)) / d;
+  }
+  // Grip limit in corners: v² k = mu (g + downforce/m).
+  const MU = 1.22, G = 9.81, AERO = 1.3 / 1250;
+  for (let i = 0; i < N; i++) {
+    const k = Math.abs(lk[i]);
+    const den = k - MU * AERO;
+    v[i] = den > 1e-5 ? Math.min(85, Math.sqrt((MU * G) / den)) : 85;
+  }
+  // Braking zones (backwards) and acceleration (forwards), twice round for the loop.
+  const seg = (i) => Math.hypot(lx[(i + 1) % N] - lx[i], ly[(i + 1) % N] - ly[i]) || ds;
+  for (let pass = 0; pass < 2; pass++) {
+    for (let k = 0; k < N; k++) {
+      const i = (N - 1 - k + N) % N, j = (i + 1) % N;
+      const brake = 10.5 + AERO * v[j] * v[j] * 8; // more downforce, harder braking
+      v[i] = Math.min(v[i], Math.sqrt(v[j] * v[j] + 2 * brake * seg(i)));
+    }
+  }
+  const fast = Float32Array.from(v);
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 0; i < N; i++) {
+      const j = (i + 1) % N;
+      const acc = Math.max(0.5, Math.min(8.5, 230000 / (1250 * Math.max(5, v[i]))) - 0.45 * v[i] * v[i] / 1250);
+      v[j] = Math.min(v[j], Math.sqrt(v[i] * v[i] + 2 * acc * seg(i)));
+    }
+  }
+  // 0 = flat out, 1 = lift, 2 = brake (where the braking limit is what holds the speed down).
+  const zone = new Uint8Array(N);
+  for (let i = 0; i < N; i++) {
+    const j = (i + 1) % N;
+    zone[i] = v[j] < v[i] - 0.05 ? 2 : fast[i] < 84 && v[i] > fast[i] - 1 && v[j] <= v[i] + 0.02 ? 1 : 0;
+  }
+  track.line = { o, x: lx, y: ly, k: lk, v, zone };
 }

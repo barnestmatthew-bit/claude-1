@@ -140,6 +140,7 @@ test('race: inputs arriving out of order are ignored', { skip }, async () => {
 test('race: a full Grand Prix with two drivers — laps, finish, points', { skip }, async () => {
   const { R, P } = await load();
   const g = R.createGt(() => 0.3);
+  g.fill = 0; // just the two of them
   R.addPlayer(g, 1, 'A'); R.addPlayer(g, 2, 'B');
   assert.ok(R.startMatch(g));
   const seen = new Set();
@@ -163,6 +164,7 @@ test('race: a full Grand Prix with two drivers — laps, finish, points', { skip
 test('race: reset puts a stuck car back on the road, but not a car racing along', { skip }, async () => {
   const { R, T } = await load();
   const g = R.createGt(() => 0.5);
+  g.fill = 0;
   R.addPlayer(g, 1, 'A');
   R.startMatch(g);
   for (let n = 0; n < 60; n++) R.step(g, 0.1);
@@ -183,6 +185,7 @@ test('phone prediction: your own car tracks the TV closely despite network delay
   const { R } = await load();
   const M = await import(`../${DIR}/games/gt-mirror.js`);
   const g = R.createGt(() => 0.5);
+  g.fill = 0;
   R.addPlayer(g, 1, 'A');
   R.startMatch(g);
   while (g.phase !== 'play') R.step(g, 0.05);
@@ -229,4 +232,77 @@ test('phone prediction: your own car tracks the TV closely despite network delay
   pred2.apply(M.withAck(M.snapshot(g), g.players.get(1)), 0);
   const a = pred2.mirror.players.get(1).car, b = g.players.get(1).car;
   for (const k of ['x', 'y', 'a', 'vx', 'vy']) assert.ok(Math.abs(a[k] - b[k]) < 0.01, k);
+});
+
+test('racing line: stays on the tarmac, and its speeds brake before corners', { skip }, async () => {
+  const { T } = await load();
+  for (const def of T.TRACKS) {
+    const tr = T.buildGtTrack(def), L = tr.line;
+    for (let i = 0; i < tr.N; i++) assert.ok(Math.abs(L.o[i]) <= tr.pts[i].w - 1.39, `${def.name} ${i} off the road`);
+    let time = 0;
+    for (let i = 0; i < tr.N; i++) time += tr.ds / L.v[i];
+    assert.ok(time > 45 && time < 110, `${def.name}: ideal lap ${time.toFixed(1)}s`);
+    assert.ok(L.zone.some((z) => z === 2), 'has braking zones');
+  }
+});
+
+test('AI drivers: fill the grid, race cleanly round, and finish', { skip }, async () => {
+  const { R } = await load();
+  const g = R.createGt(() => 0.4);
+  R.addPlayer(g, 1, 'Human');
+  g.fill = 4;
+  R.startMatch(g);
+  assert.equal([...g.players.values()].filter((p) => p.ai).length, 3);
+  // The human just sits on the grid; the AI race. Run until the first AI finishes.
+  let finished = null, walls = 0, resets = 0;
+  for (let t = 0; t < 400 && !finished; t += 1 / 30) {
+    for (const e of R.step(g, 1 / 30)) {
+      if (e.type === 'finish' && g.players.get(e.id).ai) finished = e;
+      if (e.type === 'wall' && g.players.get(e.id).ai && e.strength > 8) walls++;
+      if (e.type === 'reset') resets++;
+    }
+  }
+  assert.ok(finished, 'an AI finished the race');
+  const best = Math.min(...[...g.players.values()].filter((p) => p.ai && p.bestLap).map((p) => p.bestLap));
+  assert.ok(best < 110, `AI best lap ${best}`);
+  assert.ok(walls <= 6, `AI hit the wall hard ${walls} times`);
+  assert.ok(resets <= 2, `AI needed ${resets} resets`);
+  R.backToLobby(g);
+  assert.equal([...g.players.values()].filter((p) => p.ai).length, 0, 'AI leave in the lobby');
+});
+
+test('aids off: wheelspin and locked brakes; manual gears follow the paddles', { skip }, async () => {
+  const { P } = await load();
+  const launch = (as) => { const c = P.newCar(0, 0, 0); let spin = 0; for (let n = 0; n < 240; n++) { P.stepCar(c, { throttle: 1 }, flat(), P.DT, as); spin = Math.max(spin, c.spin); } return { v: P.speedOf(c), spin }; };
+  const on = launch(2), off = launch(1);
+  assert.ok(off.spin > 0.3 && on.spin < 0.05, 'wheelspin only without traction control');
+  assert.ok(on.v > off.v, 'traction control launches faster');
+  const c = P.newCar(0, 0, 0); c.vx = 35; c.gear = 4;
+  for (let n = 0; n < 60; n++) P.stepCar(c, { steer: 1, brake: 1 }, flat(), P.DT, 1);
+  assert.equal(c.lock, 1);
+  assert.ok(Math.abs(c.w) < 0.05, 'locked fronts do not steer');
+  const m = P.newCar(0, 0, 0); m.vx = 20; m.gear = 2;
+  P.stepCar(m, { throttle: 1, gu: 0, gd: 0 }, flat(), P.DT, 0);
+  P.stepCar(m, { throttle: 1, gu: 1, gd: 0 }, flat(), P.DT, 0);
+  assert.equal(m.gear, 3, 'upshift');
+  for (let n = 0; n < 30; n++) P.stepCar(m, { throttle: 1, gu: 1, gd: 0 }, flat(), P.DT, 0);
+  assert.equal(m.gear, 3, 'one press, one gear (repeats of the same count do nothing)');
+  for (let n = 0; n < 600; n++) P.stepCar(m, { throttle: 1, gu: 1, gd: 0 }, flat(), P.DT, 0);
+  assert.equal(m.gear, 3, 'no automatic upshift in manual');
+});
+
+test('downforce: more grip at speed', { skip }, async () => {
+  const { P } = await load();
+  const maxLat = (sp) => {
+    let best = 0;
+    for (const st of [0.2, 0.4, 0.6, 0.8, 1]) {
+      const c = P.newCar(0, 0, 0); c.vx = sp; c.gear = 4; c.tt = 85;
+      for (let n = 0; n < 360; n++) {
+        P.stepCar(c, { steer: st, throttle: 0.45 }, flat());
+        if (n > 240) best = Math.max(best, Math.abs(c.ay));
+      }
+    }
+    return best;
+  };
+  assert.ok(maxLat(60) > maxLat(25) * 1.08, `${maxLat(60)} vs ${maxLat(25)}`);
 });

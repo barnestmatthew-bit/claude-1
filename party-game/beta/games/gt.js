@@ -11,7 +11,7 @@ export const meta = {
   name: 'Apex GT',
   emoji: '🏁',
   tagline: 'Real racing: grip, braking points, slipstream',
-  howto: 'Your phone shows <b>your own car</b> · steer with the wheel (or tilt), hold <b>GAS</b> and <b>BRAKE</b> · brake before corners, follow close to slipstream · stuck? press <b>RESET</b> · 3 races, most points wins',
+  howto: 'Your phone shows <b>your own car</b> · steer with the wheel (or tilt), hold <b>GAS</b> and <b>BRAKE</b> · brake before corners, follow close to slipstream · stuck? press <b>RESET</b> · AI drivers fill the grid · 3 races, most points wins',
   button: 'RESET',
   stick: 'steer',
   stickLabel: 'STEER',
@@ -28,7 +28,7 @@ export function create(api) {
   const g = R.createGt();
   const P = (id) => g.players.get(id);
   // Players watching their own phone don't need a slice of the TV.
-  const view = gtView(g, { splitIds: () => new Set([...g.players.keys()].filter((id) => !api.povIds?.().has(id))) });
+  const view = gtView(g, { splitIds: () => new Set([...g.players.values()].filter((p) => !p.ai && !api.povIds?.().has(p.id)).map((p) => p.id)) });
   let engineT = 0, fastest = 0;
 
   function results(rows) {
@@ -102,6 +102,7 @@ export function create(api) {
     snapshotFor: (snap, id) => withAck(snap, P(id)),
     get phase() { return g.phase; },
     get matchWinner() { return g.matchWinner; },
+    get matchWinnerName() { return g.matchWinner != null ? P(g.matchWinner)?.name : null; }, // may be an AI driver
     addPlayer: (id, name, color) => R.addPlayer(g, id, name, color),
     removePlayer: (id) => R.removePlayer(g, id),
     setConnected: (id, c) => R.setConnected(g, id, c),

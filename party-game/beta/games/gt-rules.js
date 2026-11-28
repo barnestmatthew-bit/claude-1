@@ -3,6 +3,7 @@
 
 import { TRACKS, buildGtTrack } from './gt-tracks.js';
 import { newCar, stepCar, collideCars, speedOf, DT } from './gt-physics.js';
+import { aiInput, AI_NAMES, AI_COLORS } from './gt-ai.js';
 
 export const RACES = 3;
 export const POINTS = [10, 8, 6, 5, 4, 3, 2, 1];
@@ -18,6 +19,7 @@ export function createGt(rng = Math.random) {
     track: buildGtTrack(TRACKS[0]),
     players: new Map(), order: [], finishers: [], endIn: null, results: null, matchWinner: null,
     acc: 0,
+    fill: 6,         // AI drivers top the grid up to this many cars (0 = none)
   };
 }
 
@@ -27,7 +29,7 @@ export function addPlayer(g, id, name, color) {
   p = {
     id, name, color: color || '#ff4d6d', connected: true, inRace: false,
     car: newCar(0, 0, 0),
-    steer: 0, throttle: 0, brake: 0, seq: 0,
+    steer: 0, throttle: 0, brake: 0, seq: 0, assists: 2, gu: 0, gd: 0,
     prog: 0, lastI: 0, wrongWay: 0, ghost: 0, resetCool: 0,
     finished: false, place: 0, finishTime: 0, lapStart: 0, lastLap: 0, bestLap: 0,
     points: 0, lastPlace: 0,
@@ -59,6 +61,8 @@ export function setInput(g, id, x, y, extra = {}) {
   if (seq) p.seq = seq;
   const n = (v) => Math.max(-1, Math.min(1, Number(v) || 0));
   p.steer = n(x);
+  if (extra.as != null) p.assists = [0, 1, 2].includes(Number(extra.as)) ? Number(extra.as) : 2;
+  if (extra.gu != null) { p.gu = Number(extra.gu) || 0; p.gd = Number(extra.gd) || 0; }
   if (extra.th != null || extra.br != null) { p.throttle = Math.max(0, n(extra.th)); p.brake = Math.max(0, n(extra.br)); }
   else { const yy = n(y); p.throttle = Math.max(0, -yy); p.brake = Math.max(0, yy); }
 }
@@ -68,8 +72,21 @@ export const canStart = (g) => (g.phase === 'lobby' || g.phase === 'matchover') 
 export const lapsOf = (g) => g.track.laps;
 export const lapOf = (g, p) => Math.min(g.track.laps, Math.max(1, Math.floor(p.prog / g.track.N) + 1));
 
+// AI drivers: fill the grid up to g.fill cars.
+function addAi(g) {
+  for (const p of [...g.players.values()]) if (p.ai) removePlayer(g, p.id);
+  const humans = [...g.players.values()].filter((p) => p.connected).length;
+  const n = Math.max(0, Math.min(8, g.fill) - humans);
+  for (let k = 0; k < n; k++) {
+    const p = addPlayer(g, `ai${k}`, AI_NAMES[k % AI_NAMES.length], AI_COLORS[k % AI_COLORS.length]);
+    p.ai = { skill: 0.9 + 0.07 * ((k * 0.618 + g.rng() * 0.5) % 1), dodge: 0, stuck: 0 };
+  }
+}
+export const isAi = (p) => !!(p && p.ai);
+
 export function startMatch(g) {
   if (!canStart(g)) return false;
+  addAi(g);
   for (const p of g.players.values()) { p.points = 0; p.lastPlace = 0; }
   g.race = 0;
   g.matchWinner = null;
@@ -80,6 +97,7 @@ export function startMatch(g) {
 
 export function backToLobby(g) {
   g.phase = 'lobby';
+  for (const p of [...g.players.values()]) if (p.ai) removePlayer(g, p.id);
   for (const p of g.players.values()) p.inRace = false;
 }
 
@@ -125,7 +143,7 @@ export function resetCar(g, id) {
   const p = g.players.get(id);
   if (!p || !p.inRace || g.phase !== 'play' || p.resetCool > 0) return null;
   const c = p.car, tr = g.track;
-  const stuck = Math.abs(speedOf(c)) < 8 || c.surf !== 'road' || p.wrongWay > 0.5;
+  const stuck = Math.abs(speedOf(c)) < 8 || c.surf !== 'road' || p.wrongWay > 0.5 || (p.ai && p.ai.stuck > 3);
   if (!stuck) return null;
   const q = tr.pts[(c.i + 2) % tr.N];
   Object.assign(c, newCar(q.x, q.y, Math.atan2(q.ty, q.tx)), { i: (c.i + 2) % tr.N });
@@ -159,7 +177,7 @@ export function step(g, dt) {
   if (g.phase !== 'play') return ev;
   g.time += dt;
   drive(g, dt, ev, false);
-  const active = racers(g).filter((p) => p.connected);
+  const active = racers(g).filter((p) => p.connected && !p.ai); // the AI don't hold the race up
   if (g.endIn != null) g.endIn -= dt;
   if ((active.length && active.every((p) => p.finished)) || (g.endIn != null && g.endIn <= 0) || !active.length) finishRace(g, ev);
   return ev;
@@ -202,6 +220,11 @@ function drive(g, dt, ev, coast) {
     p.ghost = Math.max(0, p.ghost - dt);
     p.resetCool = Math.max(0, p.resetCool - dt);
     p.car.draft = drafting(g, p, list);
+    if (p.ai && !coast) {
+      const a = aiInput(tr, p, list.filter((q) => q !== p), dt);
+      p.steer = a.steer; p.throttle = g.phase === 'play' ? a.throttle : 0; p.brake = a.brake;
+      if (p.ai.stuck > 3 || p.wrongWay > 3) { const e = resetCar(g, p.id); if (e) ev.push(e); p.ai.stuck = 0; }
+    }
   }
   // Fixed physics steps, so every device gets the same result for the same inputs.
   g.acc += dt;
@@ -210,8 +233,8 @@ function drive(g, dt, ev, coast) {
     g.acc -= DT;
     for (const p of list) {
       const done = (coast && p.finished) || !p.connected || (p.finished && g.phase === 'roundover');
-      const inp = done ? { steer: p.connected ? p.steer : 0, throttle: 0, brake: 0.4 } : { steer: p.steer, throttle: p.throttle, brake: p.brake };
-      stepCar(p.car, inp, tr, DT);
+      const inp = done ? { steer: p.connected ? p.steer : 0, throttle: 0, brake: 0.4 } : { steer: p.steer, throttle: p.throttle, brake: p.brake, gu: p.gu, gd: p.gd };
+      stepCar(p.car, inp, tr, DT, p.ai ? 2 : p.assists);
       if (p.car.hit > 3) maxHit.set(p.id, Math.max(maxHit.get(p.id) || 0, p.car.hit));
     }
     for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
