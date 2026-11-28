@@ -1,0 +1,132 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+*{box-sizing:border-box} body{margin:0;background:#0b0c12;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#fff}
+.screen{width:1600px;height:900px;position:relative;overflow:hidden;display:none}
+.screen.on{display:block}
+.logo{font-weight:900;font-style:italic;letter-spacing:.04em;font-size:44px}
+.logo b{color:#ffcc1a}
+/* loadout */
+#loadout{background:radial-gradient(circle at 35% 45%,#2b2f45,#0b0c12 70%)}
+#loadout .top{position:absolute;left:48px;top:36px;right:48px;display:flex;align-items:center;justify-content:space-between}
+#loadout .car{position:absolute;left:40px;top:120px;width:900px;border-radius:24px;box-shadow:0 30px 80px rgba(0,0,0,.6)}
+#loadout .tabs{position:absolute;left:60px;top:740px;display:flex;gap:14px}
+.tab{padding:14px 22px;border-radius:14px;background:#1d2030;border:2px solid #2d3248;font-weight:800;font-size:20px}
+.tab.on{border-color:#ffcc1a;background:#2b2a1c}
+.tab small{display:block;font-weight:600;color:#9aa3bd;font-size:13px;margin-top:2px}
+.side{position:absolute;right:48px;top:120px;width:560px}
+.slot{background:#161926;border:2px solid #2a2f45;border-radius:18px;padding:16px 18px;margin-bottom:14px;display:flex;gap:16px;align-items:center}
+.slot.sel{border-color:#ffcc1a;box-shadow:0 0 0 4px rgba(255,204,26,.15)}
+.icon{width:64px;height:64px;border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:34px;background:#232840}
+.slot h3{margin:0;font-size:22px} .slot p{margin:4px 0 0;color:#a9b1c9;font-size:15px}
+.lbl{font-size:13px;font-weight:800;color:#ffcc1a;letter-spacing:.12em;margin:4px 0 8px}
+.bars{display:grid;grid-template-columns:110px 1fr;gap:8px 12px;font-size:15px;color:#c9cfe0;margin-top:16px}
+.bar{height:10px;border-radius:99px;background:#262b40;margin-top:5px;overflow:hidden}.bar i{display:block;height:100%;background:linear-gradient(90deg,#ffcc1a,#ff8a1f)}
+.go{position:absolute;right:48px;bottom:40px;padding:18px 40px;border-radius:16px;background:#ffcc1a;color:#111;font-weight:900;font-size:26px}
+.hint{position:absolute;left:48px;bottom:46px;color:#8f97b0;font-size:16px}
+/* race hud */
+.view{position:absolute;left:0;width:1600px;height:450px;background:url(race.png) center/cover}
+.view.v1{top:0;background-position:center 30%} .view.v2{top:450px;background-image:url(race.png);background-position:center 70%;filter:hue-rotate(-12deg) saturate(1.1)}
+.divider{position:absolute;left:0;right:0;top:448px;height:4px;background:#0b0c12}
+.pos{position:absolute;left:26px;top:18px;font-weight:900;font-size:56px;font-style:italic;text-shadow:0 3px 10px rgba(0,0,0,.5)}
+.pos small{font-size:22px;opacity:.85}
+.who{position:absolute;left:30px;top:86px;font-weight:800;font-size:18px}
+.lap{position:absolute;right:28px;top:22px;text-align:right;font-weight:800;font-size:20px;text-shadow:0 2px 8px rgba(0,0,0,.6)}
+.lap b{display:block;font-family:ui-monospace,monospace;font-size:26px}
+.hp{position:absolute;left:26px;bottom:24px;width:300px}
+.hp .bar{height:14px;background:rgba(0,0,0,.45)} .hp .bar i{background:linear-gradient(90deg,#3ddc97,#c6f26b)}
+.hp span{font-size:14px;font-weight:800;letter-spacing:.1em}
+.weps{position:absolute;right:26px;bottom:22px;display:flex;gap:10px}
+.wep{width:96px;height:88px;border-radius:16px;background:rgba(10,12,20,.7);border:2px solid rgba(255,255,255,.2);display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:30px}
+.wep span{font-size:12px;font-weight:800;margin-top:4px}
+.wep.ready{border-color:#ffcc1a} .wep .ammo{font-size:13px;color:#ffcc1a}
+.speed{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);text-align:center;font-weight:900;font-size:46px;font-style:italic;text-shadow:0 3px 12px rgba(0,0,0,.6)}
+.speed small{display:block;font-size:14px;font-style:normal;opacity:.8}
+.lock{position:absolute;left:880px;top:200px;width:120px;height:120px;border:3px solid #ff4d4d;border-radius:12px;box-shadow:0 0 18px rgba(255,77,77,.7)}
+.lock:after{content:'LOCKED';position:absolute;top:-28px;left:0;color:#ff4d4d;font-weight:900;font-size:16px}
+.feed{position:absolute;left:50%;top:14px;transform:translateX(-50%);background:rgba(10,12,20,.65);padding:8px 16px;border-radius:99px;font-weight:700;font-size:16px}
+.feed b{color:#ff6b6b} .feed i{color:#ffcc1a;font-style:normal}
+/* lobby */
+#lobby{background:linear-gradient(135deg,#141729,#0b0c12)}
+.col{position:absolute;top:120px;bottom:110px}
+.panel{background:#151827;border:2px solid #252a40;border-radius:20px;padding:22px}
+.panel h2{margin:0 0 14px;font-size:22px}
+.player{display:flex;align-items:center;gap:14px;padding:12px;border-radius:14px;background:#1c2034;margin-bottom:10px}
+.player img{width:120px;height:72px;object-fit:cover;border-radius:10px}
+.player b{font-size:19px} .player small{display:block;color:#9aa3bd;margin-top:3px}
+.tag{margin-left:auto;font-size:13px;font-weight:800;padding:6px 10px;border-radius:99px}
+.ready{background:#123a2a;color:#3ddc97} .wait{background:#3a3112;color:#ffcc1a}
+.mode{padding:14px 16px;border-radius:14px;background:#1c2034;margin-bottom:10px;font-weight:800;font-size:18px}
+.mode.on{outline:2px solid #ffcc1a}
+.mode small{display:block;color:#9aa3bd;font-weight:600;font-size:14px;margin-top:3px}
+.code{font-size:42px;font-weight:900;letter-spacing:.2em;color:#ffcc1a}
+</style></head><body>
+<!-- 1. Garage / loadout -->
+<div class="screen" id="loadout">
+  <div class="top"><div class="logo">APEX <b>WRECK</b></div><div style="color:#9aa3bd;font-weight:700">GARAGE · CHOOSE YOUR LOADOUT</div></div>
+  <img class="car" src="car-brawler.png">
+  <div class="tabs">
+    <div class="tab">VIPER<small>Light · fast, fragile</small></div>
+    <div class="tab on">BRAWLER<small>Medium · all-rounder</small></div>
+    <div class="tab">JUGGERNAUT<small>Heavy · armoured, rams</small></div>
+  </div>
+  <div class="side">
+    <div class="lbl">WEAPON 1</div>
+    <div class="slot sel"><div class="icon">🚀</div><div><h3>Hydra Missile Pod</h3><p>Lock on and fire 6 homing missiles. Flares break the lock.</p></div></div>
+    <div class="lbl">WEAPON 2</div>
+    <div class="slot"><div class="icon">🔫</div><div><h3>Twin Chainguns</h3><p>Fast tracer fire. Overheats if you hold it too long.</p></div></div>
+    <div class="lbl">DEFENCE</div>
+    <div class="slot"><div class="icon">🛡️</div><div><h3>Deflector Shield</h3><p>Blocks the next hit for 3 seconds. 12 s recharge.</p></div></div>
+    <div class="bars">
+      <span>Speed</span><div class="bar"><i style="width:68%"></i></div>
+      <span>Armour</span><div class="bar"><i style="width:60%"></i></div>
+      <span>Handling</span><div class="bar"><i style="width:64%"></i></div>
+      <span>Firepower</span><div class="bar"><i style="width:82%"></i></div>
+    </div>
+  </div>
+  <div class="hint">Ⓐ select · ⓁⓇ car · Ⓨ paint · 6 more weapons unlock as you race</div>
+  <div class="go">READY ▶</div>
+</div>
+<!-- 2. Split-screen race HUD -->
+<div class="screen" id="race">
+  <div class="view v1">
+    <div class="pos">2<small>/8</small></div><div class="who" style="color:#ff6b6b">MATT · BRAWLER</div>
+    <div class="lap">LAP 2/3<b>1:12.408</b></div>
+    <div class="feed"><b>Matt</b> → missile lock on <i>Jess</i></div>
+    <div class="lock"></div>
+    <div class="speed">186<small>KM/H</small></div>
+    <div class="hp"><span>ARMOUR</span><div class="bar"><i style="width:72%"></i></div></div>
+    <div class="weps"><div class="wep ready">🚀<span class="ammo">×4</span></div><div class="wep">🔫<span>HEAT 40%</span></div><div class="wep">🛡️<span>8s</span></div></div>
+  </div>
+  <div class="divider"></div>
+  <div class="view v2">
+    <div class="pos">3<small>/8</small></div><div class="who" style="color:#ffcc1a">JESS · VIPER</div>
+    <div class="lap">LAP 2/3<b>1:13.002</b></div>
+    <div class="feed" style="background:rgba(120,20,20,.75)">⚠ MISSILE INCOMING — drop flares!</div>
+    <div class="speed">212<small>KM/H</small></div>
+    <div class="hp"><span>ARMOUR</span><div class="bar"><i style="width:38%;background:linear-gradient(90deg,#ff6b6b,#ffcc1a)"></i></div></div>
+    <div class="weps"><div class="wep ready">🔫<span class="ammo">READY</span></div><div class="wep">💣<span class="ammo">×2</span></div><div class="wep ready">✨<span>FLARES</span></div></div>
+  </div>
+</div>
+<!-- 3. Online lobby -->
+<div class="screen" id="lobby">
+  <div style="position:absolute;left:48px;top:36px;right:48px;display:flex;justify-content:space-between;align-items:center"><div class="logo">APEX <b>WRECK</b></div><div style="text-align:right"><div style="color:#9aa3bd;font-weight:700">ONLINE LOBBY · FRIENDS CAN JOIN WITH</div><div class="code">KX7Q</div></div></div>
+  <div class="col" style="left:48px;width:900px"><div class="panel" style="height:100%">
+    <h2>Racers 6 / 8 <span style="color:#9aa3bd;font-weight:600;font-size:16px">· 2 on this PC (split screen) · 4 online · 2 AI slots</span></h2>
+    <div class="player"><img src="car-brawler.png"><div><b>Matt</b><small>Brawler · Hydra Missiles · Chainguns · Shield</small></div><span class="tag ready">THIS PC · READY</span></div>
+    <div class="player"><img src="car-viper.png"><div><b>Jess</b><small>Viper · Chainguns · Mines · Flares</small></div><span class="tag ready">THIS PC · READY</span></div>
+    <div class="player"><img src="car-juggernaut.png"><div><b>Ravi</b><small>Juggernaut · Rail Shot · Mines · Repair</small></div><span class="tag ready">ONLINE · 38 ms</span></div>
+    <div class="player"><img src="car-viper.png" style="filter:hue-rotate(160deg)"><div><b>Sam</b><small>Viper · EMP · Missiles · Smoke</small></div><span class="tag wait">ONLINE · CHOOSING…</span></div>
+  </div></div>
+  <div class="col" style="right:48px;width:560px"><div class="panel" style="height:100%">
+    <h2>Mode</h2>
+    <div class="mode on">Combat Race<small>3 laps · weapons on · first past the line</small></div>
+    <div class="mode">Elimination<small>last car each lap is knocked out</small></div>
+    <div class="mode">Arena<small>5-minute wreck-fest in the bowl</small></div>
+    <div class="mode">Team Race<small>2 teams, combined points</small></div>
+    <h2 style="margin-top:22px">Track</h2>
+    <div class="mode on">Harbour Run<small>docks, cranes and a jump over the water</small></div>
+  </div></div>
+  <div class="go" style="right:48px">START RACE ▶</div>
+  <div class="hint">Press Ⓐ on another controller to add a split-screen player</div>
+</div>
+<script>document.getElementById(location.hash.slice(1)||'loadout').classList.add('on')</script>
+</body></html>
