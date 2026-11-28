@@ -22,6 +22,7 @@ C, Mk = CARS_NS, MOCK_NS
 
 def sports_car(style, paint, accent, at=(0, 0, 0), yaw=0.0, weapons='none'):
     M = C['materials']()
+    M['Paint'] = M['Paint'].copy(); M['Paint'].name = f'Paint_{style}'  # each car its own paint
     # Paint: deep metallic with clearcoat.
     b = M['Paint'].node_tree.nodes['Principled BSDF']
     b.inputs['Base Color'].default_value = (*Mk['srgb'](paint), 1)
