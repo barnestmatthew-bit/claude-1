@@ -94,6 +94,7 @@ export function gtView(src, opts = {}) {
     initParticles();
     initSkids();
     initGlows();
+    if (/[?&]debug/.test(location.search)) globalThis.__gtR = r; // for automated checks
     r.cockpit = cockpitMesh();
     r.cockpit.visible = false;
     scene.add(r.cockpit);
@@ -182,11 +183,98 @@ export function gtView(src, opts = {}) {
       r.wheelParts = partsW;
       r.wheels.visible = false;
       r.models = Object.fromEntries(STYLES.map((st, i) => [st, bodies[i].scene]));
+      loadTextures();
+      setupPost();
       // Swap every car over to its detailed model.
       for (const k of r.cars.values()) r.scene.remove(k.group);
       r.cars.clear();
     } catch (e) { console.warn('Detailed car models unavailable, using simple ones.', e); }
   }
+  // Surface textures (tools/make_textures.py): colour detail, bumps and shine for each surface.
+  const TEXSETS = ['asphalt', 'gravel', 'concrete', 'grass', 'sand'];
+  function loadTextures() {
+    const tl = new T.TextureLoader();
+    const aniso = Math.min(r.mobile ? 4 : 8, r.renderer.capabilities.getMaxAnisotropy());
+    const url = (f) => new URL(`../assets/tex/${f}.jpg`, import.meta.url).href;
+    r.tex = {};
+    let left = TEXSETS.length * 3;
+    for (const name of TEXSETS) {
+      const set = r.tex[name] = {};
+      for (const kind of ['albedo', 'normal', 'rough']) {
+        tl.load(url(`${name}-${kind}`), (tex) => {
+          tex.wrapS = tex.wrapT = T.RepeatWrapping;
+          tex.anisotropy = aniso;
+          if (kind === 'albedo') tex.colorSpace = T.SRGBColorSpace;
+          set[kind] = tex;
+          if (--left === 0) applyTextures();
+        }, undefined, () => { if (--left === 0) applyTextures(); });
+      }
+    }
+  }
+  function applyTextures() {
+    if (!r?.tex || !r.mats) return;
+    const put = (m, name, normalScale) => {
+      const t = r.tex[name];
+      if (!m || !t || !t.albedo) return;
+      m.map = t.albedo; m.normalMap = t.normal || null; m.roughnessMap = t.rough || null;
+      m.roughness = 1; m.normalScale = new T.Vector2(normalScale, normalScale);
+      m.needsUpdate = true;
+    };
+    put(r.mats.road, 'asphalt', 0.7);
+    put(r.mats.gravel, 'gravel', 1.0);
+    put(r.mats.wall, 'concrete', 0.6);
+    put(r.mats.ground, r.mats.groundTex, 0.9);
+  }
+
+  // The finishing pass, like a camera: anti-aliasing (MSAA), ambient
+  // occlusion (contact shadows, on the TV's single view), bloom (bright
+  // lights and the sun glow), filmic "AgX" tone mapping, and a soft vignette.
+  // Phones get MSAA, a lighter bloom and the tone mapping.
+  async function setupPost() {
+    try {
+      const PP = await import('../vendor/addons/postfx.js');
+      if (!r) return;
+      const renderer = r.renderer;
+      const composer = new PP.EffectComposer(renderer, { frameBufferType: T.HalfFloatType, multisampling: Math.min(4, renderer.capabilities.maxSamples || 0) });
+      // Our own first pass: draws every view (split screen) into the composer's buffer.
+      class ViewsPass extends PP.Pass {
+        constructor() { super('ViewsPass'); this.needsSwap = false; this.views = []; }
+        render(rd, inputBuffer) {
+          const pr = rd.getPixelRatio(), H2 = inputBuffer.height / pr;
+          rd.setRenderTarget(inputBuffer);
+          inputBuffer.scissorTest = true;
+          for (const v of this.views) {
+            const vx = v.cell.x * pr, vy = (H2 - v.cell.y - v.cell.h) * pr, vw = v.cell.w * pr, vh = v.cell.h * pr;
+            inputBuffer.viewport.set(vx, vy, vw, vh);
+            inputBuffer.scissor.set(vx, vy, vw, vh);
+            rd.setRenderTarget(inputBuffer);
+            v.before?.();
+            rd.render(r.scene, v.cam);
+          }
+          inputBuffer.scissorTest = false;
+          inputBuffer.viewport.set(0, 0, inputBuffer.width, inputBuffer.height);
+          inputBuffer.scissor.set(0, 0, inputBuffer.width, inputBuffer.height);
+        }
+      }
+      const views = new ViewsPass();
+      composer.addPass(views);
+      let ao = null;
+      if (!r.mobile && PP.N8AOPostPass) {
+        ao = new PP.N8AOPostPass(r.scene, r.chase, 64, 64);
+        Object.assign(ao.configuration, { aoRadius: 2.0, distanceFalloff: 1.0, intensity: 2.2, halfRes: true, depthAwareUpsampling: true, color: new T.Color(0, 0, 0) });
+        composer.addPass(ao);
+      }
+      const bloom = new PP.BloomEffect({ mipmapBlur: true, luminanceThreshold: 0.95, luminanceSmoothing: 0.25, intensity: r.mobile ? 0.45 : 0.6, radius: 0.7, resolutionScale: r.mobile ? 0.4 : 0.6 });
+      const tone = new PP.ToneMappingEffect({ mode: PP.ToneMappingMode.AGX });
+      const vignette = new PP.VignetteEffect({ offset: 0.32, darkness: 0.42 });
+      const grade = new PP.HueSaturationEffect({ saturation: 0.08 });
+      composer.addPass(new PP.EffectPass(r.chase, bloom, grade, tone, vignette));
+      renderer.toneMapping = T.NoToneMapping; // done by the effect now
+      r.fx = { composer, views, ao, bloom, aoOk: !!ao, bloomOk: true };
+      r.size = '';
+    } catch (e) { console.warn('Post-processing unavailable; drawing without it.', e); }
+  }
+
   function loadEnv() {
     const name = ENV_FOR[src.track.theme];
     if (!r.exr || !name) return;
@@ -353,7 +441,7 @@ export function gtView(src, opts = {}) {
       g.addColorStop(0, 'rgba(255,255,255,0.9)'); g.addColorStop(0.5, 'rgba(255,255,255,0.45)'); g.addColorStop(1, 'rgba(255,255,255,0)');
       x.fillStyle = g; x.fillRect(0, 0, w, w);
     }, false);
-    r.points = new T.Points(geo, new T.PointsMaterial({ size: 2.2, map: dot, vertexColors: true, transparent: true, depthWrite: false, opacity: 0.55 }));
+    r.points = new T.Points(geo, new T.PointsMaterial({ size: 1.8, map: dot, vertexColors: true, transparent: true, depthWrite: false, opacity: 0.4 }));
     r.points.frustumCulled = false;
     r.scene.add(r.points);
     r.maxParts = max;
@@ -498,7 +586,7 @@ export function gtView(src, opts = {}) {
       if (th.water && y > b.y1 - 60) h -= sm(b.y1 - 60, b.y1 + 120, y) * 14; // the shore falls away to the sea
       H[k] = h;
       pos[k * 3] = x; pos[k * 3 + 1] = h; pos[k * 3 + 2] = y;
-      uv[k * 2] = x / 18; uv[k * 2 + 1] = y / 18;
+      uv[k * 2] = x / 5; uv[k * 2 + 1] = y / 5;
       const n1 = Math.sin(x * 0.05) * Math.cos(y * 0.043) * 0.5 + 0.5;
       c.copy(grass).lerp(dry, n1 * 0.6).lerp(dark, sm(0, 1, Math.sin(x * 0.013 + y * 0.02) * 0.5 + 0.2) * 0.4);
       if (th.snow && h > 30) c.lerp(new T.Color('#f4f6fa'), sm(30, 45, h));
@@ -577,11 +665,13 @@ export function gtView(src, opts = {}) {
         },
       };
     };
-    const sec = (i) => (sections[Math.floor((((i % N) + N) % N) / SECTION)] ||= builder());
+    // Three surfaces, each in sections: asphalt (with curbs and lines), gravel traps, concrete walls.
+    const gravelSecs = [], wallSecs = [];
+    const sec = (i, list = sections) => (list[Math.floor((((i % N) + N) % N) / SECTION)] ||= builder());
     const asphalt = '#3d3f45', line = '#f4f5f7', gravel = th.gravel, runoff = new T.Color(th.grass).multiplyScalar(0.9).getStyle();
     let along = 0;
     for (let i = 0; i < N; i++) {
-      const p = P(i), q = P(i + 1), bd = sec(i), w = p.w, u0 = along / 8, u1 = (along + tr.ds) / 8;
+      const p = P(i), q = P(i + 1), bd = sec(i), w = p.w, u0 = along / 4, u1 = (along + tr.ds) / 4; // textures: 4 m a repeat
       along += tr.ds;
       const A = (s, off, up) => at(i, s * off, up), B = (s, off, up) => at(i + 1, s * off, up);
       // Tarmac in strips across the road, darker (rubbered in) along the racing line.
@@ -591,7 +681,7 @@ export function gtView(src, opts = {}) {
         const a0 = -w + (2 * w * k2) / STR, a1 = -w + (2 * w * (k2 + 1)) / STR, mid = (a0 + a1) / 2;
         const rub = Math.exp(-(((mid - (lo + lo2) / 2) / 2.2) ** 2));
         const col3 = new T.Color(asphalt).multiplyScalar(1 - 0.28 * rub).getStyle();
-        bd.quad(A(1, a0, 0.02), B(1, a0, 0.02), B(1, a1, 0.02), A(1, a1, 0.02), col3, u0, u1, (k2 * 1.8) / STR, ((k2 + 1) * 1.8) / STR);
+        bd.quad(A(1, a0, 0.02), B(1, a0, 0.02), B(1, a1, 0.02), A(1, a1, 0.02), col3, u0, u1, (a0 + w) / 4, (a1 + w) / 4);
       }
       // White edge lines.
       for (const s of [-1, 1]) bd.quad(A(s, w - 0.15, 0.035), B(s, w - 0.15, 0.035), B(s, w - 0.45, 0.035), A(s, w - 0.45, 0.035), line, u0, u1, 0, 0.1);
@@ -602,25 +692,31 @@ export function gtView(src, opts = {}) {
           const red = Math.floor(i / 2) % 2 ? '#d22b2b' : '#f2f2f2';
           bd.quad(A(s, w, 0.02), B(s, w, 0.02), B(s, w + CURB_W, 0.07), A(s, w + CURB_W, 0.07), red, u0, u1, 0, 0.2);
         }
-        // Run-off: gravel traps on the outside of fast corners, flat grass elsewhere.
+        // Run-off: gravel traps on the outside of fast corners (elsewhere the grass of the ground shows).
         const inner = w + (p.curb ? CURB_W : 0);
-        bd.quad(A(s, inner, p.curb ? 0.07 : 0.02), B(s, inner, p.curb ? 0.07 : 0.02), [P(i + 1).x + P(i + 1).nx * s * (runQ - 0.3), P(i + 1).h + 0.01, P(i + 1).y + P(i + 1).ny * s * (runQ - 0.3)],
-          [p.x + p.nx * s * (run - 0.3), p.h + 0.01, p.y + p.ny * s * (run - 0.3)], grav ? gravel : runoff, u0, u1, 0, (run - inner) / 4);
+        if (grav) {
+          sec(i, gravelSecs).quad(A(s, inner, p.curb ? 0.06 : 0.015), B(s, inner, p.curb ? 0.06 : 0.015), [P(i + 1).x + P(i + 1).nx * s * (runQ - 0.3), P(i + 1).h + 0.01, P(i + 1).y + P(i + 1).ny * s * (runQ - 0.3)],
+            [p.x + p.nx * s * (run - 0.3), p.h + 0.01, p.y + p.ny * s * (run - 0.3)], gravel, u0, u1, 0, (run - inner) / 4);
+        }
       }
     }
     // Barriers: a painted concrete wall along both sides, in panels.
     for (const s of [-1, 1]) {
       const pts = barrierLine(tr, s);
+      let wl = 0;
       for (let k = 0; k < pts.length; k++) {
         const a = pts[k], c2 = pts[(k + 1) % pts.length];
-        if (Math.hypot(c2.x - a.x, c2.y - a.y) > 12) continue;
-        const bd = sec(a.i), ha = P(a.i).h, hc = P(c2.i).h;
+        const seg = Math.hypot(c2.x - a.x, c2.y - a.y);
+        if (seg > 12) continue;
+        const wu0 = wl / 4, wu1 = (wl + seg) / 4;
+        wl += seg;
+        const bd = sec(a.i, wallSecs), ha = P(a.i).h, hc = P(c2.i).h;
         const pa = P(a.i), pc = P(c2.i);
         const panel = Math.floor(a.i / 8) % 2 ? '#e8e8ea' : (th.sunset ? '#2a64c8' : '#c8282e');
         const o = (pp, x, y, hh, out) => [x + pp.nx * s * out, hh, y + pp.ny * s * out];
-        bd.quad(o(pa, a.x, a.y, ha - 0.4, 0), o(pc, c2.x, c2.y, hc - 0.4, 0), o(pc, c2.x, c2.y, hc + BARRIER_H, 0), o(pa, a.x, a.y, ha + BARRIER_H, 0), panel, 0, 1, 0, 0.3);
-        bd.quad(o(pa, a.x, a.y, ha + BARRIER_H, 0), o(pc, c2.x, c2.y, hc + BARRIER_H, 0), o(pc, c2.x, c2.y, hc + BARRIER_H, 0.5), o(pa, a.x, a.y, ha + BARRIER_H, 0.5), '#b9bcc4', 0, 1, 0, 0.1);
-        bd.quad(o(pa, a.x, a.y, ha + BARRIER_H, 0.5), o(pc, c2.x, c2.y, hc + BARRIER_H, 0.5), o(pc, c2.x, c2.y, hc - 0.4, 0.5), o(pa, a.x, a.y, ha - 0.4, 0.5), '#8e9199', 0, 1, 0, 0.3);
+        bd.quad(o(pa, a.x, a.y, ha - 0.4, 0), o(pc, c2.x, c2.y, hc - 0.4, 0), o(pc, c2.x, c2.y, hc + BARRIER_H, 0), o(pa, a.x, a.y, ha + BARRIER_H, 0), panel, wu0, wu1, 0, 0.38);
+        bd.quad(o(pa, a.x, a.y, ha + BARRIER_H, 0), o(pc, c2.x, c2.y, hc + BARRIER_H, 0), o(pc, c2.x, c2.y, hc + BARRIER_H, 0.5), o(pa, a.x, a.y, ha + BARRIER_H, 0.5), '#b9bcc4', wu0, wu1, 0.38, 0.5);
+        bd.quad(o(pa, a.x, a.y, ha + BARRIER_H, 0.5), o(pc, c2.x, c2.y, hc + BARRIER_H, 0.5), o(pc, c2.x, c2.y, hc - 0.4, 0.5), o(pa, a.x, a.y, ha - 0.4, 0.5), '#8e9199', wu0, wu1, 0, 0.38);
       }
     }
     // Start/finish: chequered strip across the track.
@@ -639,7 +735,13 @@ export function gtView(src, opts = {}) {
       }
     }
     const roadMat = new T.MeshStandardMaterial({ vertexColors: true, map: asphaltTexture(), roughness: 0.82, metalness: 0.0, envMapIntensity: 0.5, side: T.DoubleSide });
-    for (const bs of sections) if (bs) { const m = bs.mesh(roadMat); m.receiveShadow = true; world.add(m); }
+    const gravelMat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, envMapIntensity: 0.4 });
+    const wallMat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, envMapIntensity: 0.5 });
+    for (const [list, m3] of [[sections, roadMat], [gravelSecs, gravelMat], [wallSecs, wallMat]]) {
+      for (const bs of list) if (bs) { const m = bs.mesh(m3); m.receiveShadow = true; world.add(m); }
+    }
+    r.mats = { road: roadMat, gravel: gravelMat, wall: wallMat, ground: grassMat, groundTex: th.sunset ? 'sand' : 'grass' };
+    applyTextures();
 
     // Start gantry with the five start lights.
     const s0 = P(0), w0 = tr.width / 2;
@@ -701,7 +803,11 @@ export function gtView(src, opts = {}) {
 
     // Trees, all instanced (pines, palms or cacti depending on the place).
     const trees = r.mobile ? tr.trees.filter((t, i) => i % 2 === 0) : tr.trees;
-    world.add(treeMesh(th.tree, trees));
+    r.procTrees = treeMesh(th.tree, trees);
+    world.add(r.procTrees);
+    // Photo-scanned plants and rocks replace the simple trees once they've loaded.
+    r.nature = null;
+    loadNature(tr, trees);
     world.add(trackside(tr, th));
     // The braking line (an assist, like the big racing games): green = flat out,
     // amber = at the limit, red = brake. Phones only, for drivers with the aids on.
@@ -845,6 +951,132 @@ export function gtView(src, opts = {}) {
     return m;
   }
 
+  // ---------- photo-scanned nature (Poly Haven, CC0; tools/make_nature.py) ----------
+  // Each model has a detailed near version (LOD0) and a light far version (LOD1);
+  // trees also have an "impostor" (a photo of the full tree on two crossed cards)
+  // for the distance. Every few frames each plant is moved to the right version
+  // for how far it is from the camera, with only a handful in full detail.
+  const NATURE = {
+    coast: { tree: [['island_tree_01', 1.1], ['island_tree_02', 1.25]], shrub: [['shrub_02', 1.1], ['fern_02', 2.4], ['shrub_04', 3.2]], rock: [['rock_moss_set_01', 1.5]] },
+    alpine: { tree: [['fir_sapling_medium', 1.0]], shrub: [['fern_02', 2.2], ['tree_stump_01', 1.3]], rock: [['rock_moss_set_01', 1.8]] },
+    desert: { tree: [['quiver_tree_01', 1.9], ['quiver_tree_02', 2.4], ['searsia_lucida', 1.3]], shrub: [['wild_rooibos_bush', 2.4]], rock: [['namaqualand_boulder_02', 2.2], ['namaqualand_boulder_04', 1.5]] },
+  };
+  const IMPOSTOR = { island_tree_01: 9.67, island_tree_02: 9.52, fir_sapling_medium: 28.63, quiver_tree_01: 2.82, quiver_tree_02: 1.81, searsia_lucida: 10.14 };
+  const natureCache = new Map(); // name -> Promise<{lod0: [{geo, mat}], lod1: [...], far?: tex}>
+  function natureModel(name) {
+    if (natureCache.has(name)) return natureCache.get(name);
+    const pr = (async () => {
+      const [{ GLTFLoader }, { MeshoptDecoder }] = await Promise.all([import('../vendor/addons/GLTFLoader.js'), import('../vendor/addons/meshopt_decoder.module.js')]);
+      const gl = new GLTFLoader(); gl.setMeshoptDecoder(MeshoptDecoder);
+      const g = await gl.loadAsync(new URL(`../assets/nature/${name}.glb`, import.meta.url).href);
+      g.scene.updateMatrixWorld(true);
+      const parts = (lod) => {
+        const out = [];
+        g.scene.traverse((o) => {
+          if (!o.isMesh) return;
+          let n = o; let inLod = false;
+          while (n) { if (n.name === lod) inLod = true; n = n.parent; }
+          if (!inLod) return;
+          const m = o.material;
+          // Leaves: cut out with alpha testing (no sorting), both sides lit.
+          if (m.transparent || m.alphaTest > 0 || m.map?.format === T.RGBAFormat) { m.transparent = false; m.alphaTest = 0.3; m.side = T.DoubleSide; m.alphaToCoverage = true; }
+          m.envMapIntensity = 0.6;
+          out.push({ geo: o.geometry.clone().applyMatrix4(o.matrixWorld), mat: m });
+        });
+        return out;
+      };
+      const res = { lod0: parts('LOD0'), lod1: parts('LOD1') };
+      if (IMPOSTOR[name]) {
+        res.far = await new T.TextureLoader().loadAsync(new URL(`../assets/nature/${name}-far.webp`, import.meta.url).href);
+        res.far.colorSpace = T.SRGBColorSpace;
+        res.size = IMPOSTOR[name];
+      }
+      return res;
+    })();
+    natureCache.set(name, pr);
+    return pr;
+  }
+  // Two crossed cards showing the impostor picture (front view on one, side view on the other).
+  function impostorGeo(size) {
+    const w = size / 2, h = size;
+    const a = new T.PlaneGeometry(w, h).translate(0, h / 2, 0);
+    const b = a.clone().rotateY(Math.PI / 2);
+    const uvA = a.attributes.uv, uvB = b.attributes.uv;
+    for (let i = 0; i < uvA.count; i++) { uvA.setX(i, uvA.getX(i) * 0.5); uvB.setX(i, 0.5 + uvB.getX(i) * 0.5); }
+    return merge([{ geo: a }, { geo: b }]);
+  }
+  async function loadNature(tr, spots) {
+    const set = NATURE[tr.theme];
+    if (!set) return;
+    try {
+      const kinds = [['tree', 0.55], ['shrub', 0.85], ['rock', 1.01]];
+      const plan = new Map(); // model name -> spots
+      for (const sp of spots) {
+        const kind = kinds.find(([, lim]) => sp.r < lim)[0];
+        const list = set[kind];
+        const [name, scale] = list[Math.floor(((sp.r * 7.13) % 1) * list.length)];
+        if (!plan.has(name)) plan.set(name, { scale, kind, spots: [] });
+        plan.get(name).spots.push(sp);
+      }
+      const models = await Promise.all([...plan.keys()].map((n) => natureModel(n)));
+      if (!r || r.trackKey !== tr) return;
+      const group = new T.Group();
+      const entries = [...plan.entries()].map(([name, info], i) => {
+        const m = models[i], n = info.spots.length;
+        const inst = (parts, shadow) => parts.map(({ geo, mat }) => { const im = new T.InstancedMesh(geo, mat, n); im.count = 0; im.castShadow = shadow; im.receiveShadow = true; im.frustumCulled = false; group.add(im); return im; });
+        const e = {
+          name, kind: info.kind, lod0: inst(m.lod0, true), lod1: inst(m.lod1, false),
+          far: m.far ? (() => { const im = new T.InstancedMesh(impostorGeo(m.size), new T.MeshBasicMaterial({ map: m.far, alphaTest: 0.18, alphaToCoverage: true, side: T.DoubleSide, color: 0xd8d8d8 }), n); im.count = 0; im.frustumCulled = false; group.add(im); return im; })() : null,
+          mats: info.spots.map((sp) => {
+            const d = new T.Object3D();
+            d.position.set(sp.x, groundAt(sp.x, sp.y) - 0.05, sp.y);
+            d.rotation.y = sp.r * 40;
+            d.scale.setScalar(info.scale * (0.8 + sp.s * 0.35));
+            d.updateMatrix();
+            return { m: d.matrix.clone(), x: sp.x, y: sp.y };
+          }),
+        };
+        return e;
+      });
+      r.world.add(group);
+      r.procTrees.visible = false;
+      r.nature = { entries, group, lastAt: -1e9, lastPos: null };
+    } catch (e) { console.warn('Nature models unavailable; keeping the simple trees.', e); }
+  }
+  // Put every plant in the right version for its distance from the nearest camera.
+  function updateNature(cams) {
+    const nat = r.nature;
+    if (!nat || !cams.length) return;
+    const now = performance.now();
+    const p0 = cams[0].position;
+    if (now - nat.lastAt < 180 && nat.lastPos && nat.lastPos.distanceTo(p0) < 6) return;
+    nat.lastAt = now; nat.lastPos = p0.clone();
+    const NEAR = r.mobile ? 34 : 55, MID = r.mobile ? 110 : 150, FAR = r.mobile ? 700 : 1000;
+    const capNear = r.mobile ? 6 : 14;
+    for (const e of nat.entries) {
+      const ds = e.mats.map((it, i) => {
+        let d = Infinity;
+        for (const c of cams) d = Math.min(d, Math.hypot(c.position.x - it.x, c.position.z - it.y));
+        return [d, i];
+      }).sort((a, b) => a[0] - b[0]);
+      // Trees: full detail close up, the impostor photo everywhere else.
+      // Rocks: full detail (they're cheap). Shrubs: full detail near, left out far away.
+      const rocky = e.kind === 'rock';
+      const cap = e.far ? capNear : rocky ? (r.mobile ? 30 : 60) : (r.mobile ? 12 : 28);
+      const reach = e.far ? NEAR : rocky ? MID * 2 : MID * 0.6;
+      let n0 = 0, n1 = 0, nf = 0;
+      for (const [d, i] of ds) {
+        const m = e.mats[i].m;
+        if (d < reach && n0 < cap) { for (const im of e.lod0) im.setMatrixAt(n0, m); n0++; }
+        else if (e.far && d < FAR) { e.far.setMatrixAt(nf++, m); }
+      }
+      void n1;
+      for (const im of e.lod0) { im.count = n0; im.instanceMatrix.needsUpdate = true; }
+      for (const im of e.lod1) { im.count = n1; im.instanceMatrix.needsUpdate = true; }
+      if (e.far) { e.far.count = nf; e.far.instanceMatrix.needsUpdate = true; }
+    }
+  }
+
   function treeMesh(kind, list) {
     let geo;
     if (kind === 'pine') {
@@ -963,14 +1195,14 @@ export function gtView(src, opts = {}) {
       // Brake lights.
       const braking = (p.brake || 0) > 0.1;
       if (k.lightMat) k.lightMat.color.setScalar(braking ? 1.8 : 0.9);
-      if (k.tail) k.tail.emissiveIntensity = braking ? 5 : 1.2;
+      if (k.tail) k.tail.emissiveIntensity = braking ? 3 : 0.8;
       k.group.updateMatrixWorld();
       // Light glows: brake lights flare when braking; headlights on at sunset.
       const wv = new T.Vector3();
       const lp = (lx, ly, lz) => wv.set(lx, ly, lz).applyMatrix4(k.body.matrixWorld);
       for (const z of [0.5, -0.5]) {
         lp(-2.25, 0.74, z);
-        const b2 = braking ? 1 : 0.18;
+        const b2 = (braking ? 0.55 : 0.1) * (r.fx ? 0.6 : 1); // bloom adds its own glow
         glow(wv.x, wv.y, wv.z, 1 * b2, 0.08 * b2, 0.05 * b2);
         if (night) { lp(2.2, 0.55, z * 1.1); glow(wv.x, wv.y, wv.z, 0.9, 0.85, 0.7); }
       }
@@ -1009,7 +1241,7 @@ export function gtView(src, opts = {}) {
           k.skid[n] = [a1, b1];
         }
       } else k.skid = [null, null];
-      if (off && Math.abs(u) > 5 && Math.random() < 0.6) fx2(rear(Math.random() < 0.5 ? -1 : 1), c.surf === 'gravel' ? (THEMES[tr.theme]?.gravel || '#c8b48a') : '#8a7a50', 0.8);
+      if (off && Math.abs(u) > 5 && Math.random() < 0.25) fx2(rear(Math.random() < 0.5 ? -1 : 1), c.surf === 'gravel' ? (THEMES[tr.theme]?.gravel || '#c8b48a') : '#8a7a50', 0.8);
     }
     for (const [id, k] of r.cars) if (!seen.has(id)) { k.group.visible = false; } else k.group.visible = true;
     r.wheels.count = wn; r.wheels.instanceMatrix.needsUpdate = true;
@@ -1325,7 +1557,10 @@ export function gtView(src, opts = {}) {
     const avg = r.frameTimes.reduce((a, b) => a + b, 0) / r.frameTimes.length;
     r.frameTimes.length = 0;
     let next = r.ratio;
-    if (avg > 0.024 && r.shadowsOk) { r.shadowsOk = false; return; } // shadows go first
+    // Slow frames: give up the extras one at a time, then resolution.
+    if (avg > 0.024 && r.fx?.aoOk) { r.fx.aoOk = false; return; }
+    if (avg > 0.024 && r.shadowsOk) { r.shadowsOk = false; return; }
+    if (avg > 0.024 && r.fx?.bloomOk) { r.fx.bloomOk = false; return; }
     if (avg > 0.024) next = Math.max(0.6, r.ratio * 0.85);
     else if (avg < 0.0175 && r.ratio < r.maxRatio) next = Math.min(r.maxRatio, r.ratio * 1.08);
     if (Math.abs(next - r.ratio) > 0.02) { r.ratio = next; r.renderer.setPixelRatio(next); r.size = ''; }
@@ -1337,7 +1572,7 @@ export function gtView(src, opts = {}) {
     setCam(mode) { if (r) r.camMode = mode % 4; },
     get camMode() { return r ? r.camMode : 0; },
     update() {},
-    stats() { return r ? { calls: r.renderer.info.render.calls, tris: r.renderer.info.render.triangles, ratio: r.ratio } : null; },
+    stats() { return r ? { calls: r.renderer.info.render.calls, tris: r.renderer.info.render.triangles, ratio: r.ratio, fx: !!r.fx, proc: r.procTrees?.visible, nature: r.nature ? r.nature.entries.map((e) => [e.name, e.lod0[0]?.count, e.lod1[0]?.count, e.far?.count ?? '-', e.mats.length]) : null } : null; },
     draw(ctx, W, H, t) {
       const dt = Math.min(0.1, Math.max(0, t - lastT));
       lastT = t;
@@ -1349,7 +1584,11 @@ export function gtView(src, opts = {}) {
       }
       if (r.trackKey !== src.track) buildCircuit();
       const key = `${W}x${H}`;
-      if (r.size !== key) { r.renderer.setSize(W, H, false); r.canvas.style.width = W + 'px'; r.canvas.style.height = H + 'px'; r.size = key; }
+      if (r.size !== key) {
+        r.renderer.setSize(W, H, false);
+        r.fx?.composer.setSize(W, H, false);
+        r.canvas.style.width = W + 'px'; r.canvas.style.height = H + 'px'; r.size = key;
+      }
       adapt(dt);
       ctx.clearRect(0, 0, W, H);
       const racers = [...src.players.values()].filter((p) => p.inRace);
@@ -1401,10 +1640,21 @@ export function gtView(src, opts = {}) {
         }
         cam.aspect = v.cell.w / v.cell.h;
         cam.updateProjectionMatrix();
+        v.cam = cam;
+        if (r.fx) continue; // drawn by the finishing pass below
         r.renderer.setViewport(v.cell.x, H - v.cell.y - v.cell.h, v.cell.w, v.cell.h);
         r.renderer.setScissor(v.cell.x, H - v.cell.y - v.cell.h, v.cell.w, v.cell.h);
-        // Hide a car's own blob shadow artefacts in the bonnet cam: nothing special needed.
         r.renderer.render(r.scene, cam);
+      }
+      if (r.fx) {
+        const fx = r.fx;
+        fx.views.views = views;
+        // Ambient occlusion needs a single camera: the TV's one-view screens only.
+        if (fx.ao) { fx.ao.enabled = fx.aoOk && views.length === 1; if (fx.ao.enabled) fx.ao.camera = views[0].cam; }
+        fx.bloom.blendMode.opacity.value = fx.bloomOk ? 1 : 0;
+        r.renderer.setScissorTest(false);
+        fx.composer.render(dt);
+        r.renderer.setScissorTest(true);
       }
       // 2D layer on top.
       for (const v of views) if (v.p && src.phase !== 'lobby') hudCar(ctx, { ...v.cell, y: v.cell.y + (phone ? 0 : 0), h: v.cell.h }, v.p, order, t);
@@ -1413,6 +1663,7 @@ export function gtView(src, opts = {}) {
         if (views.length > 1) { ctx.fillStyle = '#000'; for (const v of views) { ctx.fillRect(v.cell.x, v.cell.y, v.cell.w, 2); ctx.fillRect(v.cell.x, v.cell.y, 2, v.cell.h); } }
       }
       lightsHud(ctx, W, H);
+      updateNature(views.map((v) => v.cam).filter(Boolean));
       void top;
     },
     dispose() {
