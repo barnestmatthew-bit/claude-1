@@ -267,8 +267,9 @@ export function gtView(src, opts = {}) {
       const bloom = new PP.BloomEffect({ mipmapBlur: true, luminanceThreshold: 0.95, luminanceSmoothing: 0.25, intensity: r.mobile ? 0.45 : 0.6, radius: 0.7, resolutionScale: r.mobile ? 0.4 : 0.6 });
       const tone = new PP.ToneMappingEffect({ mode: PP.ToneMappingMode.AGX });
       const vignette = new PP.VignetteEffect({ offset: 0.32, darkness: 0.42 });
-      const grade = new PP.HueSaturationEffect({ saturation: 0.08 });
-      composer.addPass(new PP.EffectPass(r.chase, bloom, grade, tone, vignette));
+      const grade = new PP.HueSaturationEffect({ saturation: 0.2 });
+      const contrast = new PP.BrightnessContrastEffect({ brightness: 0.0, contrast: 0.1 });
+      composer.addPass(new PP.EffectPass(r.chase, bloom, tone, grade, contrast, vignette));
       renderer.toneMapping = T.NoToneMapping; // done by the effect now
       r.fx = { composer, views, ao, bloom, aoOk: !!ao, bloomOk: true };
       r.size = '';
@@ -517,7 +518,7 @@ export function gtView(src, opts = {}) {
         float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
           return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
-        void main(){ float h = max(vd.y, 0.0); vec3 c = mix(hor, zen, pow(h, 0.55));
+        void main(){ float h = max(vd.y, 0.0); vec3 c = mix(hor, zen * 0.85, pow(h, 0.45));
           float s = max(dot(vd, sun), 0.0); c += glow * (pow(s, 600.0) * 4.0 + pow(s, 12.0) * 0.35);
           // Clouds: a few octaves of value noise on the sky dome.
           if (vd.y > 0.0) {
@@ -589,6 +590,10 @@ export function gtView(src, opts = {}) {
       uv[k * 2] = x / 5; uv[k * 2 + 1] = y / 5;
       const n1 = Math.sin(x * 0.05) * Math.cos(y * 0.043) * 0.5 + 0.5;
       c.copy(grass).lerp(dry, n1 * 0.6).lerp(dark, sm(0, 1, Math.sin(x * 0.013 + y * 0.02) * 0.5 + 0.2) * 0.4);
+      // Broad meadow variation, and worn, sun-bleached grass just off the track.
+      const broad = Math.sin(x * 0.004 + 2.1) * Math.cos(y * 0.0053 - 0.7) * 0.5 + Math.sin(x * 0.011 - y * 0.008) * 0.25;
+      c.multiplyScalar(0.92 + broad * 0.16);
+      if (d < edge + 14) c.lerp(new T.Color(th.gravel), (1 - sm(edge - 2, edge + 14, d)) * 0.35 * (0.6 + 0.4 * Math.sin(x * 0.07 + y * 0.05)));
       if (th.snow && h > 30) c.lerp(new T.Color('#f4f6fa'), sm(30, 45, h));
       if (th.water && h < -1) c.set('#d8c79a'); // beach
       col[k * 3] = c.r; col[k * 3 + 1] = c.g; col[k * 3 + 2] = c.b;
