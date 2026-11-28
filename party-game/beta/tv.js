@@ -5,6 +5,7 @@
 import * as brawl from './games/brawl.js';
 import * as race from './games/race.js';
 import * as race3d from './games/race3d.js';
+import * as fps from './games/fps.js';
 import { COLORS } from './games/brawl-rules.js';
 import { Sfx } from './sfx.js';
 import { RoomManager } from './rooms.js';
@@ -13,7 +14,7 @@ import { setupStick, setupDash, keepAwake } from './pad.js';
 import { esc } from './fx.js';
 import qrcode from './vendor/qrcode.mjs';
 
-const GAMES = [brawl, race, race3d];
+const GAMES = [brawl, race, race3d, fps];
 
 // The work-in-progress copy labels itself, so nobody mixes it up with the live game.
 if (location.pathname.includes('/beta/')) document.body.classList.add('is-beta');
@@ -229,7 +230,7 @@ async function onMessage(m) {
       renderLobby(); syncPhones();
       break;
     }
-    case 'in': game.input(m.id, m.x, m.y); break;
+    case 'in': game.input(m.id, m.x, m.y, m); break; // m may carry more (look, trigger)
     case 'dash': press(m.id); break; // the action button
     case 'start': if (m.id === vipId()) tryStart(); break;
     case 'again': if (m.id === vipId() && game.phase === 'matchover') tryStart(); break;

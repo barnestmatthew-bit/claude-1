@@ -201,7 +201,13 @@ function render() {
   $('me-status').className = `status ${me.badgeClass || ''}`;
   // The controls adapt to the game: stick label and what the button does.
   const steer = me.game.stick === 'steer';
+  const fps = me.game.stick === 'fps';
   $('pad').classList.toggle('steer', steer);
+  $('pad').classList.toggle('fps', fps);
+  $('look-zone').classList.toggle('hidden', !fps);
+  $('aim-btn').classList.toggle('hidden', !fps || !tiltSupported);
+  if (!fps && gyro.on) toggleGyro();
+  if (!fps) fireHeld = false;
   $('wheel').classList.toggle('hidden', !steer);
   $('brake').classList.toggle('hidden', !me.game.brake);
   $('tilt-btn').classList.toggle('hidden', !steer || !tiltSupported);
@@ -251,7 +257,7 @@ let brakeHeld = false;
 const brakeBtn = $('brake');
 brakeBtn.addEventListener('pointerdown', (e) => {
   e.preventDefault();
-  brakeBtn.setPointerCapture(e.pointerId);
+  try { brakeBtn.setPointerCapture(e.pointerId); } catch { /* not a real touch */ }
   brakeHeld = true;
   brakeBtn.classList.add('pressed');
   navigator.vibrate?.(10);
@@ -329,19 +335,103 @@ function povFrame(now) {
 }
 $('pov-btn').addEventListener('click', () => setPov(!povOn));
 
+// ---------- first-person games: look pad, triggers, gyro aim, volume key ----------
+const LOOK_SENS = 0.006;        // radians per pixel dragged
+const look = { dx: 0, dy: 0 };  // look change not yet sent
+let fireHeld = false, lastFire = false;
+{
+  const zone = $('look-zone');
+  let id = null, lx = 0, ly = 0;
+  zone.addEventListener('pointerdown', (e) => {
+    if (e.target.classList.contains('trigger') || id !== null) return;
+    id = e.pointerId; lx = e.clientX; ly = e.clientY;
+    zone.setPointerCapture(e.pointerId);
+  });
+  zone.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== id) return;
+    look.dx += (e.clientX - lx) * LOOK_SENS;
+    look.dy -= (e.clientY - ly) * LOOK_SENS; // drag up = look up
+    lx = e.clientX; ly = e.clientY;
+  });
+  const end = (e) => { if (e.pointerId === id) id = null; };
+  zone.addEventListener('pointerup', end);
+  zone.addEventListener('pointercancel', end);
+}
+// Triggers: hold to keep firing.
+for (const btn of [$('trigger'), $('trigger2')]) {
+  btn.addEventListener('pointerdown', (e) => {
+    e.preventDefault(); e.stopPropagation();
+    try { btn.setPointerCapture(e.pointerId); } catch { /* not a real touch */ }
+    btn.classList.add('pressed');
+    fireHeld = true;
+    navigator.vibrate?.(8);
+    pushInput(true);
+  });
+  for (const ev of ['pointerup', 'pointercancel']) btn.addEventListener(ev, () => {
+    btn.classList.remove('pressed');
+    fireHeld = $('trigger').classList.contains('pressed') || $('trigger2').classList.contains('pressed');
+    pushInput(true);
+  });
+}
+// The volume-up key as a trigger, on the few devices that let a web page see it
+// (most phones keep the volume keys to themselves).
+const isVolumeUp = (e) => e.key === 'AudioVolumeUp' || e.code === 'AudioVolumeUp' || e.keyCode === 175 || e.keyCode === 24;
+addEventListener('keydown', (e) => { if (isVolumeUp(e) && me?.game?.stick === 'fps') { e.preventDefault(); fireHeld = true; pushInput(true); } }, true);
+addEventListener('keyup', (e) => { if (isVolumeUp(e) && me?.game?.stick === 'fps') { e.preventDefault(); fireHeld = false; pushInput(true); } }, true);
+// Gyro aim: turn and tilt the phone to look around.
+const gyro = { on: false };
+function onGyro(e) {
+  const rr = e.rotationRate;
+  if (!gyro.on || !rr || rr.alpha == null) return;
+  const dt = Math.min(0.1, (e.interval || 16) > 1 ? (e.interval || 16) / 1000 : e.interval || 0.016);
+  const rad = Math.PI / 180;
+  const ang = screen.orientation?.angle ?? window.orientation ?? 0;
+  let yaw, pitch; // rates: + = turn right, + = look up
+  if (ang === 90) { yaw = -rr.beta; pitch = -rr.gamma; }
+  else if (ang === 270 || ang === -90) { yaw = rr.beta; pitch = rr.gamma; }
+  else { yaw = -rr.gamma; pitch = rr.beta; }
+  look.dx += yaw * rad * dt;
+  look.dy += pitch * rad * dt;
+}
+async function toggleGyro() {
+  if (gyro.on) { gyro.on = false; removeEventListener('devicemotion', onGyro); $('aim-btn').classList.remove('on'); return; }
+  try {
+    if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
+      if (await DeviceMotionEvent.requestPermission() !== 'granted') throw new Error('denied');
+    }
+  } catch {
+    showMsg('Motion not allowed', 'Allow motion access for this site to aim by moving the phone.', { label: 'OK', onClick: () => render() });
+    return;
+  }
+  gyro.on = true;
+  addEventListener('devicemotion', onGyro);
+  $('aim-btn').classList.add('on');
+  navigator.vibrate?.(20);
+}
+$('aim-btn').addEventListener('click', toggleGyro);
+
 // Keyboard (for testing on a computer): WASD/arrows + space, B to brake.
 const keys = new Set();
 const kb = { x: 0, y: 0 };
 addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT') return;
-  if (e.code === 'Space') { if (!e.repeat) send({ t: 'dash' }); e.preventDefault(); return; }
+  if (e.code === 'Space') {
+    if (me?.game?.stick === 'fps') { fireHeld = true; } else if (!e.repeat) send({ t: 'dash' });
+    e.preventDefault(); return;
+  }
   keys.add(e.code); keyStick();
 });
-addEventListener('keyup', (e) => { keys.delete(e.code); keyStick(); });
+addEventListener('keyup', (e) => {
+  if (e.code === 'Space' && me?.game?.stick === 'fps') fireHeld = false;
+  keys.delete(e.code); keyStick();
+});
 function keyStick() {
   const k = (...c) => c.some((x) => keys.has(x));
-  kb.x = (k('KeyD', 'ArrowRight') ? 1 : 0) - (k('KeyA', 'ArrowLeft') ? 1 : 0);
-  kb.y = (k('KeyS', 'ArrowDown', 'KeyB') ? 1 : 0) - (k('KeyW', 'ArrowUp') ? 1 : 0);
+  const fps = me?.game?.stick === 'fps';
+  kb.x = (k('KeyD', ...(fps ? [] : ['ArrowRight'])) ? 1 : 0) - (k('KeyA', ...(fps ? [] : ['ArrowLeft'])) ? 1 : 0);
+  kb.y = (k('KeyS', 'KeyB', ...(fps ? [] : ['ArrowDown'])) ? 1 : 0) - (k('KeyW', ...(fps ? [] : ['ArrowUp'])) ? 1 : 0);
+  kb.lookX = fps ? (k('ArrowRight') ? 1 : 0) - (k('ArrowLeft') ? 1 : 0) : 0;
+  kb.lookY = fps ? (k('ArrowUp') ? 1 : 0) - (k('ArrowDown') ? 1 : 0) : 0;
 }
 
 // Current steering/brake from whichever control is in use.
@@ -360,7 +450,15 @@ function pushInput(force = false) {
   const x = Math.round(sx * 100) / 100, y = Math.round(sy * 100) / 100;
   const key = `${x},${y}`;
   const now = performance.now();
-  if (force || key !== lastSent || now - lastAt > 500) {
+  if (me?.game?.stick === 'fps') {
+    look.dx += (kb.lookX || 0) * 0.05; look.dy += (kb.lookY || 0) * 0.04;
+    const moved = Math.abs(look.dx) > 1e-4 || Math.abs(look.dy) > 1e-4;
+    if (force || moved || key !== lastSent || fireHeld !== lastFire || now - lastAt > 500) {
+      send({ t: 'in', x, y, lx: Math.round(look.dx * 1000) / 1000, ly: Math.round(look.dy * 1000) / 1000, f: fireHeld });
+      look.dx = 0; look.dy = 0;
+      lastSent = key; lastAt = now; lastFire = fireHeld;
+    }
+  } else if (force || key !== lastSent || now - lastAt > 500) {
     send({ t: 'in', x, y });
     lastSent = key; lastAt = now;
   }

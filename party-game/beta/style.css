@@ -174,3 +174,15 @@ body.in-lobby .local-pad { display: none; }
 .pad.pov .dash-btn { opacity: 0.78; }
 .pad.pov .brake-btn { opacity: 0.7; }
 .pad-msg { z-index: 5; }
+
+/* ---------- First-person controller: move stick, look pad, triggers ---------- */
+.look-zone { flex: 1.2; position: relative; display: flex; align-items: center; justify-content: center; touch-action: none; }
+.pad.fps .action-zone { display: none; }
+.pad.fps .stick-zone { flex: 1; }
+.trigger { position: absolute; font: inherit; font-weight: 900; font-size: 20px; color: #fff; border: 0; touch-action: none;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--me) 80%, #fff), var(--me)); box-shadow: 0 6px 0 color-mix(in srgb, var(--me) 45%, #000); }
+/* The main trigger sits on the top-right edge, under your index finger, like a shoulder button. */
+#trigger { top: 0; right: 0; width: 46%; height: 42%; border-radius: 0 0 0 40px; }
+#trigger2 { bottom: 6%; right: 5%; width: min(22vw, 34vh, 130px); aspect-ratio: 1; border-radius: 50%; font-size: 16px; }
+.trigger.pressed { transform: translateY(4px); box-shadow: 0 1px 0 color-mix(in srgb, var(--me) 45%, #000); filter: brightness(1.2); }
+.look-zone .zone-label { position: absolute; left: 12%; bottom: 10%; }

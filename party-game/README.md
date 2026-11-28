@@ -45,6 +45,18 @@ Leaders get more defensive items; the back of the pack gets missiles, shockwaves
 A shield also saves you from a missile or mine. Orange boost pads (handy before jumps) give a
 free speed burst. The overhead view follows the pack. Results show finish times and best laps.
 
+### 🎨 Paint Blasters (in beta)
+A first-person paintball arena, split-screen on the TV like the 3D racer. Left thumb moves,
+drag on the right half of the phone to look (or tap **📱 Aim** and point the phone), and hold
+the **FIRE** trigger: there's a big one on the top-right edge where your index finger rests, and
+a second one for your thumb. Three hits splat someone; you respawn after 3 seconds somewhere
+quiet, untouchable for a moment. Paint stays on the walls and floor. Pickups: ⚡ rapid fire,
+🔱 triple shot, ❤️ health. First to 10 splats, or the leader after 3 minutes, wins.
+
+About the volume button: web pages can't normally read a phone's volume buttons (the phone
+keeps them for the volume), so the trigger is on screen. If a device does pass the volume-up
+key to the page (some Bluetooth camera remotes and Android setups), it works as the trigger too.
+
 ### 🎥 Turbo Tumble 3D (in beta)
 The same race from behind your own kart, with the TV split into a view per player: top and bottom for
 2, quarters for 3–4 (the spare quarter shows the whole track), and smaller views for up to 8.

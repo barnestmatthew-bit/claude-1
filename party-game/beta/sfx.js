@@ -94,5 +94,8 @@ export class Sfx {
     else { this.noise(0.7, 0.5, 400); this.tone(120, 0.6, { type: 'sawtooth', vol: 0.25, slide: 0.4 }); }
   }
   respawn() { [400, 600, 900].forEach((f, i) => this.tone(f, 0.12, { type: 'sine', vol: 0.15, delay: i * 0.06 })); }
+  pew(triple) { this.tone(triple ? 900 : 1200, 0.09, { type: 'square', vol: 0.08, slide: 0.35 }); this.noise(0.05, 0.12, 3000); }
+  splatHit() { this.noise(0.12, 0.3, 1200); this.tone(260, 0.1, { type: 'sine', vol: 0.2, slide: 0.6 }); }
+  splatKO() { this.noise(0.4, 0.45, 700); [500, 380, 260].forEach((f, i) => this.tone(f, 0.15, { type: 'triangle', vol: 0.2, delay: i * 0.07 })); }
   fanfare() { [523, 659, 784, 1047, 784, 1047].forEach((f, i) => this.tone(f, 0.35, { type: 'square', vol: 0.12, delay: i * 0.14 })); }
 }
