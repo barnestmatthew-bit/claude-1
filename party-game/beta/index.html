@@ -23,22 +23,33 @@
 </form>
 
 <div id="pad" class="screen pad hidden">
+  <canvas id="pov2d" class="pov2d hidden"></canvas>
   <header class="pad-top">
     <span id="me-dot" class="dot"></span>
     <span id="me-name"></span>
     <span id="me-score" class="muted"></span>
+    <span class="spacer"></span>
+    <button id="tilt-btn" class="chip hidden" title="Steer by tilting the phone">📱 Tilt</button>
+    <button id="pov-btn" class="chip hidden" title="Show your own driver view on this phone">👁 My view</button>
     <span id="me-status" class="status"></span>
     <span id="route" class="route"></span>
   </header>
   <div class="pad-body">
     <div id="stick-zone" class="stick-zone">
       <div id="stick-base" class="stick-base"><div id="stick-knob" class="stick-knob"></div></div>
+      <svg id="wheel" class="wheel hidden" viewBox="-50 -50 100 100" aria-hidden="true">
+        <circle r="44" class="rim"/><circle r="10" class="hub"/>
+        <path d="M -42 4 L -10 4 M 10 4 L 42 4 M 0 10 L 0 42" class="spoke"/>
+        <rect x="-5" y="-48" width="10" height="9" rx="2" class="mark"/>
+      </svg>
       <span class="zone-label"><span id="stick-label">MOVE</span><br><small id="stick-hint">drag anywhere here</small></span>
     </div>
-    <div class="dash-zone">
+    <div class="action-zone">
       <button id="dash" class="dash-btn"><svg viewBox="0 0 100 100" class="cool"><circle id="cool-ring" cx="50" cy="50" r="46"/></svg><span id="btn-label">DASH</span></button>
+      <button id="brake" class="brake-btn hidden">BRAKE</button>
     </div>
   </div>
+  <div id="rotate-hint" class="rotate-hint">↻ Turn your phone sideways</div>
 
   <div id="msg" class="pad-msg hidden">
     <div id="msg-title" class="msg-title"></div>

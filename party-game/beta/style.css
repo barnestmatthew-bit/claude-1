@@ -136,3 +136,41 @@ body.in-lobby .local-pad { display: none; }
 .progress { color: var(--accent2); min-height: 1.2em; margin: 0; font-weight: 700; }
 .detail { color: var(--muted); font-size: 12px; margin: 0; min-height: 1em; }
 .gl-view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+
+/* ---------- Phone controller, landscape-first ---------- */
+.pad-top { position: relative; z-index: 2; gap: 8px; padding: 8px 12px; font-size: 16px; }
+.pad-top .spacer { flex: 1; }
+.pad-top .status { margin-left: 0; }
+.chip { font: inherit; font-size: 13px; font-weight: 800; color: var(--text); background: #2c2856; border: 2px solid transparent; border-radius: 99px; padding: 5px 10px; }
+.chip.on { border-color: var(--me); background: color-mix(in srgb, var(--me) 35%, #1b1838); }
+.pad-body { position: relative; z-index: 1; }
+.action-zone { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4vh; }
+.pad.steer .action-zone { flex-direction: row; gap: 5vw; }
+.pad.steer .dash-btn { width: min(34vw, 52vh, 200px); }
+.brake-btn { font: inherit; font-weight: 900; font-size: 18px; color: #fff; width: min(20vw, 34vh, 120px); aspect-ratio: 1; border-radius: 24px; border: 0;
+  background: linear-gradient(180deg, #5a5f73, #3a3e4e); box-shadow: 0 7px 0 #22252f; touch-action: none; }
+.brake-btn.pressed { transform: translateY(6px); box-shadow: 0 1px 0 #22252f; background: linear-gradient(180deg, #ff6b6b, #c43c3c); }
+.wheel { position: absolute; width: min(46vh, 34vw, 240px); height: min(46vh, 34vw, 240px); pointer-events: none; transition: opacity 0.2s; }
+.wheel .rim { fill: none; stroke: var(--me); stroke-width: 8; opacity: 0.85; }
+.wheel .hub { fill: var(--me); opacity: 0.7; }
+.wheel .spoke { stroke: var(--me); stroke-width: 6; stroke-linecap: round; opacity: 0.7; }
+.wheel .mark { fill: #fff; }
+.pad.steer .stick-base { display: none; }
+.pad.steer .zone-label { position: absolute; bottom: 8%; }
+.rotate-hint { display: none; position: absolute; top: 56px; left: 50%; transform: translateX(-50%); z-index: 3; background: #ffd23f; color: #000; font-weight: 800; padding: 6px 14px; border-radius: 99px; font-size: 14px; pointer-events: none; }
+@media (orientation: portrait) {
+  .pad.steer .rotate-hint { display: block; }
+  .pad-body { flex-direction: column; }
+  .stick-zone { border-right: 0; border-bottom: 1px dashed #2f2b5c; }
+}
+/* My view: the 3D driver view fills the phone behind the controls. */
+.pov2d { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; }
+.pad .gl-view { z-index: 0; }
+.pad.pov { background: #000; }
+.pad.pov .pad-top { background: rgba(10, 9, 24, 0.55); border-bottom-color: transparent; }
+.pad.pov .stick-zone { border: 0; }
+.pad.pov .zone-label { display: none; }
+.pad.pov .wheel { opacity: 0.45; }
+.pad.pov .dash-btn { opacity: 0.78; }
+.pad.pov .brake-btn { opacity: 0.7; }
+.pad-msg { z-index: 5; }

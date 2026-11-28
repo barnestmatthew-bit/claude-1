@@ -51,6 +51,20 @@ function removeFromRoster(id) {
   game.removePlayer(id);
 }
 
+// Phones showing their own driver view: id -> {every (ms), last, names}.
+const povWatch = new Map();
+function streamPov(now) {
+  if (!povWatch.size || !game.snapshot || game.phase === 'lobby') return;
+  let plain = null, named = null;
+  for (const [id, w] of povWatch) {
+    if (now - w.last < w.every) continue;
+    w.last = now;
+    const withNames = now - w.names > 2000;
+    if (withNames) w.names = now;
+    toPhone(id, withNames ? (named ||= game.snapshot(true)) : (plain ||= game.snapshot(false)));
+  }
+}
+
 // ---------- the current game ----------
 const popups = [];
 let shake = 0;
@@ -208,6 +222,7 @@ async function onMessage(m) {
       break;
     }
     case 'leave': {
+      povWatch.delete(m.id);
       const p = roster.get(m.id);
       if (p) { p.connected = false; game.setConnected(m.id, false); }
       leftAt.set(m.id, performance.now());
@@ -220,6 +235,10 @@ async function onMessage(m) {
     case 'again': if (m.id === vipId() && game.phase === 'matchover') tryStart(); break;
     case 'lobby': if (m.id === vipId() && game.phase === 'matchover') toLobby(); break;
     case 'pick': if (m.id === vipId()) pickGame(m.game); break;
+    case 'pov': // a phone wants (or no longer wants) its own driver view
+      if (m.on) povWatch.set(m.id, { every: 1000 / Math.min(20, Math.max(4, Number(m.rate) || 12)), last: 0, names: 0 });
+      else povWatch.delete(m.id);
+      break;
   }
 }
 
@@ -250,7 +269,8 @@ function syncPhones() {
     const st = phase === 'lobby' || phase === 'matchover' ? {} : game.status(p.id) || {};
     api.toPhone(p.id, {
       t: 'you', name: p.name, color: p.color, vip: p.id === vip, phase,
-      game: { id: meta.id, name: meta.name, emoji: meta.emoji, stick: meta.stick, stickLabel: meta.stickLabel, stickHint: meta.stickHint },
+      id: p.id,
+      game: { id: meta.id, name: meta.name, emoji: meta.emoji, stick: meta.stick, stickLabel: meta.stickLabel, stickHint: meta.stickHint, pov: !!meta.pov, brake: meta.stick === 'steer' },
       games: GAMES.map((m) => ({ id: m.meta.id, name: m.meta.name, emoji: m.meta.emoji })),
       button: st.button || meta.button, buttonOff: !!st.buttonOff,
       score: st.score || '', badge: st.badge || (phase === 'lobby' && p.id === vip ? 'VIP' : ''), badgeClass: st.badgeClass || '',
@@ -381,6 +401,7 @@ function frame(now) {
   last = now;
   if (localId !== null) game.input(localId, localStick.x, localStick.y);
   game.update(dt);
+  streamPov(now);
 
   for (const p of popups) p.t -= dt * 0.8;
   while (popups.length && popups[0].t <= 0) popups.shift();

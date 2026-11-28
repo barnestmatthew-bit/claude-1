@@ -22,6 +22,7 @@ let conn = null;
 let joined = null;   // {name, code} once we've pressed JOIN
 let seated = false;  // the TV accepted us at least once
 let me = null;       // latest 'you' state from the TV
+let myId = null;     // our player id in this room
 let hostHere = true;
 let connecting = false;
 
@@ -137,6 +138,8 @@ function onMessage(m) {
   switch (m.t) {
     case 'joined':
       progress('');
+      myId = m.id;
+      if (povOn) send({ t: 'pov', on: true, rate: povRate() });
       seated = true;
       hostHere = true;
       store.set('bb-code', m.code);
@@ -152,6 +155,7 @@ function onMessage(m) {
     case 'you': me = m; hostHere = true; render(); break;
     case 'buzz': navigator.vibrate?.(m.ms); break;
     case 'cooldown': cooldown(m.ms); break;
+    case 'snap': pov?.apply(m); break;
     case 'hostgone': hostHere = false; render(); break;
     case 'hostback': hostHere = true; render(); break;
   }
@@ -196,6 +200,14 @@ function render() {
   $('me-status').textContent = me.badge || '';
   $('me-status').className = `status ${me.badgeClass || ''}`;
   // The controls adapt to the game: stick label and what the button does.
+  const steer = me.game.stick === 'steer';
+  $('pad').classList.toggle('steer', steer);
+  $('wheel').classList.toggle('hidden', !steer);
+  $('brake').classList.toggle('hidden', !me.game.brake);
+  $('tilt-btn').classList.toggle('hidden', !steer || !tiltSupported);
+  $('pov-btn').classList.toggle('hidden', !me.game.pov);
+  if (!me.game.pov && povOn) setPov(false);
+  if (!steer && tilt.on) toggleTilt();
   $('stick-label').textContent = me.game.stickLabel;
   $('stick-hint').textContent = me.game.stickHint;
   $('btn-label').textContent = me.button;
@@ -230,10 +242,94 @@ function render() {
 }
 
 // ---------- controls ----------
-const stick = setupStick($('stick-zone'), $('stick-base'), $('stick-knob'), { onRelease: () => pushInput(true) });
+const stick = setupStick($('stick-zone'), $('stick-base'), $('stick-knob'), { max: 70, onRelease: () => pushInput(true) });
 const cooldown = setupDash($('dash'), $('cool-ring'), () => { send({ t: 'dash' }); navigator.vibrate?.(15); });
+const clamp1 = (v) => Math.max(-1, Math.min(1, v));
 
-// Keyboard (for testing on a computer): WASD/arrows + space.
+// BRAKE (racing): hold it down.
+let brakeHeld = false;
+const brakeBtn = $('brake');
+brakeBtn.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  brakeBtn.setPointerCapture(e.pointerId);
+  brakeHeld = true;
+  brakeBtn.classList.add('pressed');
+  navigator.vibrate?.(10);
+  pushInput(true);
+});
+for (const ev of ['pointerup', 'pointercancel']) brakeBtn.addEventListener(ev, () => { brakeHeld = false; brakeBtn.classList.remove('pressed'); pushInput(true); });
+
+// Tilt steering: turn the phone like a steering wheel. Uses the direction of
+// gravity across the screen, measured from how you held it when you switched
+// tilt on (so it works the same on iPhone and Android, in any orientation).
+const tilt = { on: false, x: 0, zero: null, angle: 0 };
+// Motion sensors only work on secure (https) pages, e.g. the GitHub Pages site.
+const tiltSupported = window.isSecureContext && typeof DeviceMotionEvent !== 'undefined';
+function onMotion(e) {
+  const a = e.accelerationIncludingGravity;
+  if (!tilt.on || !a || a.x == null) return;
+  const ang = Math.atan2(a.x, a.y);
+  if (tilt.zero == null) tilt.zero = ang;
+  const d = Math.atan2(Math.sin(ang - tilt.zero), Math.cos(ang - tilt.zero));
+  const target = clamp1(-d / (32 * Math.PI / 180));
+  tilt.x += (target - tilt.x) * 0.35; // smooth out jitter
+}
+async function toggleTilt() {
+  if (tilt.on) {
+    tilt.on = false;
+    removeEventListener('devicemotion', onMotion);
+    $('tilt-btn').classList.remove('on');
+    pushInput(true);
+    return;
+  }
+  try {
+    if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
+      if (await DeviceMotionEvent.requestPermission() !== 'granted') throw new Error('denied');
+    }
+  } catch {
+    showMsg('Tilt not allowed', 'Allow motion access for this site to steer by tilting.', { label: 'OK', onClick: () => render() });
+    return;
+  }
+  tilt.on = true; tilt.zero = null; tilt.x = 0;
+  addEventListener('devicemotion', onMotion);
+  $('tilt-btn').classList.add('on');
+  navigator.vibrate?.(20);
+}
+$('tilt-btn').addEventListener('click', toggleTilt);
+
+// "My view": your own 3D driver view, drawn on this phone behind the controls.
+let pov = null, povOn = false;
+const povRate = () => (conn?.route === 'relay' ? 6 : 15);
+async function setPov(on) {
+  povOn = on;
+  $('pov-btn').classList.toggle('on', on);
+  $('pad').classList.toggle('pov', on);
+  $('pov2d').classList.toggle('hidden', !on);
+  if (!on) { send({ t: 'pov', on: false }); pov?.stop(); return; }
+  try {
+    if (!pov) {
+      const mod = await import('./pov.js');
+      pov = mod.createPov($('pov2d'), { top: document.querySelector('.pad-top').offsetHeight });
+    }
+  } catch {
+    povOn = false;
+    $('pov-btn').classList.remove('on'); $('pad').classList.remove('pov'); $('pov2d').classList.add('hidden');
+    showMsg('My view unavailable', "This phone couldn't load the 3D view.", { label: 'OK', onClick: () => render() });
+    return;
+  }
+  if (!povOn) return;
+  pov.start(myId);
+  send({ t: 'pov', on: true, rate: povRate() });
+  requestAnimationFrame(povFrame);
+}
+function povFrame(now) {
+  if (!povOn || !pov) return;
+  pov.frame(now / 1000);
+  requestAnimationFrame(povFrame);
+}
+$('pov-btn').addEventListener('click', () => setPov(!povOn));
+
+// Keyboard (for testing on a computer): WASD/arrows + space, B to brake.
 const keys = new Set();
 const kb = { x: 0, y: 0 };
 addEventListener('keydown', (e) => {
@@ -245,13 +341,22 @@ addEventListener('keyup', (e) => { keys.delete(e.code); keyStick(); });
 function keyStick() {
   const k = (...c) => c.some((x) => keys.has(x));
   kb.x = (k('KeyD', 'ArrowRight') ? 1 : 0) - (k('KeyA', 'ArrowLeft') ? 1 : 0);
-  kb.y = (k('KeyS', 'ArrowDown') ? 1 : 0) - (k('KeyW', 'ArrowUp') ? 1 : 0);
+  kb.y = (k('KeyS', 'ArrowDown', 'KeyB') ? 1 : 0) - (k('KeyW', 'ArrowUp') ? 1 : 0);
 }
 
-// Send the joystick ~30 times a second while it changes, plus a slow heartbeat.
+// Current steering/brake from whichever control is in use.
+function currentInput() {
+  const steer = me?.game?.stick === 'steer';
+  let x = stick.active ? stick.x : tilt.on ? tilt.x : kb.x;
+  let y = stick.active ? stick.y : kb.y;
+  if (steer) y = brakeHeld || (stick.active && stick.y > 0.6) || kb.y > 0 ? 1 : 0;
+  return { x: clamp1(x), y: clamp1(y) };
+}
+
+// Send input ~30 times a second while it changes, plus a slow heartbeat.
 let lastSent = '', lastAt = 0;
 function pushInput(force = false) {
-  const sx = stick.active ? stick.x : kb.x, sy = stick.active ? stick.y : kb.y;
+  const { x: sx, y: sy } = currentInput();
   const x = Math.round(sx * 100) / 100, y = Math.round(sy * 100) / 100;
   const key = `${x},${y}`;
   const now = performance.now();
@@ -259,6 +364,7 @@ function pushInput(force = false) {
     send({ t: 'in', x, y });
     lastSent = key; lastAt = now;
   }
+  $('wheel').style.transform = `rotate(${x * 110}deg)`;
 }
 // Over the relay route, send half as often to stay gentle on the public relay.
 let tick = 0;

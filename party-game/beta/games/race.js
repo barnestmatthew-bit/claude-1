@@ -1,6 +1,7 @@
 // Turbo Tumble on the TV: drawing, sound and phone feedback around race-rules.js.
 import * as R from './race-rules.js';
 import { WORLD_W, WORLD_H, edgeLine } from './race-tracks.js';
+import { snapshot } from './race-mirror.js';
 import { Particles, shade, esc, ordinal } from '../fx.js';
 
 export const meta = {
@@ -8,12 +9,13 @@ export const meta = {
   name: 'Turbo Tumble',
   emoji: '🏎️',
   tagline: 'Kart racing with rockets, oil and bombs',
-  howto: 'Karts drive themselves · steer with the joystick, pull down to brake · grab <b>✦ crystals</b> and press <b>ITEM</b> · 3 races, most points wins',
+  howto: 'Karts drive themselves · drag the wheel to steer (or tilt your phone), hold <b>BRAKE</b> · grab <b>✦ crystals</b> and press <b>ITEM</b> · 3 races, most points wins',
   button: 'ITEM',
   stick: 'steer',
   stickLabel: 'STEER',
-  stickHint: '◀ drag ▶ · pull down to brake',
+  stickHint: 'drag ◀ ▶ to steer',
   syncEvery: 1000,
+  pov: true, // phones can show their own 3D driver view
 };
 
 // Scenery comes with the track (race-tracks.js); kept as a function for the views.
@@ -140,6 +142,7 @@ export function createRaceGame(api, gameMeta, makeView) {
     meta: gameMeta,
     debugState: g, // used by automated tests (tv.html?debug)
     debugView: view,
+    snapshot: (withNames) => snapshot(g, withNames),
     get phase() { return g.phase; },
     get matchWinner() { return g.matchWinner; },
     addPlayer: (id, name, color) => R.addPlayer(g, id, name, color),

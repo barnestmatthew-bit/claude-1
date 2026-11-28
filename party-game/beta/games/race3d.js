@@ -11,7 +11,7 @@ export const meta = {
   name: 'Turbo Tumble 3D',
   emoji: '🎥',
   tagline: 'Split-screen driver view, best with 2–4',
-  howto: 'Everyone gets their own part of the TV · karts drive themselves · steer with the joystick, pull down to brake · grab <b>✦ crystals</b> and press <b>ITEM</b>',
+  howto: 'Everyone gets their own part of the TV (or tap <b>👁 My view</b> on your phone) · drag the wheel or tilt to steer, hold <b>BRAKE</b> · grab <b>✦ crystals</b> and press <b>ITEM</b>',
 };
 
 export const create = (api) => createRaceGame(api, meta, driverView);
@@ -30,7 +30,9 @@ export function layout(n, W, H) {
 
 const angleDiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 
-function driverView(g, api) {
+// opts.viewer: render only this player's view (used for the "my view" option on a phone).
+// opts.before: element to put the 3D canvas behind (defaults to the TV's 2D canvas).
+export function driverView(g, api, opts = {}) {
   let T = null;        // three.js, loaded on demand so the other games stay light
   let failed = '';
   let r = null;        // renderer + scene state
@@ -58,7 +60,8 @@ function driverView(g, api) {
   function init() {
     const canvas = document.createElement('canvas');
     canvas.className = 'gl-view';
-    document.body.insertBefore(canvas, document.getElementById('game'));
+    const before = opts.before || document.getElementById('game');
+    before.parentNode.insertBefore(canvas, before);
     const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.setScissorTest(true);
@@ -450,7 +453,10 @@ function driverView(g, api) {
     const mine = Math.hypot(cam.position.x - me.x, cam.position.z - me.y);
     for (const [id, k] of r.karts) {
       const p = g.players.get(id);
-      const fade = !!p && id !== me.id && Math.hypot(cam.position.x - p.x, cam.position.z - p.y) < mine - 0.5;
+      const dist = p ? Math.hypot(cam.position.x - p.x, cam.position.z - p.y) : 99;
+      // Name tags of karts right next to the camera would fill the view: hide them.
+      k.label.visible = !!p && p.inRace && dist > 7;
+      const fade = !!p && id !== me.id && dist < mine - 0.5;
       if (fade === k.faded) continue;
       k.faded = fade;
       for (const m of k.mats) { m.opacity = fade ? 0.3 : 1; m.depthWrite = !fade; }
@@ -486,7 +492,7 @@ function driverView(g, api) {
       const pos = order.indexOf(p) + 1;
       const pad = s * 0.04;
       // Put the info on the edges of the TV, away from the middle where views meet.
-      const top = c.y === 0, left = c.x === 0;
+      const top = c.y <= (opts.top || 0), left = c.x === 0;
       const outerX = left ? c.x + pad : c.x + c.w - pad;
       const innerX = left ? c.x + c.w - pad : c.x + pad;
       const edgeY = (dy) => (top ? c.y + pad + dy : c.y + c.h - pad - (s * 0.22 - dy));
@@ -546,6 +552,7 @@ function driverView(g, api) {
       if (c.y > 0) ctx.fillRect(c.x, c.y - 2, c.w, 4);
     }
     // Mini-map: in the middle where the views meet (or in a corner with one view).
+    if (opts.minimap === false) return;
     const n = racers.length;
     const mw = Math.min(W, H) * (n === 1 ? 0.3 : 0.24), mh = mw * (WORLD_H / WORLD_W) + mw * 0.12;
     let mx = W / 2 - mw / 2, my = H / 2 - mh / 2;
@@ -591,8 +598,11 @@ function driverView(g, api) {
       updateScene(t, dt);
 
       const lobby = g.phase === 'lobby';
-      const racers = lobby ? [] : g.order.map((id) => g.players.get(id)).filter((p) => p && p.inRace);
-      const cells = racers.length ? layout(racers.length, W, H) : [{ x: 0, y: 0, w: W, h: H }];
+      let racers = lobby ? [] : g.order.map((id) => g.players.get(id)).filter((p) => p && p.inRace);
+      if (opts.viewer != null) racers = racers.filter((p) => p.id === opts.viewer);
+      const top = opts.top || 0;
+      const cells = opts.viewer != null ? [{ x: 0, y: top, w: W, h: H - top }]
+        : racers.length ? layout(racers.length, W, H) : [{ x: 0, y: 0, w: W, h: H }];
       cells.forEach((c, i) => {
         const p = racers[i];
         let cam;
