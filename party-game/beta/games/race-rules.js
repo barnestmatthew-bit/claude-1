@@ -373,7 +373,10 @@ function drive(g, dt, ev, coast) {
         const tdir = Math.sign(Math.cos(p.a) * w.loc.tx + Math.sin(p.a) * w.loc.ty) || 1;
         const along = Math.atan2(w.loc.ty * tdir, w.loc.tx * tdir);
         p.a += Math.atan2(Math.sin(along - p.a), Math.cos(along - p.a)) * Math.min(1, into / 20);
-        if (into > 7 && !coast) ev.push({ type: 'wall', id: p.id, x: p.x, y: p.y, strength: into });
+        if (into > 7 && !coast) {
+          p.hitFlash = Math.max(p.hitFlash, Math.min(1, into / 25));
+          ev.push({ type: 'wall', id: p.id, x: p.x, y: p.y, strength: into });
+        }
       }
     }
     // Solid scenery and gantry posts.

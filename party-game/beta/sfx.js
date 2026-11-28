@@ -67,5 +67,25 @@ export class Sfx {
   shield() { [520, 780, 1040].forEach((f, i) => this.tone(f, 0.25, { type: 'sine', vol: 0.15, delay: i * 0.05 })); }
   shieldHit() { this.tone(1500, 0.3, { type: 'triangle', vol: 0.25, slide: 0.6 }); }
   shock() { this.tone(60, 0.8, { type: 'sawtooth', vol: 0.3, slide: 3 }); this.noise(0.5, 0.35, 600); }
+  // A low engine drone whose pitch follows how fast the pack is going (0..1); 0 = silent.
+  engine(level) {
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    if (!this.eng) {
+      const c = this.ctx;
+      const o1 = c.createOscillator(), o2 = c.createOscillator(), f = c.createBiquadFilter(), g = c.createGain();
+      o1.type = 'sawtooth'; o2.type = 'square';
+      f.type = 'lowpass'; f.frequency.value = 500;
+      g.gain.value = 0;
+      o1.connect(f); o2.connect(f); f.connect(g).connect(this.master);
+      o1.start(); o2.start();
+      this.eng = { o1, o2, f, g };
+    }
+    const t = this.ctx.currentTime, e = this.eng;
+    e.g.gain.setTargetAtTime(level > 0 ? 0.03 + level * 0.035 : 0, t, 0.2);
+    const hz = 52 + level * 95;
+    e.o1.frequency.setTargetAtTime(hz, t, 0.1);
+    e.o2.frequency.setTargetAtTime(hz * 1.5 + 3, t, 0.1);
+    e.f.frequency.setTargetAtTime(350 + level * 900, t, 0.1);
+  }
   fanfare() { [523, 659, 784, 1047, 784, 1047].forEach((f, i) => this.tone(f, 0.35, { type: 'square', vol: 0.12, delay: i * 0.14 })); }
 }

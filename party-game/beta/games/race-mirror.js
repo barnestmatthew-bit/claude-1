@@ -16,8 +16,10 @@ export function snapshot(g, withNames = false) {
     const p = g.players.get(id);
     if (!p || !p.inRace) continue;
     const flags = (p.boostT > 0 ? 1 : 0) | (p.spinT > 0 ? 2 : 0) | (p.shieldT > 0 ? 4 : 0) | (p.finished ? 8 : 0)
-      | (p.connected ? 16 : 0) | (p.wrongWay > 1.2 ? 32 : 0) | (p.roll > 0 ? 64 : 0) | (p.shieldT > 0 && p.shieldT < 2 ? 128 : 0);
-    k.push([p.id, r1(p.x), r1(p.y), r2(p.a), Math.round(p.speed), flags, Math.round(p.prog), p.place, p.item ? R.ITEM_IDS.indexOf(p.item) : -1, p.uses || 0]);
+      | (p.connected ? 16 : 0) | (p.wrongWay > 1.2 ? 32 : 0) | (p.roll > 0 ? 64 : 0) | (p.shieldT > 0 && p.shieldT < 2 ? 128 : 0)
+      | (p.iy > 0.5 ? 256 : 0);
+    k.push([p.id, r1(p.x), r1(p.y), r2(p.a), Math.round(p.speed), flags, Math.round(p.prog), p.place, p.item ? R.ITEM_IDS.indexOf(p.item) : -1, p.uses || 0,
+      r1(p.ix), r1(p.hitFlash || 0), r1(p.lastLap || 0)]);
   }
   const s = {
     t: 'snap',
@@ -31,6 +33,8 @@ export function snapshot(g, withNames = false) {
     bl: g.blasts.map((b) => [r1(b.x), r1(b.y), r1(b.r), r2(b.t), BLASTS.indexOf(b.kind)]),
     bx: g.track.boxes.map((b) => (b.active ? 1 : 0)).join(''),
     e: g.endIn != null ? Math.ceil(g.endIn) : null,
+    tm: r1(g.time || 0),
+    cd: g.phase === 'countdown' ? r1(g.timer) : null,
   };
   if (withNames) s.n = g.order.map((id) => g.players.get(id)).filter(Boolean).map((p) => [p.id, p.name, p.color]);
   return s;
@@ -50,9 +54,11 @@ export function applySnapshot(m, s) {
   m.phase = PHASES[s.ph] || 'lobby';
   m.race = s.rc;
   m.endIn = s.e;
+  m.time = s.tm;
+  m.timer = s.cd;
   const seen = new Set();
   m.order = [];
-  for (const [id, x, y, a, speed, f, prog, place, item, uses] of s.k) {
+  for (const [id, x, y, a, speed, f, prog, place, item, uses, ix = 0, hit = 0, lastLap = 0] of s.k) {
     seen.add(id);
     m.order.push(id);
     let p = m.players.get(id);
@@ -63,6 +69,7 @@ export function applySnapshot(m, s) {
       boostT: f & 1 ? 1 : 0, spinT: f & 2 ? 1 : 0, shieldT: f & 4 ? (f & 128 ? 1 : 8) : 0,
       finished: !!(f & 8), connected: !!(f & 16), wrongWay: f & 32 ? 2 : 0, roll: f & 64 ? 1 : 0,
       prog, place, item: item >= 0 ? R.ITEM_IDS[item] : null, uses,
+      ix, iy: f & 256 ? 1 : 0, hitFlash: hit, lastLap,
       tx: x, ty: y, ta: a,
     });
     if (Math.hypot(p.x - x, p.y - y) > 12) { p.x = x; p.y = y; p.a = a; } // a jump (new race): no sliding across the map

@@ -28,11 +28,14 @@ export function createRaceGame(api, gameMeta, makeView) {
   const P = (id) => g.players.get(id);
   const view = makeView(g, api);
   let lastPadSound = 0;
+  let engineT = 0;
 
   function resultsTable(rows) {
     return `<table class="scores">${rows.map((r) => {
       const p = P(r.id);
-      return `<tr><td>${ordinal(r.place)}</td><td><span class="dot" style="background:${p.color}"></span>${esc(p.name)}</td><td>+${r.points}</td><td>${p.points} pts</td></tr>`;
+      const time = r.time != null ? `${r.time.toFixed(1)}s` : 'DNF';
+      const best = r.bestLap ? `best lap ${r.bestLap.toFixed(1)}s` : '';
+      return `<tr><td>${ordinal(r.place)}</td><td><span class="dot" style="background:${p.color}"></span>${esc(p.name)}</td><td>${time}</td><td class="muted">${best}</td><td>+${r.points}</td><td>${p.points} pts</td></tr>`;
     }).join('')}</table>`;
   }
 
@@ -161,9 +164,20 @@ export function createRaceGame(api, gameMeta, makeView) {
       return true;
     },
     toLobby: () => R.backToLobby(g),
-    update(dt) { handle(R.step(g, dt)); view.update(dt); },
+    update(dt) {
+      handle(R.step(g, dt));
+      view.update(dt);
+      // Engine sound follows the pack's average speed.
+      engineT -= dt;
+      if (engineT <= 0) {
+        engineT = 0.1;
+        const racing = [...g.players.values()].filter((p) => p.inRace);
+        const avg = racing.length ? racing.reduce((s2, p) => s2 + Math.abs(p.speed), 0) / racing.length : 0;
+        api.sfx.engine?.(g.phase === 'play' ? Math.min(1, avg / 32) : g.phase === 'countdown' ? 0.08 : 0);
+      }
+    },
     draw: (ctx, W, H, t) => view.draw(ctx, W, H, t),
-    dispose: () => view.dispose?.(),
+    dispose: () => { api.sfx.engine?.(0); view.dispose?.(); },
 
     status(id) {
       const p = P(id);

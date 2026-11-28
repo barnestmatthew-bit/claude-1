@@ -397,10 +397,13 @@ resize();
 let last = performance.now();
 let lastSync = 0;
 function frame(now) {
-  const dt = Math.min(0.05, (now - last) / 1000);
+  // Real time since the last frame (capped, e.g. after the tab was hidden). Physics
+  // runs in small steps, so the game keeps real speed even on a slow device.
+  const dt = Math.min(0.25, (now - last) / 1000);
   last = now;
   if (localId !== null) game.input(localId, localStick.x, localStick.y);
-  game.update(dt);
+  const steps = Math.max(1, Math.ceil(dt / 0.034));
+  for (let i = 0; i < steps; i++) game.update(dt / steps);
   streamPov(now);
 
   for (const p of popups) p.t -= dt * 0.8;

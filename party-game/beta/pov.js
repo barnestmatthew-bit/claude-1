@@ -12,7 +12,7 @@ export function createPov(canvas2d, { top = 0 } = {}) {
       if (view && viewer === id) return;
       view?.dispose();
       viewer = id;
-      view = driverView(mirror, null, { viewer: id, before: canvas2d, top, minimap: false });
+      view = driverView(mirror, null, { viewer: id, before: canvas2d, top, minimap: false, lite: true });
     },
     stop() { view?.dispose(); view = null; viewer = null; },
     frame(t) {
