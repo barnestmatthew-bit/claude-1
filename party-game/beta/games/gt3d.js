@@ -1219,6 +1219,15 @@ export function gtView(src, opts = {}) {
     }
     // Messages.
     ctx.textAlign = 'center';
+    if (c.drift > 0.25) {
+      ctx.fillStyle = '#ffb347'; ctx.font = `900 ${Math.round(26 * s)}px system-ui`;
+      ctx.fillText(`DRIFT ${Math.round(c.dpts || 0).toLocaleString()}`, cx, y + h * 0.3);
+    } else if (c.dlast && p._dshow !== c.dn) { p._dshow = c.dn; p._dT = performance.now(); }
+    if (p._dT && performance.now() - p._dT < 1800 && c.dlast) {
+      ctx.fillStyle = '#ffd23f'; ctx.font = `900 ${Math.round(22 * s)}px system-ui`;
+      ctx.fillText(`+${c.dlast.toLocaleString()} drift`, cx, y + h * 0.3);
+    }
+    if (c.abrk > 0.15 && src.phase === 'play') { ctx.fillStyle = '#ff6b6b'; ctx.font = `800 ${Math.round(12 * s)}px system-ui`; ctx.fillText('BRAKE ASSIST', cx, by - 108 * s); }
     if (c.draft > 0.3 && src.phase === 'play') { ctx.fillStyle = '#8fd3ff'; ctx.font = `900 ${Math.round(14 * s)}px system-ui`; ctx.fillText('SLIPSTREAM', cx, by - 92 * s); }
     if (p.wrongWay > 1) { ctx.fillStyle = '#ff4d4d'; ctx.font = `900 ${Math.round(28 * s)}px system-ui`; ctx.fillText('WRONG WAY', cx, y + h * 0.35); }
     const stuck = src.phase === 'play' && !p.finished && Math.hypot(c.vx, c.vy) < 3 && (p.throttle || 0) > 0.5;

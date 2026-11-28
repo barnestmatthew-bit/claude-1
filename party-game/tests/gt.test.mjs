@@ -306,3 +306,35 @@ test('downforce: more grip at speed', { skip }, async () => {
   };
   assert.ok(maxLat(60) > maxLat(25) * 1.08, `${maxLat(60)} vs ${maxLat(25)}`);
 });
+
+test('assisted braking: flat out with no braking still gets round (aids on)', { skip }, async () => {
+  const { T, P } = await load();
+  const tr = T.buildGtTrack(T.TRACKS[0]), g = tr.grid[0], c = P.newCar(g.x, g.y, g.a);
+  let t = 0, prog = 0, last = null, off = 0;
+  while (t < 200 && prog < tr.N) {
+    const a = autopilot(tr, c, P.speedOf);
+    P.stepCar(c, { steer: a.steer, throttle: 1, brake: 0 }, tr, P.DT, 2);
+    t += P.DT;
+    if (last != null) { let d = c.i - last; if (d > tr.N / 2) d -= tr.N; if (d < -tr.N / 2) d += tr.N; prog += d; }
+    last = c.i;
+    if (c.surf !== 'road' && c.surf !== 'curb') off += P.DT;
+  }
+  assert.ok(prog >= tr.N, 'completed the lap');
+  assert.ok(off < 3, `off the road ${off.toFixed(1)}s`);
+});
+
+test('drift: handbrake starts a held slide that scores points and ends cleanly', { skip }, async () => {
+  const { P } = await load();
+  const c = P.newCar(0, 0, 0); c.vx = 25; c.gear = 3;
+  let maxAngle = 0;
+  for (let n = 0; n < 480; n++) {
+    P.stepCar(c, { steer: n > 20 && n < 300 ? 0.5 : 0, throttle: n < 300 ? 0.8 : 0, hb: n > 20 && n < 60 }, flat(), P.DT, 2);
+    const u = P.speedOf(c), v = -c.vx * Math.sin(c.a) + c.vy * Math.cos(c.a);
+    maxAngle = Math.max(maxAngle, Math.abs(Math.atan2(v, Math.abs(u))));
+  }
+  assert.ok(maxAngle > 0.4 && maxAngle < 0.8, `drift angle ${(maxAngle * 57).toFixed(0)}°`);
+  assert.equal(c.drift, 0, 'drift over');
+  assert.equal(c.dn, 1);
+  assert.ok(c.dlast > 200, `points ${c.dlast}`);
+  assert.ok(Math.hypot(c.vx, c.vy) > 15, 'kept most of its speed');
+});

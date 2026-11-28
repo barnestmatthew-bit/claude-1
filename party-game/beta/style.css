@@ -249,3 +249,43 @@ body.in-lobby .local-pad { display: none; }
   background: #3a3e4e; box-shadow: 0 4px 0 #22252f; align-self: center; margin-bottom: 14vh; }
 .paddle:active { transform: translateY(3px); box-shadow: 0 1px 0 #22252f; background: #565b70; }
 .pad.pedals.pov .paddle { opacity: 0.7; }
+
+/* ---------- Driving pad (Apex GT) ---------- */
+.pad.driving .pad-body { display: none; }
+.drive { position: absolute; left: 0; right: 0; bottom: 0; top: 52px; z-index: 1; display: flex; touch-action: none; user-select: none; -webkit-user-select: none; }
+.drive.hidden { display: none; }
+.d-steer { position: relative; flex: 1 1 50%; touch-action: none; }
+.d-left, .d-right { display: none; position: absolute; top: 0; bottom: 0; width: 50%; align-items: flex-end; justify-content: center; padding-bottom: 6vh;
+  font-size: 44px; color: rgba(255,255,255,0.75); background: rgba(255,255,255,0.05); border: 2px solid rgba(255,255,255,0.12); border-radius: 22px; box-sizing: border-box; }
+.d-left { left: 0; } .d-right { right: 0; }
+.drive[data-steer="buttons"] .d-left, .drive[data-steer="buttons"] .d-right { display: flex; }
+.d-steer.left-on .d-left, .d-steer.right-on .d-right { background: color-mix(in srgb, var(--me) 40%, transparent); border-color: var(--me); }
+.d-track { position: absolute; left: 25%; top: 70%; width: 150px; height: 10px; margin: -5px 0 0 -75px; border-radius: 99px; background: rgba(255,255,255,0.18); opacity: 0.35; pointer-events: none; transition: opacity 0.15s; }
+.d-knob { position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px 0 0 -22px; border-radius: 50%; background: var(--me); box-shadow: 0 0 0 4px rgba(255,255,255,0.35); }
+.d-steer.sliding .d-track { opacity: 0.9; }
+.drive:not([data-steer="slide"]) .d-track { display: none; }
+.d-hint { position: absolute; left: 0; right: 0; bottom: 3vh; text-align: center; font-size: 13px; font-weight: 700; color: rgba(255,255,255,0.55); pointer-events: none; }
+.d-pedals { position: relative; flex: 1 1 50%; display: grid; grid-template-columns: 1fr 1.05fr; grid-template-rows: 1fr 1fr 1.25fr; gap: 10px; padding: 0 12px 12px 0; }
+.d-pedals button { font: inherit; font-weight: 900; color: #fff; border: 0; touch-action: none; }
+.d-gas { grid-column: 2; grid-row: 1 / 4; border-radius: 22px; font-size: 22px; background: repeating-linear-gradient(180deg, #2fbf71 0 16px, #27a862 16px 21px); box-shadow: 0 6px 0 #17663b; }
+.d-brake { grid-column: 1; grid-row: 3; border-radius: 22px; font-size: 20px; background: linear-gradient(180deg, #5a5f73, #3a3e4e); box-shadow: 0 6px 0 #22252f; }
+.d-drift { grid-column: 1; grid-row: 2; border-radius: 22px; font-size: 17px; background: linear-gradient(180deg, #ff9f1c, #e07b00); box-shadow: 0 6px 0 #8a4b00; }
+.d-reset { position: absolute; top: 8px; left: 0; width: 76px; height: 40px; border-radius: 12px; font-size: 12px !important; background: rgba(255, 77, 109, 0.85); z-index: 2; }
+.d-paddles { grid-column: 1; grid-row: 1; display: flex; gap: 10px; align-items: flex-end; justify-content: flex-start; padding-left: 86px; }
+.d-paddles.hidden { display: none; }
+.d-paddles button { width: 58px; height: 58px; border-radius: 50%; font-size: 26px; background: #3a3e4e; box-shadow: 0 4px 0 #22252f; }
+.d-pedals button.pressed { transform: translateY(5px); box-shadow: none; filter: brightness(1.25); }
+.drive.auto-gas .d-gas { opacity: 0.45; }
+.pad.pov .drive .d-gas, .pad.pov .drive .d-brake, .pad.pov .drive .d-drift { opacity: 0.62; }
+.pad.pov .drive .d-reset { opacity: 0.75; }
+.d-settings { position: fixed; inset: 0; z-index: 8; display: flex; align-items: center; justify-content: center; background: rgba(7,6,15,0.7); }
+.d-settings.hidden { display: none; }
+.d-panel { background: var(--panel); border-radius: 18px; padding: 16px 20px; width: min(640px, 94vw); max-height: 88vh; overflow-y: auto; }
+.d-panel h3 { margin: 0 0 10px; }
+.d-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 8px 0; flex-wrap: wrap; }
+.d-row > span { font-weight: 700; color: var(--muted); }
+.d-seg { display: flex; gap: 6px; flex-wrap: wrap; }
+.d-seg button { font: inherit; font-size: 14px; font-weight: 800; color: var(--text); background: #2c2856; border: 2px solid transparent; border-radius: 10px; padding: 7px 11px; }
+.d-seg button.on { border-color: var(--me); background: color-mix(in srgb, var(--me) 35%, #1b1838); }
+.d-pad-note { color: #ffd23f; min-height: 1em; margin: 6px 0; }
+@media (orientation: portrait) { .drive { flex-direction: column; } }

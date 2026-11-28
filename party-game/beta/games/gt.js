@@ -75,6 +75,12 @@ export function create(api) {
           break;
         }
         case 'reset': api.sfx.respawn(); sync = true; break;
+        case 'drift': {
+          const p = P(e.id);
+          if (e.pts >= 600) api.popup(`${p.name}: ${e.pts.toLocaleString()} pt drift!`, p.color);
+          api.toPhone(e.id, { t: 'buzz', ms: 30 });
+          break;
+        }
         case 'raceover':
           api.sfx.win();
           api.banner(`<div class="big">${esc(g.track.name)}: results</div>${results(e.results)}`, 6600);

@@ -17,7 +17,14 @@
 //    (no steering while locked); optional manual gears.
 // Assists (on by default, like a racing game on its friendlier settings):
 // speed-sensitive steering, ABS, traction control and stability control.
-// stepCar's `assists`: true/2 = all aids; 1 = aids off; 0 = aids off + manual gears.
+// stepCar's `assists`: 2 = all aids plus assisted braking (players); true = all aids
+// (the AI, who brake for themselves); 1 = aids off; 0 = aids off + manual gears.
+//
+// Drifting: the handbrake (inp.hb) kicks the tail out. With the aids on, a
+// drift assist then holds the slide for you: your steering picks how tight
+// the drift runs (steer into it to tighten, away to widen), the throttle holds
+// the angle, and it ends when you let go of both. With the aids off the
+// handbrake simply locks the rear wheels and the rest is up to you.
 
 import { locate, barrierAt, surfaceAt } from './gt-tracks.js';
 
@@ -36,7 +43,7 @@ export const CAR = {
   roll: 0.014,
   brake: 1.05,                      // max brake decel as a fraction of grip
   steerMax: 0.58,                   // full lock at walking pace (rad)
-  steerRate: 3.2,                   // how fast the front wheels turn (rad/s)
+  steerRate: 4.5,                   // how fast the front wheels turn (rad/s)
   cl: 1.3, aeroFront: 0.45,         // ½·ρ·Cl·A downforce, share on the front axle
   trackW: 1.62,                     // distance between left and right wheels (m)
   rollFront: 0.58,                  // share of roll stiffness at the front
@@ -70,6 +77,9 @@ export function newCar(x, y, a) {
     tt: 62,                           // tyre temperature (°C); best around 85
     lock: 0,                          // front brakes locked (aids off)
     gu: null, gd: null,               // manual gearbox: shift requests already handled
+    drift: 0, dside: 0, dpts: 0,      // drift assist: on (0..1), which way, points for this drift
+    dlast: 0, dn: 0,                  // last drift's points, and how many drifts so far
+    abrk: 0,                          // assisted braking (aids): how hard it's braking for you
   };
 }
 
@@ -95,6 +105,7 @@ const B_REAR = 16, C_REAR = 1.25;
 // One physics step. inp = {steer -1..1, throttle 0..1, brake 0..1}.
 export function stepCar(c, inp, track, dt = DT, assists = true) {
   const aids = assists === true || assists === 2;
+  const autoBrake = assists === 2;
   const manual = assists === 0;
   const cosA = Math.cos(c.a), sinA = Math.sin(c.a);
   let u = c.vx * cosA + c.vy * sinA;      // forward speed
@@ -115,9 +126,27 @@ export function stepCar(c, inp, track, dt = DT, assists = true) {
   if (!c.rev && c.revHold > 0.35) c.rev = true;
   if (c.rev && throttle > 0.1 && u > -1.2) c.rev = false;
   if (c.rev) [throttle, brake] = [brake, throttle];
+  const hb = !!inp.hb;
+
+  // Assisted braking (aids on): brakes for you if you're arriving at a corner
+  // faster than the car can take it (judged from the circuit's ideal speeds).
+  c.abrk = 0;
+  if (autoBrake && track.line && u > 8 && !c.drift) {
+    const Lv = track.line.v, N = track.N;
+    const along = cosA * loc.p.tx + sinA * loc.p.ty;
+    if (along > 0.5) {
+      let need = 0;
+      const reach = Math.min(N / 4, Math.round((u * u) / (2 * 8) / track.ds) + 4);
+      for (let n = 1; n < reach; n += 2) {
+        const vj = Lv[(loc.i + n) % N] * 1.05;
+        if (vj < u) need = Math.max(need, (u * u - vj * vj) / (2 * n * track.ds));
+      }
+      if (need > 6.5) { c.abrk = Math.min(1, (need - 5) / 4); brake = Math.max(brake, c.abrk); throttle = Math.min(throttle, 1 - c.abrk); }
+    }
+  }
 
   // Steering: full lock is limited at speed to about what the tyres can use.
-  const lock = aids ? Math.min(CAR.steerMax, (CAR.L * mu * G) / Math.max(1, speed * speed) + 0.06) : CAR.steerMax * (1 / (1 + speed / 40));
+  const lock = aids ? Math.min(CAR.steerMax, (CAR.L * mu * G) / Math.max(1, speed * speed) + 0.085) : CAR.steerMax * (1 / (1 + speed / 40));
   const want = Math.max(-1, Math.min(1, inp.steer || 0)) * lock;
   c.steer += Math.max(-CAR.steerRate * dt, Math.min(CAR.steerRate * dt, want - c.steer));
   const d = c.steer;
@@ -195,12 +224,13 @@ export function stepCar(c, inp, track, dt = DT, assists = true) {
       bF = Math.min(bF, Math.max(gripF * 0.45, Math.sqrt(Math.max(0, gripF * gripF - needF * needF)) * 0.95));
     }
   } else c.lock = 0;
+  if (hb && !aids && Math.abs(u) > 0.5) bR = gripR * 0.9; // handbrake locks the rears
   let fxR = drive - bR * sgn;
   const fxF = -bF * sgn;
 
   // Slip angles and sideways grip (what's left of the friction circle).
   const capF = Math.sqrt(Math.max(0, gripF ** 2 - fxF * fxF)) * (c.lock ? 0.25 : 1);
-  const capR = Math.sqrt(Math.max(0, gripR ** 2 - fxR * fxR)) * (1 - c.spin * 0.65);
+  const capR = Math.sqrt(Math.max(0, gripR ** 2 - fxR * fxR)) * (1 - c.spin * 0.65) * (hb && !aids ? 0.3 : 1);
   let fyF = -magic(alphaF, capF);
   let fyR = -magic(alphaR, capR * 1.04, B_REAR, C_REAR);
   // Slow speeds: the tyre model gets twitchy, so blend toward simply rolling where the wheels point.
@@ -229,7 +259,7 @@ export function stepCar(c, inp, track, dt = DT, assists = true) {
   // for the steering asked, stopping spins before they start…
   if (aids && Math.abs(u) > 4) {
     const lim = Math.sqrt(Math.max(0.1, (mu * G) ** 2 - c.ax * c.ax)) / Math.abs(u); // grip left after braking / accelerating
-    const target = Math.max(-lim, Math.min(lim, (u * Math.tan(d)) / (L * (1 + (u * u) / 1600))));
+    const target = Math.max(-lim, Math.min(lim, (u * Math.tan(d)) / (L * (1 + (u * u) / 6000))));
     dw += (target - c.w) * 3.5;
     // …and if the tail steps out a long way, turn the nose back toward where the car is going.
     const slide = Math.atan2(v, Math.abs(u));
@@ -240,6 +270,45 @@ export function stepCar(c, inp, track, dt = DT, assists = true) {
   // Tyres warm up from work (sliding most of all) and cool in the air.
   const work = Math.abs(u) * (Math.abs(alphaF) + Math.abs(alphaR) + 0.03) + c.spin * Math.abs(u) * 2 + c.lock * Math.abs(u) * 2;
   c.tt = (c.tt ?? 85) + (work * 0.32 - ((c.tt ?? 85) - 30) * 0.02) * dt;
+
+  // ---- Drift assist (aids on) ----
+  if (aids && hb && Math.abs(u) > 9 && !c.rev && !c.drift) {
+    c.drift = 1;
+    c.dside = Math.sign(inp.steer || 0) || Math.sign(c.w) || 1;
+    c.dpts = 0;
+  }
+  if (c.drift > 0) {
+    const steerIn = Math.max(-1, Math.min(1, inp.steer || 0)) * c.dside; // + = into the drift
+    // Keep drifting while the handbrake or the gas (with some steering) holds it.
+    const hold = hb || (throttle > 0.3 && Math.abs(inp.steer || 0) > 0.12);
+    if (!hold) c.drift -= dt * 2.5;
+    let s2 = Math.hypot(c.vx, c.vy);
+    if (s2 < 7) c.drift = 0;
+    if (c.drift > 0.25) {
+      let phi = Math.atan2(c.vy, c.vx);
+      const aLat = (0.45 + 0.55 * steerIn) * 10.5 * Math.max(0.4, mu / 1.38); // how hard the drift curves
+      phi += (c.dside * Math.max(0, aLat)) / Math.max(5, s2) * dt;
+      const push = (fxR > 0 ? Math.min(fxR, gripR) : 0) / m * 0.55;   // the gas keeps you going…
+      const scrub = 2.2 + (hb ? 5 : 0) + resist / m;                   // …a slide scrubs speed off
+      s2 = Math.max(0, s2 + (push - scrub) * dt);
+      const angle = 0.32 + 0.33 * throttle + (hb ? 0.12 : 0);          // nose into the corner
+      const wantA = phi + c.dside * angle;
+      c.w = Math.max(-3, Math.min(3, Math.atan2(Math.sin(wantA - c.a), Math.cos(wantA - c.a)) * 7));
+      c.a += c.w * dt;
+      c.vx = Math.cos(phi) * s2; c.vy = Math.sin(phi) * s2;
+      c.x += c.vx * dt; c.y += c.vy * dt;
+      c.slip = 0.45; c.ay = (c.dside * aLat);
+      c.ax += (-scrub - c.ax) * Math.min(1, dt * 8);
+      c.dpts += s2 * angle * dt * 12;
+      c.tt = (c.tt ?? 85) + (s2 * 0.25 - ((c.tt ?? 85) - 30) * 0.02) * dt;
+      walls(c, track);
+      if (c.hit > 6) c.drift = 0; // a wall ends it
+      return c;
+    }
+    // Drift over: bank the points and hand back to the normal physics.
+    if (c.dpts > 50) { c.dlast = Math.round(c.dpts); c.dn++; }
+    c.drift = 0; c.dpts = 0;
+  }
 
   u += du * dt;
   v += dv * dt;
@@ -333,4 +402,4 @@ export function collideCars(a, b) {
 }
 
 // The state that has to match between the TV and a phone's prediction.
-export const PHYS_KEYS = ['x', 'y', 'a', 'vx', 'vy', 'w', 'steer', 'gear', 'rpm', 'shiftT', 'ax', 'i', 'rev', 'revHold', 'draft', 'ay', 'tt', 'spin', 'lock', 'gu', 'gd'];
+export const PHYS_KEYS = ['x', 'y', 'a', 'vx', 'vy', 'w', 'steer', 'gear', 'rpm', 'shiftT', 'ax', 'i', 'rev', 'revHold', 'draft', 'ay', 'tt', 'spin', 'lock', 'gu', 'gd', 'drift', 'dside', 'dpts', 'dlast', 'dn'];

@@ -1,6 +1,8 @@
 // Phone controller: joystick + dash button, plus lobby / status screens.
 import { openPeer, PEER_PREFIX, sleep, relayJoin, fastLane, VERSION } from './net.js';
 import { setupStick, setupDash, keepAwake } from './pad.js';
+import { createDrivePad } from './drive-pad.js';
+import { createGamepads } from './gamepad.js';
 import { watchForUpdates, reloadFresh } from './updates.js';
 import { cardHTML, CARD_CSS, HUES, HUE_NAMES } from './games/chroma-cards.js';
 
@@ -230,19 +232,24 @@ function render() {
   $('wheel').classList.toggle('hidden', !steer);
   $('brake').classList.toggle('hidden', !me.game.brake);
   $('gas').classList.toggle('hidden', !me.game.pedals);
-  $('aid-btn').classList.toggle('hidden', !me.game.pedals);
+  // Driving games (Apex GT) use the full-screen driving pad; its settings live behind ⚙.
+  const driving = !!me.game.pedals;
+  $('pad').classList.toggle('driving', driving);
+  drive.show(driving);
+  $('set-btn').classList.toggle('hidden', !driving);
+  $('aid-btn').classList.add('hidden');
   showAids();
   $('pad').classList.toggle('pedals', !!me.game.pedals);
   if (!me.game.pedals) gasHeld = false;
-  $('tilt-btn').classList.toggle('hidden', !steer || !tiltSupported);
-  $('pov-btn').classList.toggle('hidden', !me.game.pov);
+  $('tilt-btn').classList.toggle('hidden', !steer || !tiltSupported || !!me.game.pedals);
+  $('pov-btn').classList.toggle('hidden', !me.game.pov || !!me.game.pedals);
   const cardsMode = !!me.game.cards;
   $('pad').classList.toggle('cards', cardsMode);
   $('cards').classList.toggle('hidden', !cardsMode);
   if (!cardsMode) $('cards-pick').classList.add('hidden');
   if (!me.game.pov && povOn) setPov(false);
   // Games drawn on the phone by default (Apex GT): switch My view on once.
-  if (me.game.povDefault && !povOn && povAuto !== me.game.id && me.phase !== 'lobby') { povAuto = me.game.id; setPov(true); }
+  if (me.game.povDefault && !povOn && povAuto !== me.game.id && me.phase !== 'lobby' && !params.has('nopov')) { povAuto = me.game.id; setPov(true); }
   if (!steer && tilt.on) toggleTilt();
   $('stick-label').textContent = me.game.stickLabel;
   $('stick-hint').textContent = me.game.stickHint;
@@ -285,7 +292,9 @@ function renderHost() {
   $('me-score').textContent = '';
   $('me-status').textContent = me.badge || '🎛 HOST';
   $('me-status').className = 'status good';
-  for (const id of ['tilt-btn', 'pov-btn', 'aim-btn', 'cam-btn', 'aid-btn', 'gear-up', 'gear-dn']) $(id).classList.add('hidden');
+  for (const id of ['tilt-btn', 'pov-btn', 'aim-btn', 'cam-btn', 'aid-btn', 'gear-up', 'gear-dn', 'set-btn']) $(id).classList.add('hidden');
+  $('pad').classList.remove('driving');
+  drive.show(false);
   $('msg-games').classList.add('hidden');
   if (!hostHere) return showMsg('TV disconnected', 'Waiting for the TV to come back…');
   if (!me.vip) return showMsg('🎛 Backup host', 'Another host is running the game. You take over if they leave.');
@@ -462,6 +471,21 @@ for (const [id, up] of [['gear-up', true], ['gear-dn', false]]) {
   $(id).addEventListener('pointerdown', (e) => { e.preventDefault(); if (up) gearUp++; else gearDn++; navigator.vibrate?.(12); pushInput(true); });
 }
 
+// The driving pad (Apex GT) and physical controllers.
+const drive = createDrivePad($('pad'), {
+  onChange: () => pushInput(true),
+  onReset: () => send({ t: 'dash' }),
+  onShift: (d) => { if (d > 0) gearUp++; else gearDn++; pushInput(true); },
+  onCam: () => pov?.cycleCam?.(),
+  onPov: () => setPov(!povOn),
+  getAids: () => aids,
+  setAids: (v) => { aids = v; store.set('bb-aids', String(aids)); showAids(); pushInput(true); },
+  onMessage: (text) => drive.openSettings(text),
+});
+$('set-btn').addEventListener('click', () => drive.openSettings());
+const pads = createGamepads();
+let gp = null; // latest controller state
+
 // Lag readout: how long a message takes to get to the TV and back.
 let lagMs = null;
 function showLag(ms) {
@@ -517,7 +541,7 @@ const povRate = () => (conn?.route === 'relay' ? 6 : 15);
 async function setPov(on) {
   povOn = on;
   $('pov-btn').classList.toggle('on', on);
-  $('cam-btn').classList.toggle('hidden', !on || me?.game?.pov !== 'gt');
+  $('cam-btn').classList.add('hidden'); // camera is in ⚙ (or Y on a controller)
   $('pad').classList.toggle('pov', on);
   $('pov2d').classList.toggle('hidden', !on);
   if (!on) { send({ t: 'pov', on: false }); pov?.stop(); return; }
@@ -550,7 +574,7 @@ $('cam-btn').addEventListener('click', () => { const m = pov?.cycleCam?.(); $('c
 // ---------- first-person games: look pad, triggers, gyro aim, volume key ----------
 const LOOK_SENS = 0.006;        // radians per pixel dragged
 const look = { dx: 0, dy: 0 };  // look change not yet sent
-let fireHeld = false, lastFire = false;
+let fireHeld = false, lastFire = false, gpFire = false;
 {
   const zone = $('look-zone');
   let id = null, lx = 0, ly = 0;
@@ -624,17 +648,19 @@ $('aim-btn').addEventListener('click', toggleGyro);
 
 // Keyboard (for testing on a computer): WASD/arrows + space, B to brake.
 const keys = new Set();
-const kb = { x: 0, y: 0 };
+const kb = { x: 0, y: 0, hb: false };
 addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT') return;
   if (e.code === 'Space') {
-    if (me?.game?.stick === 'fps') { fireHeld = true; } else if (!e.repeat) send({ t: 'dash' });
+    if (me?.game?.stick === 'fps') { fireHeld = true; } else if (me?.game?.pedals) { kb.hb = true; pushInput(true); } else if (!e.repeat) send({ t: 'dash' });
     e.preventDefault(); return;
   }
+  if (e.code === 'KeyR' && me?.game?.pedals && !e.repeat) send({ t: 'dash' });
   keys.add(e.code); keyStick();
 });
 addEventListener('keyup', (e) => {
   if (e.code === 'Space' && me?.game?.stick === 'fps') fireHeld = false;
+  if (e.code === 'Space') { kb.hb = false; pushInput(true); }
   keys.delete(e.code); keyStick();
 });
 function keyStick() {
@@ -649,16 +675,48 @@ function keyStick() {
 // What this phone's controls say right now (the 3D view predicts your car from it).
 function liveInput() {
   const { x } = currentInput();
-  const pd = me?.game?.pedals ? pedals() : { th: 0, br: 0 };
-  return { steer: x, throttle: pd.th, brake: pd.br, as: aids, gu: gearUp, gd: gearDn };
+  const pd = me?.game?.pedals ? driveState() : { th: 0, br: 0, hb: false };
+  return { steer: x, throttle: pd.th, brake: pd.br, hb: pd.hb, as: aids, gu: gearUp, gd: gearDn };
+}
+
+// Driving: touch pad, controller and keyboard combined (whichever is in use).
+let driveCache = null, driveAt = 0;
+function driveState() {
+  const now = performance.now();
+  if (driveCache && now - driveAt < 4) return driveCache; // once per frame is plenty
+  const d = drive.read();
+  const g = pads.active ? gp : null;
+  let steer = d.steer;
+  if (g && Math.abs(g.lx) > 0) steer = Math.sign(g.lx) * Math.abs(g.lx) ** 1.3;
+  else if (kb.x) steer = kb.x;
+  const br = Math.max(d.br, g ? g.lt : 0, kb.y > 0 ? 1 : 0, volKeys.down ? 1 : 0);
+  let th = Math.max(d.th, g ? g.rt : 0, kb.y < 0 ? 1 : 0, volKeys.up ? 1 : 0);
+  if (drive.autoGas && br > 0.1) th = 0;
+  const hb = d.hb || !!(g && g.a) || kb.hb;
+  driveCache = { steer: clamp1(steer), th: Math.round(th * 100) / 100, br: Math.round(br * 100) / 100, hb };
+  driveAt = now;
+  return driveCache;
+}
+// Volume buttons: some phone browsers pass them to the page (many don't, and
+// some still change the volume too). Where they do: up = gas, down = brake.
+const volKeys = { up: false, down: false };
+const isVol = (e, dir) => e.key === `AudioVolume${dir}` || e.code === `AudioVolume${dir}` || e.keyCode === (dir === 'Up' ? 175 : 174) || e.keyCode === (dir === 'Up' ? 24 : 25);
+for (const [ev, on] of [['keydown', true], ['keyup', false]]) {
+  addEventListener(ev, (e) => {
+    if (!me?.game?.pedals) return;
+    if (isVol(e, 'Up')) { e.preventDefault(); volKeys.up = on; pushInput(true); }
+    if (isVol(e, 'Down')) { e.preventDefault(); volKeys.down = on; pushInput(true); }
+  }, true);
 }
 
 // Current steering/brake from whichever control is in use.
 function currentInput() {
+  if (me?.game?.pedals) { const d = driveState(); return { x: d.steer, y: d.br > 0.5 ? 1 : 0 }; }
   const steer = me?.game?.stick === 'steer';
-  let x = stick.active ? stick.x : tilt.on ? tilt.x : kb.x;
-  let y = stick.active ? stick.y : kb.y;
-  if (steer) y = brakeHeld || (stick.active && stick.y > 0.6) || kb.y > 0 ? 1 : 0;
+  const g = pads.active ? gp : null;
+  let x = stick.active ? stick.x : tilt.on ? tilt.x : g ? g.lx : kb.x;
+  let y = stick.active ? stick.y : g ? g.ly : kb.y;
+  if (steer) y = brakeHeld || (stick.active && stick.y > 0.6) || kb.y > 0 || (g && (g.lt > 0.3 || g.b)) ? 1 : 0;
   return { x: clamp1(x), y: clamp1(y) };
 }
 
@@ -671,6 +729,10 @@ function pushInput(force = false) {
   const now = performance.now();
   if (me?.game?.stick === 'fps') {
     look.dx += (kb.lookX || 0) * 0.05; look.dy += (kb.lookY || 0) * 0.04;
+    if (pads.active && gp) {
+      look.dx += gp.rx * 0.055; look.dy += -gp.ry * 0.04;
+      if (gp.rt > 0.5) { fireHeld = true; gpFire = true; } else if (gpFire) { fireHeld = false; gpFire = false; }
+    }
     const moved = Math.abs(look.dx) > 1e-4 || Math.abs(look.dy) > 1e-4;
     if (force || moved || key !== lastSent || fireHeld !== lastFire || now - lastAt > 500) {
       send({ t: 'in', x, y, lx: Math.round(look.dx * 1000) / 1000, ly: Math.round(look.dy * 1000) / 1000, f: fireHeld });
@@ -678,13 +740,13 @@ function pushInput(force = false) {
       lastSent = key; lastAt = now; lastFire = fireHeld;
     }
   } else {
-    const pd = me?.game?.pedals ? pedals() : null;
-    const k2 = pd ? `${key},${pd.th},${pd.br},${aids},${gearUp},${gearDn}` : key;
+    const pd = me?.game?.pedals ? driveState() : null;
+    const k2 = pd ? `${key},${pd.th},${pd.br},${pd.hb},${aids},${gearUp},${gearDn}` : key;
     // On the fast lane a lost message is just replaced, so repeat often; otherwise only on change.
     const every = conn?.fast?.open ? 100 : 500;
     if (force || k2 !== lastSent || now - lastAt > every) {
       const m = { t: 'in', x, y, s: nextSeq() };
-      if (pd) { m.th = pd.th; m.br = pd.br; m.as = aids; m.gu = gearUp; m.gd = gearDn; }
+      if (pd) { m.th = pd.th; m.br = pd.br; m.as = aids; m.gu = gearUp; m.gd = gearDn; if (pd.hb) m.hb = 1; }
       sendFast(m);
       pov?.sent?.(m);
       lastSent = k2; lastAt = now;
@@ -695,6 +757,19 @@ function pushInput(force = false) {
 // Over the relay route, send half as often to stay gentle on the public relay.
 let tick = 0;
 setInterval(() => {
+  gp = pads.poll();
+  if (gp && seated && me && me.role !== 'host') {
+    const j = gp.just, driving = !!me.game?.pedals;
+    if (j.y && povOn) { const m = pov?.cycleCam?.(); void m; }
+    if (j.back && me.game?.pov) setPov(!povOn);
+    if (driving) {
+      if (j.start || j.b) send({ t: 'dash' });                 // reset
+      if (j.rb) { gearUp++; pushInput(true); }
+      if (j.lb) { gearDn++; pushInput(true); }
+    } else if (me.game?.stick !== 'fps' && (j.a || j.b)) send({ t: 'dash' }); // item / dash
+    if (me.phase === 'lobby' && me.vip && j.start) send({ t: 'start' });
+    $('pad-ind').classList.toggle('hidden', !pads.active);
+  }
   if (!seated) return;
   // A host phone sends no input, so it just says "still here" twice a second.
   if (me?.role === 'host') { if (++tick % 15 === 0) send({ t: 'ping' }); return; }

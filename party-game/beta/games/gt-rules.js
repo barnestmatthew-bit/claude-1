@@ -63,6 +63,7 @@ export function setInput(g, id, x, y, extra = {}) {
   p.steer = n(x);
   if (extra.as != null) p.assists = [0, 1, 2].includes(Number(extra.as)) ? Number(extra.as) : 2;
   if (extra.gu != null) { p.gu = Number(extra.gu) || 0; p.gd = Number(extra.gd) || 0; }
+  p.hb = !!extra.hb;
   if (extra.th != null || extra.br != null) { p.throttle = Math.max(0, n(extra.th)); p.brake = Math.max(0, n(extra.br)); }
   else { const yy = n(y); p.throttle = Math.max(0, -yy); p.brake = Math.max(0, yy); }
 }
@@ -233,8 +234,8 @@ function drive(g, dt, ev, coast) {
     g.acc -= DT;
     for (const p of list) {
       const done = (coast && p.finished) || !p.connected || (p.finished && g.phase === 'roundover');
-      const inp = done ? { steer: p.connected ? p.steer : 0, throttle: 0, brake: 0.4 } : { steer: p.steer, throttle: p.throttle, brake: p.brake, gu: p.gu, gd: p.gd };
-      stepCar(p.car, inp, tr, DT, p.ai ? 2 : p.assists);
+      const inp = done ? { steer: p.connected ? p.steer : 0, throttle: 0, brake: 0.4 } : { steer: p.steer, throttle: p.throttle, brake: p.brake, gu: p.gu, gd: p.gd, hb: p.hb };
+      stepCar(p.car, inp, tr, DT, p.ai ? true : p.assists); // the AI brake for themselves
       if (p.car.hit > 3) maxHit.set(p.id, Math.max(maxHit.get(p.id) || 0, p.car.hit));
     }
     for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
@@ -249,6 +250,7 @@ function drive(g, dt, ev, coast) {
   // Progress round the lap.
   for (const p of list) {
     const c = p.car;
+    if ((c.dn || 0) !== (p.dn || 0)) { p.dn = c.dn; if (!coast && !p.ai) ev.push({ type: 'drift', id: p.id, pts: c.dlast }); }
     let delta = c.i - p.lastI;
     if (delta > N / 2) delta -= N;
     if (delta < -N / 2) delta += N;
