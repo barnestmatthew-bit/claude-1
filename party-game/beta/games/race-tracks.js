@@ -166,14 +166,15 @@ export function buildTrack(def) {
   };
 }
 
-// Closed Catmull-Rom spline through the points, resampled to SAMPLES evenly spaced points.
-function centerline(points) {
+// Closed Catmull-Rom spline through the points, resampled to N (default SAMPLES) evenly spaced points.
+export function centerline(points, N = SAMPLES) {
   const n = points.length;
   const dense = [];
   for (let i = 0; i < n; i++) {
     const p0 = points[(i - 1 + n) % n], p1 = points[i], p2 = points[(i + 1) % n], p3 = points[(i + 2) % n];
-    for (let k = 0; k < 40; k++) {
-      const t = k / 40, t2 = t * t, t3 = t2 * t;
+    const steps = Math.max(40, Math.ceil(Math.hypot(p2[0] - p1[0], p2[1] - p1[1]))); // about a point per unit
+    for (let k = 0; k < steps; k++) {
+      const t = k / steps, t2 = t * t, t3 = t2 * t;
       const f = (a, b, c, d) => 0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
       dense.push([f(p0[0], p1[0], p2[0], p3[0]), f(p0[1], p1[1], p2[1], p3[1])]);
     }
@@ -186,15 +187,15 @@ function centerline(points) {
   const length = cum[dense.length];
   const pts = [];
   let j = 0;
-  for (let i = 0; i < SAMPLES; i++) {
-    const d = (i / SAMPLES) * length;
+  for (let i = 0; i < N; i++) {
+    const d = (i / N) * length;
     while (cum[j + 1] < d) j++;
     const a = dense[j], b = dense[(j + 1) % dense.length];
     const u = (d - cum[j]) / (cum[j + 1] - cum[j] || 1);
     pts.push({ x: a[0] + (b[0] - a[0]) * u, y: a[1] + (b[1] - a[1]) * u });
   }
-  for (let i = 0; i < SAMPLES; i++) {
-    const a = pts[(i - 1 + SAMPLES) % SAMPLES], b = pts[(i + 1) % SAMPLES];
+  for (let i = 0; i < N; i++) {
+    const a = pts[(i - 1 + N) % N], b = pts[(i + 1) % N];
     const l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
     pts[i].tx = (b.x - a.x) / l; pts[i].ty = (b.y - a.y) / l;
     pts[i].nx = -pts[i].ty; pts[i].ny = pts[i].tx;

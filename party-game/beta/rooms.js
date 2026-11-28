@@ -9,7 +9,7 @@
 //   server-> phone   {t:'joined', id, code} | {t:'error', reason}
 //   server-> TV      {t:'join', id, name, rejoin} | {t:'leave', id}
 //   phone -> server  anything else                 forwarded to TV as {...msg, id}
-//   TV    -> server  {t:'to', id, msg} | {t:'all', msg}   forwarded to phones
+//   TV    -> server  {t:'to', id, msg, fast?} | {t:'all', msg}   forwarded to phones
 //   server-> phone   {t:'hostgone'} | {t:'hostback'}
 
 export const MAX_PLAYERS = 8;
@@ -43,7 +43,9 @@ export class RoomManager {
       if (!room) return;
       if (msg.t === 'to') {
         const p = room.players.get(msg.id);
-        if (p) send(p.ws, msg.msg);
+        // fast: may take the unordered "fast lane" if this phone has one (snapshots, pings).
+        if (p && msg.fast && p.ws && p.ws.sendFast && p.ws.readyState === 1) p.ws.sendFast(JSON.stringify(msg.msg));
+        else if (p) send(p.ws, msg.msg);
       } else if (msg.t === 'all') {
         for (const p of room.players.values()) send(p.ws, msg.msg);
       } else if (msg.t === 'kick') {

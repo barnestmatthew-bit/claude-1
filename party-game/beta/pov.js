@@ -7,6 +7,7 @@ export function createPov(canvas2d, { top = 0 } = {}) {
   const ctx = canvas2d.getContext('2d');
   let view = null, last = 0, viewer = null;
   return {
+    kind: 'race',
     apply(snap) { applySnapshot(mirror, snap); },
     start(id) {
       if (view && viewer === id) return;

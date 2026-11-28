@@ -1,5 +1,5 @@
 // Phone controller: joystick + dash button, plus lobby / status screens.
-import { openPeer, PEER_PREFIX, sleep, relayJoin, VERSION } from './net.js';
+import { openPeer, PEER_PREFIX, sleep, relayJoin, fastLane, VERSION } from './net.js';
 import { setupStick, setupDash, keepAwake } from './pad.js';
 import { watchForUpdates, reloadFresh } from './updates.js';
 import { cardHTML, CARD_CSS, HUES, HUE_NAMES } from './games/chroma-cards.js';
@@ -30,6 +30,12 @@ let connecting = false;
 
 // ---------- connection ----------
 const send = (m) => conn && conn.open && conn.send(JSON.stringify(m));
+// Steering, pings: take the fast lane when there is one.
+const sendFast = (m) => { if (!(conn && conn.fast && conn.fast.open && conn.fast.send(JSON.stringify(m)))) send(m); };
+// Every input gets a rising number, so the TV can drop ones that arrive late
+// (time-based, so it keeps rising across a reload).
+let inputSeq = Date.now();
+const nextSeq = () => (inputSeq = Math.max(inputSeq + 1, Date.now()));
 
 // Route 1: a direct (WebRTC) connection to the TV. Resolves with an open connection.
 async function tryDirect(code) {
@@ -46,7 +52,12 @@ async function tryDirect(code) {
     const fail = (type) => { clearTimeout(timer); peer.off('error', onErr); c.close(); reject({ type }); };
     const timer = setTimeout(() => fail('timeout'), 8000);
     peer.on('error', onErr);
-    c.on('open', () => { clearTimeout(timer); peer.off('error', onErr); c.route = 'direct'; resolve(c); });
+    c.on('open', () => {
+      clearTimeout(timer); peer.off('error', onErr); c.route = 'direct';
+      // The fast lane for steering and race snapshots (see net.js).
+      c.fast = fastLane(c, (d) => { if (conn === c) { try { onMessage(JSON.parse(d)); } catch { /* ignore */ } } });
+      resolve(c);
+    });
   });
 }
 
@@ -158,6 +169,7 @@ function onMessage(m) {
     case 'buzz': navigator.vibrate?.(m.ms); break;
     case 'cooldown': cooldown(m.ms); break;
     case 'snap': pov?.apply(m); break;
+    case 'png': showLag(performance.now() - m.c); break;
     case 'cards': cardsMsg = m; renderCards(); break;
     case 'cardsErr': cardsFlash(m.error); break;
     case 'hostgone': hostHere = false; render(); break;
@@ -217,6 +229,9 @@ function render() {
   if (!fps) fireHeld = false;
   $('wheel').classList.toggle('hidden', !steer);
   $('brake').classList.toggle('hidden', !me.game.brake);
+  $('gas').classList.toggle('hidden', !me.game.pedals);
+  $('pad').classList.toggle('pedals', !!me.game.pedals);
+  if (!me.game.pedals) gasHeld = false;
   $('tilt-btn').classList.toggle('hidden', !steer || !tiltSupported);
   $('pov-btn').classList.toggle('hidden', !me.game.pov);
   const cardsMode = !!me.game.cards;
@@ -224,6 +239,8 @@ function render() {
   $('cards').classList.toggle('hidden', !cardsMode);
   if (!cardsMode) $('cards-pick').classList.add('hidden');
   if (!me.game.pov && povOn) setPov(false);
+  // Games drawn on the phone by default (Apex GT): switch My view on once.
+  if (me.game.povDefault && !povOn && povAuto !== me.game.id && me.phase !== 'lobby') { povAuto = me.game.id; setPov(true); }
   if (!steer && tilt.on) toggleTilt();
   $('stick-label').textContent = me.game.stickLabel;
   $('stick-hint').textContent = me.game.stickHint;
@@ -266,7 +283,7 @@ function renderHost() {
   $('me-score').textContent = '';
   $('me-status').textContent = me.badge || '🎛 HOST';
   $('me-status').className = 'status good';
-  for (const id of ['tilt-btn', 'pov-btn', 'aim-btn']) $(id).classList.add('hidden');
+  for (const id of ['tilt-btn', 'pov-btn', 'aim-btn', 'cam-btn']) $(id).classList.add('hidden');
   $('msg-games').classList.add('hidden');
   if (!hostHere) return showMsg('TV disconnected', 'Waiting for the TV to come back…');
   if (!me.vip) return showMsg('🎛 Backup host', 'Another host is running the game. You take over if they leave.');
@@ -403,6 +420,39 @@ brakeBtn.addEventListener('pointerdown', (e) => {
 });
 for (const ev of ['pointerup', 'pointercancel']) brakeBtn.addEventListener(ev, () => { brakeHeld = false; brakeBtn.classList.remove('pressed'); pushInput(true); });
 
+// GAS (Apex GT): hold it down. The pedal goes down over a moment, like a real one,
+// so the car doesn't lurch.
+let gasHeld = false, gasLevel = 0, gasAt = 0;
+const gasBtn = $('gas');
+gasBtn.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  try { gasBtn.setPointerCapture(e.pointerId); } catch { /* not a real touch */ }
+  gasHeld = true;
+  gasBtn.classList.add('pressed');
+  navigator.vibrate?.(8);
+  pushInput(true);
+});
+for (const ev of ['pointerup', 'pointercancel']) gasBtn.addEventListener(ev, () => { gasHeld = false; gasBtn.classList.remove('pressed'); pushInput(true); });
+function pedals() {
+  const now = performance.now(), dt = Math.min(0.1, (now - gasAt) / 1000);
+  gasAt = now;
+  const want = gasHeld || kb.y < 0 || (stick.active && stick.y < -0.6) ? 1 : 0;
+  gasLevel = want ? Math.min(1, gasLevel + dt * 6) : 0;
+  const br = brakeHeld || kb.y > 0 || (stick.active && stick.y > 0.6) ? 1 : 0;
+  return { th: Math.round(gasLevel * 100) / 100, br };
+}
+
+// Lag readout: how long a message takes to get to the TV and back.
+let lagMs = null;
+function showLag(ms) {
+  lagMs = lagMs == null ? ms : lagMs * 0.7 + ms * 0.3;
+  const route = conn?.route === 'relay' ? '📡' : '⚡';
+  const el = $('route');
+  el.textContent = `${route} ${Math.round(lagMs)} ms`;
+  el.className = `route ${lagMs < 60 ? 'good' : lagMs < 150 ? 'ok' : 'bad'}`;
+}
+setInterval(() => { if (seated && me && me.role !== 'host') sendFast({ t: 'png', c: performance.now() }); }, 1000);
+
 // Tilt steering: turn the phone like a steering wheel. Uses the direction of
 // gravity across the screen, measured from how you held it when you switched
 // tilt on (so it works the same on iPhone and Android, in any orientation).
@@ -442,18 +492,20 @@ async function toggleTilt() {
 $('tilt-btn').addEventListener('click', toggleTilt);
 
 // "My view": your own 3D driver view, drawn on this phone behind the controls.
-let pov = null, povOn = false;
+let pov = null, povOn = false, povAuto = null;
 const povRate = () => (conn?.route === 'relay' ? 6 : 15);
 async function setPov(on) {
   povOn = on;
   $('pov-btn').classList.toggle('on', on);
+  $('cam-btn').classList.toggle('hidden', !on || me?.game?.pov !== 'gt');
   $('pad').classList.toggle('pov', on);
   $('pov2d').classList.toggle('hidden', !on);
   if (!on) { send({ t: 'pov', on: false }); pov?.stop(); return; }
+  if (pov && pov.kind !== (me?.game?.pov === 'gt' ? 'gt' : 'race')) { pov.stop(); pov = null; } // a different game's view
   try {
     if (!pov) {
-      const mod = await import('./pov.js');
-      pov = mod.createPov($('pov2d'), { top: document.querySelector('.pad-top').offsetHeight });
+      const mod = await import(me?.game?.pov === 'gt' ? './gt-pov.js' : './pov.js');
+      pov = mod.createPov($('pov2d'), { top: document.querySelector('.pad-top').offsetHeight, input: liveInput, lag: () => lagMs || 0 });
     }
   } catch {
     povOn = false;
@@ -472,6 +524,8 @@ function povFrame(now) {
   requestAnimationFrame(povFrame);
 }
 $('pov-btn').addEventListener('click', () => setPov(!povOn));
+// Camera (Apex GT): chase → bonnet → far chase.
+$('cam-btn').addEventListener('click', () => { const m = pov?.cycleCam?.(); $('cam-btn').textContent = ['🎥 Chase', '🎥 Bonnet', '🎥 Far'][m || 0]; });
 
 // ---------- first-person games: look pad, triggers, gyro aim, volume key ----------
 const LOOK_SENS = 0.006;        // radians per pixel dragged
@@ -572,6 +626,13 @@ function keyStick() {
   kb.lookY = fps ? (k('ArrowUp') ? 1 : 0) - (k('ArrowDown') ? 1 : 0) : 0;
 }
 
+// What this phone's controls say right now (the 3D view predicts your car from it).
+function liveInput() {
+  const { x } = currentInput();
+  const pd = me?.game?.pedals ? pedals() : { th: 0, br: 0 };
+  return { steer: x, throttle: pd.th, brake: pd.br };
+}
+
 // Current steering/brake from whichever control is in use.
 function currentInput() {
   const steer = me?.game?.stick === 'steer';
@@ -596,9 +657,18 @@ function pushInput(force = false) {
       look.dx = 0; look.dy = 0;
       lastSent = key; lastAt = now; lastFire = fireHeld;
     }
-  } else if (force || key !== lastSent || now - lastAt > 500) {
-    send({ t: 'in', x, y });
-    lastSent = key; lastAt = now;
+  } else {
+    const pd = me?.game?.pedals ? pedals() : null;
+    const k2 = pd ? `${key},${pd.th},${pd.br}` : key;
+    // On the fast lane a lost message is just replaced, so repeat often; otherwise only on change.
+    const every = conn?.fast?.open ? 100 : 500;
+    if (force || k2 !== lastSent || now - lastAt > every) {
+      const m = { t: 'in', x, y, s: nextSeq() };
+      if (pd) { m.th = pd.th; m.br = pd.br; }
+      sendFast(m);
+      pov?.sent?.(m);
+      lastSent = k2; lastAt = now;
+    }
   }
   $('wheel').style.transform = `rotate(${x * 110}deg)`;
 }

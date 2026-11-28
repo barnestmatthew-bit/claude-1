@@ -221,3 +221,18 @@ body.in-lobby .local-pad { display: none; }
 @media (prefers-reduced-motion: reduce) { .cbtn.clash.hot { animation: none; } }
 
 .update-btn { position: fixed; top: 10px; right: 10px; z-index: 20; font: inherit; font-weight: 800; font-size: 14px; color: #000; background: #ffd23f; border: 0; border-radius: 99px; padding: 8px 14px; box-shadow: 0 4px 14px rgba(0,0,0,0.4); }
+
+/* ---------- Pedals (Apex GT): wheel on the left, BRAKE + GAS on the right ---------- */
+.gas-btn { font: inherit; font-weight: 900; font-size: 18px; color: #fff; border: 0; border-radius: 18px; touch-action: none;
+  width: min(19vw, 32vh, 118px); height: min(60vh, 250px);
+  background: repeating-linear-gradient(180deg, #2fbf71 0 14px, #27a862 14px 18px); box-shadow: 0 7px 0 #17663b; }
+.gas-btn.pressed { transform: translateY(6px); box-shadow: 0 1px 0 #17663b; filter: brightness(1.25); }
+.pad.pedals .action-zone { flex-direction: row; align-items: flex-end; justify-content: center; gap: 3.5vw; padding-bottom: 5vh; }
+.pad.pedals .brake-btn { width: min(23vw, 36vh, 140px); height: min(36vh, 150px); aspect-ratio: auto; border-radius: 18px; }
+.pad.pedals .action-zone { position: relative; }
+.pad.pedals .dash-btn { position: absolute; top: 1.5vh; right: 1.5vw; width: min(13vw, 20vh, 70px); font-size: 11px; box-shadow: 0 4px 0 color-mix(in srgb, var(--me) 45%, #000); }
+.pad.pedals.pov .dash-btn { opacity: 0.6; }
+.pad.pedals.pov .gas-btn, .pad.pedals.pov .brake-btn { opacity: 0.62; }
+.route.good { color: #3ddc97; }
+.route.ok { color: #ffd23f; }
+.route.bad { color: #ff6b6b; }

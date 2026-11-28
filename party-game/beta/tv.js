@@ -9,16 +9,17 @@ import * as race from './games/race.js';
 import * as race3d from './games/race3d.js';
 import * as fps from './games/fps.js';
 import * as chroma from './games/chroma.js';
+import * as gt from './games/gt.js';
 import { COLORS } from './games/brawl-rules.js';
 import { Sfx } from './sfx.js';
 import { RoomManager } from './rooms.js';
-import { openPeer, wrapConn, config, PEER_PREFIX, sleep, relayHost, VERSION } from './net.js';
+import { openPeer, wrapConn, fastLane, config, PEER_PREFIX, sleep, relayHost, VERSION } from './net.js';
 import { setupStick, setupDash, keepAwake } from './pad.js';
 import { esc } from './fx.js';
 import qrcode from './vendor/qrcode.mjs';
 import { watchForUpdates, reloadFresh } from './updates.js';
 
-const GAMES = [brawl, race, race3d, fps, chroma];
+const GAMES = [brawl, gt, race, race3d, fps, chroma];
 
 // The work-in-progress copy labels itself, so nobody mixes it up with the live game.
 if (location.pathname.includes('/beta/')) document.body.classList.add('is-beta');
@@ -71,7 +72,8 @@ function streamPov(now) {
     w.last = now;
     const withNames = now - w.names > 2000;
     if (withNames) w.names = now;
-    toPhone(id, withNames ? (named ||= game.snapshot(true)) : (plain ||= game.snapshot(false)));
+    const snap = withNames ? (named ||= game.snapshot(true)) : (plain ||= game.snapshot(false));
+    toPhoneFast(id, game.snapshotFor ? game.snapshotFor(snap, id) : snap);
   }
 }
 
@@ -88,6 +90,7 @@ const api = {
   sync: () => syncPhones(),
   roomCode: () => roomCode,
   isLocal: (id) => id === localId, // the player holding this screen: their hand can't be private
+  povIds: () => new Set(povWatch.keys()), // phones drawing their own view
 };
 let game = null;
 function pickGame(id) {
@@ -109,6 +112,8 @@ const rm = new RoomManager();
 const hostWs = { readyState: 1, send: (s) => onMessage(JSON.parse(s)), close() {} };
 const send = (m) => rm.handle(hostWs, m);
 const toPhone = (id, msg) => send({ t: 'to', id, msg });
+const toPhoneFast = (id, msg) => send({ t: 'to', id, msg, fast: true });
+const inSeq = new Map(); // newest input number seen from each phone
 let peer = null;
 const links = new Set(); // open phone connections
 
@@ -185,12 +190,16 @@ function attach(c) {
   w.lastSeen = performance.now();
   w.conn = c;
   links.add(w);
-  c.on('data', (d) => {
+  const onData = (d) => {
     w.lastSeen = performance.now();
     let m;
     try { m = JSON.parse(d); } catch { return; }
     rm.handle(w, m);
-  });
+  };
+  c.on('data', onData);
+  // The fast lane: steering and snapshots skip the queue (see net.js).
+  const fast = fastLane(c, onData);
+  if (fast) w.sendFast = (s) => { if (!fast.send(s)) w.send(s); };
   const gone = () => { if (links.delete(w)) rm.disconnect(w); };
   c.on('close', gone);
   c.on('error', gone);
@@ -244,6 +253,7 @@ async function onMessage(m) {
     }
     case 'leave': {
       povWatch.delete(m.id);
+      inSeq.delete(m.id);
       if (hosts.has(m.id)) hosts.get(m.id).connected = false;
       const p = roster.get(m.id);
       if (p) { p.connected = false; game.setConnected(m.id, false); }
@@ -251,7 +261,15 @@ async function onMessage(m) {
       renderLobby(); syncPhones();
       break;
     }
-    case 'in': game.input(m.id, m.x, m.y, m); break; // m may carry more (look, trigger)
+    case 'in': { // m may carry more (look, trigger, pedals)
+      // Inputs can arrive out of order on the fast lane: keep only the newest.
+      const last = inSeq.get(m.id) || 0;
+      if (m.s && m.s < last && last - m.s < 1e6) break;
+      if (m.s) inSeq.set(m.id, m.s);
+      game.input(m.id, m.x, m.y, m);
+      break;
+    }
+    case 'png': toPhoneFast(m.id, { t: 'png', c: m.c }); break; // a phone measuring its lag
     case 'dash': press(m.id); break; // the action button
     case 'card': game.action?.(m.id, m.a); break; // a card move from a phone (card games)
     case 'start': if (m.id === bossId()) tryStart(); break;
@@ -294,7 +312,7 @@ function syncPhones() {
     api.toPhone(p.id, {
       t: 'you', name: p.name, color: p.color, vip: p.id === vip, phase,
       id: p.id,
-      game: { id: meta.id, name: meta.name, emoji: meta.emoji, stick: meta.stick, stickLabel: meta.stickLabel, stickHint: meta.stickHint, pov: !!meta.pov, brake: meta.stick === 'steer', cards: !!meta.cards },
+      game: { id: meta.id, name: meta.name, emoji: meta.emoji, stick: meta.stick, stickLabel: meta.stickLabel, stickHint: meta.stickHint, pov: meta.pov || false, povDefault: !!meta.povDefault, pedals: !!meta.pedals, brake: meta.stick === 'steer', cards: !!meta.cards },
       games: GAMES.map((m) => ({ id: m.meta.id, name: m.meta.name, emoji: m.meta.emoji })),
       button: st.button || meta.button, buttonOff: !!st.buttonOff,
       score: st.score || '', badge: st.badge || (phase === 'lobby' && p.id === vip ? 'VIP' : ''), badgeClass: st.badgeClass || '',
@@ -506,7 +524,7 @@ addEventListener('pointerdown', () => { sfx.unlock(); $('sound-hint').classList.
 let savedGame = null;
 try { savedGame = sessionStorage.getItem('bb-game'); } catch { /* ignore */ }
 pickGame(savedGame || GAMES[0].meta.id);
-if (new URLSearchParams(location.search).has('debug')) window.__console = { get game() { return game; }, roster };
+if (new URLSearchParams(location.search).has('debug')) window.__console = { get game() { return game; }, roster, pickGame };
 startHosting();
 requestAnimationFrame(frame);
 

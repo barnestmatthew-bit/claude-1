@@ -13,7 +13,7 @@ import { Mqtt } from './mqtt.js';
 export const PEER_PREFIX = 'blobbrawl-v1-';
 
 // Shown on the TV and phones, so we can tell when a device has an old copy cached.
-export const VERSION = 'v11';
+export const VERSION = 'v12';
 
 let cfgPromise = null;
 export function config() {
@@ -46,6 +46,28 @@ export function wrapConn(conn) {
 }
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// A second "fast lane" channel alongside a direct connection: unordered and
+// never resent, so a lost packet is simply replaced by the next one instead of
+// holding up everything queued behind it. Carries steering input and race
+// snapshots, which are sent many times a second anyway. Both ends open it with
+// the same id (no extra handshake needed). Returns null if not possible.
+export function fastLane(conn, onData) {
+  const pc = conn && conn.peerConnection;
+  if (!pc || typeof pc.createDataChannel !== 'function') return null;
+  let ch;
+  try { ch = pc.createDataChannel('fast', { negotiated: true, id: 20, ordered: false, maxRetransmits: 0 }); } catch { return null; }
+  ch.onmessage = (e) => { if (typeof e.data === 'string') onData(e.data); };
+  return {
+    get open() { return ch.readyState === 'open'; },
+    // false if it couldn't go this way (then use the normal channel)
+    send(s) {
+      if (ch.readyState !== 'open' || ch.bufferedAmount > 64000) return false;
+      try { ch.send(s); return true; } catch { return false; }
+    },
+    close() { try { ch.close(); } catch { /* already closed */ } },
+  };
+}
 
 // ---------- Backup route: a public MQTT message relay ----------
 // Direct (WebRTC) connections can be blocked by some Wi-Fi setups or mobile
