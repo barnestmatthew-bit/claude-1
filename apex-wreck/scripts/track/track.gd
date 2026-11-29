@@ -228,9 +228,10 @@ func _build_barriers() -> void:
 	var mesh := st.commit()
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
-	var mat := _vc_mat("res://assets/tex/concrete-albedo.jpg", 0.9)
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mat.metallic_specular = 0.12
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://shaders/barrier.gdshader")
+	mat.set_shader_parameter("albedo_tex", load("res://assets/tex/concrete-albedo.jpg"))
+	mat.set_shader_parameter("noise_tex", noise_tex(31, 0.04, 4))
 	mi.material_override = mat
 	add_child(mi)
 	var body := StaticBody3D.new()
@@ -296,7 +297,9 @@ func _build_harbour() -> void:
 	rng.seed = 7
 	# The quay: a big slab of concrete, solid, and the sea beyond its south edge.
 	var quay := MeshInstance3D.new(); var qm := BoxMesh.new(); qm.size = Vector3(760, 2.0, 420)
-	quay.mesh = qm; quay.position = Vector3(10, -1.12, 0); quay.material_override = ground_mat("res://assets/tex/concrete-albedo.jpg", Color(0.62, 0.6, 0.57), 0.12, false, 0.9)
+	quay.mesh = qm; quay.position = Vector3(10, -1.12, 0); var quay_mat := ground_mat("res://assets/tex/concrete-albedo.jpg", Color(0.62, 0.6, 0.57), 0.12, false, 0.9)
+	quay_mat.set_shader_parameter("stain_strength", 0.1)
+	quay.material_override = quay_mat
 	add_child(quay)
 	var qb := StaticBody3D.new(); var qs := CollisionShape3D.new(); var qbox := BoxShape3D.new(); qbox.size = qm.size
 	qs.shape = qbox; qb.add_child(qs); qb.position = quay.position; add_child(qb)
@@ -355,6 +358,8 @@ func _build_harbour() -> void:
 	_build_grandstand()
 	_build_banners()
 	_build_skids()
+	_build_ship()
+	_build_skyline()
 	# Warehouses inland.
 	var wall := _mat(Color(0.86, 0.82, 0.74), 0.85)
 	var door_mat := _mat(Color(0.32, 0.34, 0.37), 0.5, 0.5)
@@ -658,6 +663,97 @@ func _build_skids() -> void:
 	mi.material_override = m
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
+
+## A container ship moored along the quay under the cranes: tapered hull,
+## bridge tower aft, and bays of containers on deck (simple boxes, one draw).
+func _build_ship() -> void:
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var L := 300.0; var B := 42.0; var x0 := 30.0; var zc := -236.0
+	var hull_top := 9.0; var keel := -10.0; var water := -2.2
+	var dark := Color(0.08, 0.12, 0.2); var red := Color(0.5, 0.08, 0.06); var white := Color(0.9, 0.9, 0.88)
+	# Hull: straight midbody plus a pointed bow and a squarer stern, red below the waterline.
+	var stations := [[-L / 2.0, 0.8], [-L / 2.0 + 12, 0.95], [L / 2.0 - 45, 1.0], [L / 2.0 - 15, 0.6], [L / 2.0, 0.08]]
+	for i in stations.size() - 1:
+		var a: Array = stations[i]; var b: Array = stations[i + 1]
+		for band in [[keel, water, red], [water, hull_top, dark]]:
+			for side in [-1.0, 1.0]:
+				var p0 := Vector3(x0 + a[0], band[0], zc + side * B / 2.0 * a[1])
+				var p1 := Vector3(x0 + b[0], band[0], zc + side * B / 2.0 * b[1])
+				var p2 := Vector3(x0 + b[0], band[1], zc + side * B / 2.0 * b[1])
+				var p3 := Vector3(x0 + a[0], band[1], zc + side * B / 2.0 * a[1])
+				var nrm := Vector3(0, 0, side)
+				for v in [p0, p1, p2, p0, p2, p3]:
+					st.set_color(band[2]); st.set_normal(nrm); st.add_vertex(v)
+		# Deck.
+		var d := [Vector3(x0 + a[0], hull_top, zc - B / 2.0 * a[1]), Vector3(x0 + b[0], hull_top, zc - B / 2.0 * b[1]),
+			Vector3(x0 + b[0], hull_top, zc + B / 2.0 * b[1]), Vector3(x0 + a[0], hull_top, zc + B / 2.0 * a[1])]
+		for k in [0, 1, 2, 0, 2, 3]:
+			st.set_color(Color(0.35, 0.18, 0.12)); st.set_normal(Vector3.UP); st.add_vertex(d[k])
+	_st_box(st, Vector3(x0 - L / 2.0, (keel + hull_top) / 2.0, zc), Vector3(0.5, hull_top - keel, B * 0.8), dark)  # transom
+	# Bridge tower aft with windows band and a funnel.
+	_st_box(st, Vector3(x0 - L / 2.0 + 25, hull_top + 14, zc), Vector3(16, 28, B * 0.9), white)
+	_st_box(st, Vector3(x0 - L / 2.0 + 25, hull_top + 25, zc), Vector3(16.3, 2.2, B * 0.92), Color(0.1, 0.13, 0.18))
+	_st_box(st, Vector3(x0 - L / 2.0 + 25, hull_top + 29, zc), Vector3(12, 1, B + 4), white)   # bridge wings
+	_st_box(st, Vector3(x0 - L / 2.0 + 10, hull_top + 20, zc), Vector3(7, 16, 8), Color(0.85, 0.1, 0.1))
+	var mi := MeshInstance3D.new(); mi.mesh = st.commit()
+	var hm := StandardMaterial3D.new(); hm.vertex_color_use_as_albedo = true; hm.roughness = 0.6; hm.metallic = 0.3
+	mi.material_override = hm
+	add_child(mi)
+	var name_tag := Label3D.new(); name_tag.text = "HARBOUR STAR"; name_tag.font_size = 256; name_tag.pixel_size = 0.03
+	name_tag.modulate = Color(0.95, 0.95, 0.95); name_tag.outline_size = 0
+	name_tag.position = Vector3(x0 + L / 2.0 - 40, hull_top - 3.0, zc + B / 2.0 + 0.1)
+	add_child(name_tag)
+	# Deck cargo: bays along the ship, rows across, uneven stack heights.
+	var rng := RandomNumberGenerator.new(); rng.seed = 42
+	var cols := [Color("c8102e"), Color("1f6fe0"), Color("f28c18"), Color("2c9c5a"), Color("dcdcdc"), Color("7a3fb8"), Color("c9a227"), Color("1d8a8a"), Color("8a2a1a"), Color("2a3a5a")]
+	var xf_list: Array = []
+	var bx := x0 - L / 2.0 + 42.0
+	while bx < x0 + L / 2.0 - 30.0:
+		var tiers := rng.randi_range(2, 6)
+		var rows := 13
+		for r in rows:
+			var z := zc - (rows - 1) * 2.5 / 2.0 + r * 2.5
+			for t in tiers - (1 if rng.randf() < 0.3 else 0):
+				xf_list.append([Transform3D(Basis(), Vector3(bx, hull_top + 1.3 + t * 2.6, z)), (cols[rng.randi() % cols.size()] as Color).darkened(rng.randf_range(0.0, 0.25))])
+		bx += 6.5
+	var box := BoxMesh.new(); box.size = Vector3(6.06, 2.59, 2.44)
+	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true
+	mm.mesh = box; mm.instance_count = xf_list.size()
+	for i in xf_list.size():
+		mm.set_instance_transform(i, xf_list[i][0]); mm.set_instance_color(i, xf_list[i][1])
+	var mmi := MultiMeshInstance3D.new(); mmi.multimesh = mm
+	var cm := StandardMaterial3D.new(); cm.vertex_color_use_as_albedo = true; cm.roughness = 0.65; cm.metallic = 0.2
+	cm.normal_enabled = true; cm.normal_texture = _rib_normal(); cm.uv1_triplanar = true; cm.uv1_scale = Vector3(1.6, 1.6, 1.6)
+	mmi.material_override = cm
+	add_child(mmi)
+
+## Towers across the bay (beyond the warehouses): one box mesh, many
+## instances, windows drawn by the building shader. Plus the shore they stand on.
+func _build_skyline() -> void:
+	var rng := RandomNumberGenerator.new(); rng.seed = 77
+	var shore := _box(self, Vector3(1800, 4, 260), Vector3(0, -1.0, 640), _mat(Color(0.34, 0.36, 0.33), 0.95))
+	shore.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var tints := [Color(0.62, 0.58, 0.52), Color(0.32, 0.38, 0.46), Color(0.55, 0.36, 0.28), Color(0.25, 0.28, 0.32), Color(0.48, 0.5, 0.52), Color(0.7, 0.66, 0.58)]
+	var list: Array = []
+	var x := -800.0
+	while x < 800.0:
+		var depth := rng.randf_range(0.0, 140.0)
+		var w := rng.randf_range(18.0, 40.0)
+		var d := rng.randf_range(18.0, 40.0)
+		var centre := 1.0 - absf(x) / 900.0   # taller downtown in the middle
+		var h := rng.randf_range(20.0, 60.0) + centre * rng.randf_range(20.0, 140.0)
+		list.append([Transform3D(Basis.from_scale(Vector3(w, h, d)), Vector3(x, h / 2.0 + 1.0, 560.0 + depth)), tints[rng.randi() % tints.size()]])
+		x += rng.randf_range(22.0, 48.0)
+	var box := BoxMesh.new(); box.size = Vector3.ONE
+	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true
+	mm.mesh = box; mm.instance_count = list.size()
+	for i in list.size():
+		mm.set_instance_transform(i, list[i][0]); mm.set_instance_color(i, list[i][1])
+	var mmi := MultiMeshInstance3D.new(); mmi.multimesh = mm
+	var m := ShaderMaterial.new(); m.shader = load("res://shaders/building.gdshader")
+	mmi.material_override = m
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mmi)
 
 func _box(parent: Node3D, size: Vector3, pos: Vector3, m: Material) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
