@@ -297,7 +297,7 @@ func _build_harbour() -> void:
 	rng.seed = 7
 	# The quay: a big slab of concrete, solid, and the sea beyond its south edge.
 	var quay := MeshInstance3D.new(); var qm := BoxMesh.new(); qm.size = Vector3(760, 2.0, 420)
-	quay.mesh = qm; quay.position = Vector3(10, -1.03, 0); quay.material_override = _tri_mat("res://assets/tex/concrete-albedo.jpg", Color(0.6, 0.58, 0.55), 0.12)
+	quay.mesh = qm; quay.position = Vector3(10, -1.12, 0); quay.material_override = _tri_mat("res://assets/tex/concrete-albedo.jpg", Color(0.6, 0.58, 0.55), 0.12)
 	add_child(quay)
 	var qb := StaticBody3D.new(); var qs := CollisionShape3D.new(); var qbox := BoxShape3D.new(); qbox.size = qm.size
 	qs.shape = qbox; qb.add_child(qs); qb.position = quay.position; add_child(qb)
@@ -362,11 +362,11 @@ func _build_harbour() -> void:
 	# Quay edge: bollards and a yellow safety line along the water.
 	var bollard := _mat(Color(0.12, 0.12, 0.13), 0.5, 0.6)
 	var safety := _mat(Color(0.95, 0.75, 0.1), 0.6)
-	_box(self, Vector3(760, 0.04, 0.4), Vector3(10, 0.0, -208.5), safety)
+	_box(self, Vector3(760, 0.04, 0.4), Vector3(10, -0.1, -208.5), safety)
 	var bx := -360.0
 	while bx < 380.0:
 		var b := MeshInstance3D.new(); var cyl := CylinderMesh.new(); cyl.top_radius = 0.3; cyl.bottom_radius = 0.38; cyl.height = 0.8
-		b.mesh = cyl; b.material_override = bollard; b.position = Vector3(bx, 0.4, -207.5); add_child(b)
+		b.mesh = cyl; b.material_override = bollard; b.position = Vector3(bx, 0.28, -207.5); add_child(b)
 		bx += 18.0
 	var roof := _mat(Color(0.35, 0.39, 0.45), 0.5, 0.5)
 	for wx in [-200.0, -110.0, 0.0, 100.0, 200.0]:

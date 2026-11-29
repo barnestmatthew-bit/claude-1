@@ -130,8 +130,7 @@ func _spawn_cars() -> void:
 	for i in n_ai:
 		var cls: String = classes[(i + 1) % 3]
 		# AI loadouts vary by grid slot (the same on every PC online).
-		var w := ["chaingun", "missiles", "mines"]
-		var lo := [w[i % 3], w[(i + 1 + i / 3) % 3 if (i + 1 + i / 3) % 3 != i % 3 else (i + 2) % 3], "shield" if i % 2 == 0 else "flares"]
+		var lo := ["chaingun" if i % 2 == 0 else "missiles", "shield" if (i / 2) % 2 == 0 else "flares"]
 		var car := _make_car(cls, AI_NAMES[i % AI_NAMES.size()], Color(AI_COLOURS[i % AI_COLOURS.size()]), slot, lo)
 		car.is_ai = true
 		if is_client():
@@ -148,7 +147,7 @@ func _make_car(cls: String, nm: String, col: Color, slot: int, loadout: Array = 
 	car.place(track.grid_xf(slot))
 	world.add_child(car)
 	var w := Weapons.new()
-	if loadout.size() != 3:
+	if loadout.size() != 2:
 		loadout = CarDefs.DEFAULT_LOADOUT[cls]
 	w.setup(car, combat, loadout)
 	car.add_child(w)
@@ -207,8 +206,10 @@ func _build_views() -> void:
 			hud.compact = true
 			var tc: TouchControls = (lp.input as PlayerInput).touch_ui
 			tc.car = lp.car
+			(lp.car.weapons as Weapons).auto_defend = true   # one less button on a phone
 			cont.add_child(tc)
 		if phone:
+			cam.near = 0.25   # more depth precision on phones: no shimmering where surfaces meet
 			vp.msaa_3d = Viewport.MSAA_DISABLED
 			vp.scaling_3d_scale = 0.8
 			cam.far = 900.0
@@ -392,7 +393,7 @@ func _on_wrecked(car: Car) -> void:
 	var text := "%s wrecked" % car.driver_name
 	if by and by != car:
 		info[by].kos = int(info[by].kos) + 1
-		text = "%s  ✕  %s" % [by.driver_name, car.driver_name]
+		text = "%s  >  %s" % [by.driver_name, car.driver_name]
 		var h := _hud_of(by)
 		if h:
 			h.message("KNOCKOUT", 1.2)

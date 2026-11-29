@@ -11,9 +11,10 @@ Unzip the download and run `ApexWreck.exe` (Windows) or `ApexWreck.x86_64` (Linu
 
 ## Play on a phone (browser)
 Open **https://barnestmatthew-bit.github.io/claude-1/apex-wreck/web/** on your phone and turn it sideways.
-Tap a car, tap the loadout buttons to change weapons, then tap **RACE**. Drag left/right on the left half
-of the screen to steer; the pedals, drift, boost, weapons and camera are on the right. Gas is automatic
-unless you turn it off. In Safari, *Share → Add to Home Screen* gives a full-screen app.
+Tap a car, tap the weapon / defence buttons to change them, then tap **RACE**. Put your thumb anywhere on
+the left half for a joystick: left/right steers, pull down to brake and reverse, let go to straighten up.
+FIRE, DRIFT, BOOST and CAM are on the right; an ITEM button appears while you carry mines from a crate.
+Gas is automatic unless you turn it off (then push the stick up), and your defence fires itself. In Safari, *Share → Add to Home Screen* gives a full-screen app.
 The phone version races you against AI (online play in the browser isn't built yet) and uses lighter graphics.
 
 ## Run from source
@@ -28,7 +29,7 @@ The phone version races you against AI (online play in the browser isn't built y
 | Gas / brake-reverse | RT / LT | W / S | ↑ / ↓ |
 | Drift (handbrake) | A | Space | / |
 | Boost | X | Shift | . |
-| Weapon 1 / 2 | RB / LB | F / G | K / L |
+| Weapon / item (mines) | RB / LB | F / G | K / L |
 | Defence | Y | R | O |
 | Camera | Back | C | P |
 
@@ -50,11 +51,14 @@ changes the number of AI rivals.
 All balance numbers are in `scripts/car/car_defs.gd`. Design notes are in
 `docs/DESIGN.md`.
 
+Loadout: one weapon (chainguns or missiles) and one defence (shield or flares).
+Ammo crates refill your weapon and give you **mines** as an item (3 per crate) if your item slot is empty.
+
 | Car | Armour | Default loadout |
 |---|---|---|
-| Viper (light, fast) | 120 | Chainguns · Mines · Flares |
-| Brawler (all-rounder) | 160 | Missiles · Chainguns · Shield |
-| Juggernaut (heavy, rams) | 220 | Mines · Missiles · Shield |
+| Viper (light, fast) | 135 | Chainguns · Flares |
+| Brawler (all-rounder) | 160 | Missiles · Shield |
+| Juggernaut (heavy, rams) | 220 | Chainguns · Shield |
 
 ## Testing without a screen
 ```

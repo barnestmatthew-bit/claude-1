@@ -169,9 +169,9 @@ func _input(e: InputEvent) -> void:
 				c = (c + (1 if act == "right" else -1) + 3) % 3
 				joined[idx].cls = CLASS_ORDER[c]
 				joined[idx].lo = (CarDefs.DEFAULT_LOADOUT[CLASS_ORDER[c]] as Array).duplicate()
-		"w1", "w2", "def":
+		"w1", "def":
 			if idx >= 0 and not bool(joined[idx].ready):
-				joined[idx].lo = cycle_loadout(joined[idx].lo, ["w1", "w2", "def"].find(act))
+				joined[idx].lo = cycle_loadout(joined[idx].lo, 0 if act == "w1" else 1)
 		"up":
 			ai_count = mini(ai_count + 1, 11)
 		"down":
@@ -196,21 +196,14 @@ func _process(dt: float) -> void:
 		_go_t = -1.0
 	_refresh_info()
 
-const WEAPON_CHOICES := ["chaingun", "missiles", "mines"]
+const WEAPON_CHOICES := ["chaingun", "missiles"]
 const DEFENCE_CHOICES := ["shield", "flares"]
 
-## Next choice for one slot of a loadout; the two weapon slots never match.
+## Next choice for one slot of a loadout [weapon, defence].
 static func cycle_loadout(lo: Array, slot: int) -> Array:
 	var out := lo.duplicate()
-	if slot == 2:
-		out[2] = DEFENCE_CHOICES[(DEFENCE_CHOICES.find(out[2]) + 1) % DEFENCE_CHOICES.size()]
-		return out
-	var i := WEAPON_CHOICES.find(out[slot])
-	for k in WEAPON_CHOICES.size():
-		i = (i + 1) % WEAPON_CHOICES.size()
-		if WEAPON_CHOICES[i] != out[1 - slot]:
-			break
-	out[slot] = WEAPON_CHOICES[i]
+	var choices: Array = WEAPON_CHOICES if slot == 0 else DEFENCE_CHOICES
+	out[slot] = choices[(choices.find(out[slot]) + 1) % choices.size()]
 	return out
 
 func _start() -> void:
@@ -254,7 +247,7 @@ func _refresh_info() -> void:
 	elif joined.is_empty():
 		t += "\nPress  Space (WASD keyboard)  ·  / (arrow keys)  ·  A on a controller  to join"
 	else:
-		t += "\nLeft / right: pick a car   ·   weapon / defence buttons change the loadout   ·   your join button again when ready   ·   B / Esc to leave"
+		t += "\nLeft / right: pick a car   ·   weapon / defence buttons change the loadout (mines come from crates)   ·   your join button again when ready   ·   B / Esc to leave"
 	_info.text = t
 	if _net_label:
 		var n := _net_status
@@ -294,7 +287,7 @@ func _draw_card(i: int) -> void:
 	var lo: Array = j.lo
 	y += 14.0
 	for k in lo.size():
-		card.draw_string(f, Vector2(20, y), ("DEFENCE  " if k == 2 else "WEAPON %d  " % (k + 1)) + String(CarDefs.WEAPONS[lo[k]].name), HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color.WHITE)
+		card.draw_string(f, Vector2(20, y), ("DEFENCE  " if k == 1 else "WEAPON  ") + String(CarDefs.WEAPONS[lo[k]].name), HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color.WHITE)
 		y += 28.0
 	if bool(j.ready):
 		card.draw_rect(Rect2(0, r.size.y - 56, r.size.x, 56), col)

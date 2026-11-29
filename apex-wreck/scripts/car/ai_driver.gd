@@ -109,7 +109,7 @@ func _weapons(car: Car, combat: Combat, dt: float) -> void:
 			"missiles":
 				want = w.lock_t >= 1.0 and randf() < 0.25 * skill + 0.1
 			"mines":
-				want = _someone_behind(car, combat, 22.0) and randf() < 0.25
+				want = _someone_behind(car, combat, 18.0) and randf() < 0.15
 			"shield", "flares":
 				want = combat.incoming(car, 35.0) or (id == "shield" and _someone_ramming(car, combat))
 		_fire[i] = want

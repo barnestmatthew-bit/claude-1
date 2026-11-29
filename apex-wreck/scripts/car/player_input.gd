@@ -40,10 +40,10 @@ func apply(car: Car, dt: float) -> void:
 	if kind == "touch":
 		var t := touch_ui
 		t.car = car
-		_steer = move_toward(_steer, t.steer, 8.0 * dt)
-		car.steer_in = signf(_steer) * pow(absf(_steer), 1.3)
+		# Straight from the stick (the car eases the wheels itself); fine near centre.
+		car.steer_in = signf(t.steer) * pow(absf(t.steer), 1.4)
 		car.brake_in = 1.0 if t.brake else 0.0
-		car.throttle_in = 1.0 if (t.gas or (t.auto_gas and not t.brake)) else 0.0
+		car.throttle_in = 1.0 if t.throttle_on() else 0.0
 		car.handbrake_in = t.drift
 		car.boost_in = t.boost
 		car.fire1_in = t.fire1

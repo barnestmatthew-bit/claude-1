@@ -40,16 +40,17 @@ const WEAPONS := {
 		"damage": 1.1, "rate": 14.0, "range": 140.0, "spread": 0.015, "heat_per_shot": 0.035, "cool": 0.45},
 	"missiles": {"name": "Hydra Missiles", "slot": "weapon", "icon": "🚀",
 		"damage": 20.0, "ammo": 6, "cooldown": 0.6, "speed": 95.0, "turn": 2.6, "lock_range": 160.0, "lock_cone": 0.42, "knock": 4500.0},
-	"mines": {"name": "Spike Mines", "slot": "weapon", "icon": "💣",
-		"damage": 20.0, "ammo": 4, "cooldown": 0.8, "radius": 3.2, "knock": 6500.0},
+	"mines": {"name": "Spike Mines", "slot": "item", "icon": "💣",
+		"damage": 16.0, "ammo": 3, "cooldown": 0.8, "radius": 3.2, "knock": 6500.0},
 	"shield": {"name": "Deflector Shield", "slot": "defence", "icon": "🛡",
 		"duration": 3.0, "cooldown": 12.0},
 	"flares": {"name": "Flares", "slot": "defence", "icon": "✨",
 		"duration": 1.2, "cooldown": 9.0},
 }
 
+## [weapon, defence]; mines are an item picked up from crates.
 const DEFAULT_LOADOUT := {
-	"viper": ["chaingun", "mines", "flares"],
-	"brawler": ["missiles", "chaingun", "shield"],
-	"juggernaut": ["mines", "missiles", "shield"],
+	"viper": ["chaingun", "flares"],
+	"brawler": ["missiles", "shield"],
+	"juggernaut": ["chaingun", "shield"],
 }

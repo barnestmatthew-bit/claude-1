@@ -4,7 +4,7 @@
 // Incrementing CACHE_VERSION will kick off the install event and force
 // previously cached resources to be updated from the network.
 /** @type {string} */
-const CACHE_VERSION = '1795914097|4061635';
+const CACHE_VERSION = '1795915476|4480580';
 /** @type {string} */
 const CACHE_PREFIX = 'Apex Wreck-sw-cache-';
 const CACHE_NAME = CACHE_PREFIX + CACHE_VERSION;

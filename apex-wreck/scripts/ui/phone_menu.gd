@@ -54,7 +54,7 @@ func _ready() -> void:
 		_cards.append(b)
 	var slots := HBoxContainer.new(); slots.add_theme_constant_override("separation", 8)
 	_root.add_child(slots)
-	for i in 3:
+	for i in 2:
 		var b := Button.new()
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.pressed.connect(func(): lo = Lobby.cycle_loadout(lo, i); _refresh())
@@ -118,8 +118,8 @@ func _refresh() -> void:
 		st.set_corner_radius_all(8)
 		for s in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
 			b.add_theme_stylebox_override(s, st)
-	var names := ["WEAPON 1", "WEAPON 2", "DEFENCE"]
-	for i in 3:
+	var names := ["WEAPON", "DEFENCE (automatic)"]
+	for i in 2:
 		_slots[i].text = "%s: %s" % [names[i], String(CarDefs.WEAPONS[lo[i]].name)]
 	_ai_label.text = "Rivals: %d" % ai_count
 	_gas_btn.text = "Auto gas: %s" % ("ON" if auto_gas else "OFF")

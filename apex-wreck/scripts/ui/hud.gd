@@ -125,7 +125,7 @@ func _draw() -> void:
 			draw_rect(r, BG)
 			var ready: float = st.ready
 			draw_rect(Rect2(r.position.x, r.end.y - 6 * u, r.size.x * ready, 6 * u), ACCENT if ready >= 1.0 else Color(1, 1, 1, 0.5))
-			_text(r.position + Vector2(10, 24) * u, String(st.name).to_upper(), 15 * u, INK)
+			_text(r.position + Vector2(10, 24) * u, String(st.name).to_upper() if String(st.id) != "" else "NO ITEM", 15 * u, INK if String(st.id) != "" else DIM)
 			_text(r.position + Vector2(10, 54) * u, keys[i], 18 * u, DIM)
 			_text(r.position + Vector2(60, 56) * u, String(st.text), 30 * u, ACCENT, HORIZONTAL_ALIGNMENT_RIGHT, 70 * u)
 	if wpn:

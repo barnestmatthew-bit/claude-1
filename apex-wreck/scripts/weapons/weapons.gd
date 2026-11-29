@@ -1,13 +1,17 @@
 class_name Weapons
 extends Node
-## One car's loadout: two weapons and a defence, each with its own ammo or
-## cooldown. Reads the car's fire/defend inputs and asks the Combat node to
-## spawn shots. Missiles need a lock (hold a target in front of you briefly),
-## which the HUD shows, and flares break any lock on you.
+## One car's kit: a chosen weapon (chainguns or missiles), a chosen defence
+## (shield or flares), and an item slot filled from ammo crates (mines). Reads
+## the car's fire / item / defend inputs and asks the Combat node to spawn
+## shots. Missiles need a lock (hold a target in front of you briefly), which
+## the HUD shows, and flares break any lock on you. With auto_defend (phones)
+## the defence fires itself when a missile is about to hit.
+
+const ITEM_COUNT := 3
 
 var car: Car
 var combat: Combat
-var slots: Array[String] = []        ## [weapon 1, weapon 2, defence]
+var slots: Array[String] = ["", "", ""]   ## [weapon, item ("" = none), defence]
 var ammo := {}
 var cool := {}
 var heat := 0.0
@@ -15,6 +19,7 @@ var overheated := false
 var flare_t := 0.0
 var lock_target: Car = null
 var lock_t := 0.0                    ## 0..1, 1 = locked
+var auto_defend := false
 var _gun_t := 0.0
 var _was := [false, false, false]
 var _shield_fx: MeshInstance3D
@@ -22,8 +27,8 @@ var _shield_fx: MeshInstance3D
 func setup(c: Car, cb: Combat, loadout: Array) -> void:
 	car = c
 	combat = cb
-	for id in loadout:
-		slots.append(String(id))
+	slots[0] = String(loadout[0])
+	slots[2] = String(loadout[loadout.size() - 1])
 	refill()
 	_shield_fx = MeshInstance3D.new()
 	var sm := SphereMesh.new(); sm.radius = 2.9; sm.height = 3.6
@@ -44,7 +49,7 @@ func def_of(id: String) -> Dictionary:
 	return CarDefs.WEAPONS[id]
 
 func refill() -> void:
-	for id in slots:
+	for id in [slots[0], slots[2]]:
 		var d := def_of(id)
 		if d.has("ammo"):
 			ammo[id] = int(d.ammo)
@@ -52,16 +57,24 @@ func refill() -> void:
 	heat = 0.0
 	overheated = false
 
-## Ammo crates top up ammo weapons and knock a few seconds off the defence cooldown.
+func has_item() -> bool:
+	return slots[1] != ""
+
+## Ammo crates: top up the weapon, knock a few seconds off the defence, and
+## hand out mines if the item slot is empty.
 func pickup() -> bool:
 	var used := false
-	for id in slots:
-		var d := def_of(id)
-		if d.has("ammo") and int(ammo.get(id, 0)) < int(d.ammo):
-			ammo[id] = int(d.ammo)
-			used = true
-	if cool.get(slots[2], 0.0) > 0.0:
+	var d := def_of(slots[0])
+	if d.has("ammo") and int(ammo.get(slots[0], 0)) < int(d.ammo):
+		ammo[slots[0]] = int(d.ammo)
+		used = true
+	if float(cool.get(slots[2], 0.0)) > 0.0:
 		cool[slots[2]] = maxf(0.0, float(cool[slots[2]]) - 4.0)
+		used = true
+	if not has_item():
+		slots[1] = "mines"
+		ammo["mines"] = ITEM_COUNT
+		cool["mines"] = 0.0
 		used = true
 	return used
 
@@ -83,8 +96,10 @@ func _physics_process(dt: float) -> void:
 	if has_weapon("missiles"):
 		_update_lock(dt)
 	var held := [car.fire1_in, car.fire2_in, car.defend_in]
+	if auto_defend:
+		held[2] = combat.incoming(car, 28.0)
 	for i in 3:
-		if i < slots.size():
+		if slots[i] != "":
 			_use(slots[i], held[i], held[i] and not _was[i], dt)
 	_was = held
 
@@ -119,6 +134,8 @@ func _use(id: String, held: bool, pressed: bool, dt: float) -> void:
 				ammo[id] = int(ammo[id]) - 1
 				cool[id] = float(d.cooldown)
 				combat.drop_mine(car, d)
+				if int(ammo[id]) <= 0:
+					slots[1] = ""   # item used up
 		"shield":
 			if pressed and float(cool[id]) <= 0.0:
 				car.shield_t = float(d.duration)
@@ -134,6 +151,8 @@ func _use(id: String, held: bool, pressed: bool, dt: float) -> void:
 ## For the HUD: 0..1 how ready a slot is, plus a short label.
 func slot_status(i: int) -> Dictionary:
 	var id := slots[i]
+	if id == "":
+		return {"id": "", "name": "", "ready": 0.0, "text": ""}
 	var d := def_of(id)
 	var ready := 1.0
 	var text := ""

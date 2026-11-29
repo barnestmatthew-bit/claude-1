@@ -249,7 +249,7 @@ func _drive(dt: float) -> void:
 	var t := clampf(absf(speed_fwd) / 55.0, 0.0, 1.0)
 	var max_steer := lerpf(def.steer_low, def.steer_high, t)
 	var target := -steer_in * max_steer
-	steer_angle = move_toward(steer_angle, target, 3.2 * dt)
+	steer_angle = move_toward(steer_angle, target, 5.0 * dt)
 	var throttle := throttle_in
 	var brake := brake_in
 	# Brake when slow and nearly stopped = reverse.

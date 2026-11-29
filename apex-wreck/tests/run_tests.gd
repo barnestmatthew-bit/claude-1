@@ -8,16 +8,17 @@ func check(ok: bool, what: String) -> void:
 		fails += 1
 
 func _init() -> void:
-	# Loadout cycling never gives two identical weapons and stays in its slot's list.
-	var lo := ["chaingun", "missiles", "shield"]
-	for k in 12:
-		lo = Lobby.cycle_loadout(lo, k % 3)
-		check(lo[0] != lo[1] and lo[0] in Lobby.WEAPON_CHOICES and lo[1] in Lobby.WEAPON_CHOICES and lo[2] in Lobby.DEFENCE_CHOICES, "loadout %s" % [lo])
+	# Loadout cycling: [weapon, defence], each from its own list, and it wraps round.
+	var lo := ["chaingun", "shield"]
+	for k in 6:
+		lo = Lobby.cycle_loadout(lo, k % 2)
+		check(lo.size() == 2 and lo[0] in Lobby.WEAPON_CHOICES and lo[1] in Lobby.DEFENCE_CHOICES, "loadout %s" % [lo])
+	check(Lobby.cycle_loadout(Lobby.cycle_loadout(["chaingun", "shield"], 0), 0)[0] == "chaingun", "weapon choice wraps")
 	# Every class has a valid default loadout and sane tuning.
 	for cls in CarDefs.CLASSES:
 		var d: Dictionary = CarDefs.CLASSES[cls]
 		var dl: Array = CarDefs.DEFAULT_LOADOUT[cls]
-		check(dl.size() == 3 and CarDefs.WEAPONS.has(dl[0]) and CarDefs.WEAPONS.has(dl[2]), "%s default loadout" % cls)
+		check(dl.size() == 2 and dl[0] in Lobby.WEAPON_CHOICES and dl[1] in Lobby.DEFENCE_CHOICES, "%s default loadout" % cls)
 		check(float(d.armour) > 0.0 and float(d.top_speed) > 40.0, "%s tuning" % cls)
 	# Track: closed loop of the right length, grid slots on the road, behind the line.
 	var t := Track.new()
@@ -28,6 +29,18 @@ func _init() -> void:
 		var xf := t.grid_xf(slot)
 		var off := t.offset_of(xf.origin)
 		check(absf(t.lateral_of(xf.origin, off)) < Track.WIDTH / 2.0 and off > t.length / 2.0, "grid slot %d on the road behind the line" % slot)
+	# Crates hand out mines as an item; using them all empties the slot.
+	var car := Car.new()
+	car.setup("brawler", "T", Color.RED)
+	var cb := Combat.new()
+	var w := Weapons.new()
+	w.setup(car, cb, ["missiles", "shield"])
+	check(not w.has_item() and w.slots[0] == "missiles" and w.slots[2] == "shield", "no item at the start")
+	check(w.pickup() and w.has_item() and w.slots[1] == "mines" and int(w.ammo["mines"]) == Weapons.ITEM_COUNT, "a crate gives mines")
+	check(not w.pickup(), "a second crate with a full kit does nothing")
+	w.ammo["missiles"] = 0
+	check(w.pickup() and int(w.ammo["missiles"]) == int(CarDefs.WEAPONS.missiles.ammo), "a crate refills missiles")
+	car.free(); cb.free()
 	# Ordinals for the HUD.
 	check(Hud._ord(1) == "ST" and Hud._ord(2) == "ND" and Hud._ord(3) == "RD" and Hud._ord(11) == "TH" and Hud._ord(22) == "ND", "ordinals")
 	print("%d failed" % fails)
