@@ -50,6 +50,11 @@ var last_hit_by: Car = null
 var respawn_xf := Transform3D()
 
 var wheels: Array[Dictionary] = []
+var _engine: AudioStreamPlayer3D
+var _tyres: AudioStreamPlayer3D
+var _wind: AudioStreamPlayer3D
+var _rpm := 0.0
+const GEARS := [0.0, 14.0, 24.0, 34.0, 45.0, 57.0, 90.0]   ## m/s where each gear ends
 var body_visual: Node3D
 var weapons: Node        ## Weapons (set up by the race)
 
@@ -76,6 +81,9 @@ func setup(cls: String, name_: String, col: Color) -> void:
 	_build_wheels()
 	_build_visual()
 	body_entered.connect(_on_body_entered)
+	_engine = Sfx.loop(self, "engine", 9.0)
+	_tyres = Sfx.loop(self, "tyres", 7.0)
+	_wind = Sfx.loop(self, "wind", 6.0)
 
 func _build_collision() -> void:
 	var size: Vector3 = def.size
@@ -339,6 +347,40 @@ func _drive(dt: float) -> void:
 			var want: float = steer_angle * speed_fwd / (2.0 * def.wheelbase)
 			apply_torque(up * (want - yaw) * mass * 1.4 * clampf(absf(speed_fwd) / 20.0, 0.0, 1.0))
 
+## Engine note from a pretend gearbox, tyre squeal from slip, wind from speed.
+func _update_audio(dt: float) -> void:
+	if _engine == null:
+		return
+	if not _engine.playing and _engine.is_inside_tree():
+		_engine.play(); _tyres.play(); _wind.play()
+	var v := absf(linear_velocity.dot(forward()))
+	var g := 1
+	while g < GEARS.size() - 1 and v > GEARS[g]:
+		g += 1
+	var lo: float = GEARS[g - 1]
+	var hi: float = GEARS[g]
+	var want := clampf((v - lo) / (hi - lo), 0.0, 1.0) * 0.75 + 0.25 if g > 1 else clampf(v / hi, 0.0, 1.0)
+	if grounded == 0 or drifting:
+		want = maxf(want, throttle_in)   # revs flare when the wheels are free
+	_rpm = lerpf(_rpm, want, clampf(dt * 10.0, 0.0, 1.0))
+	_engine.pitch_scale = 0.55 + _rpm * 1.25 + (0.1 if boost_in and boost_energy > 0.0 else 0.0)
+	_engine.volume_db = linear_to_db(0.35 + 0.65 * maxf(throttle_in, 0.3) * (0.6 + _rpm * 0.4)) + (-5.0 if local_slot >= 0 else -11.0)
+	var slip := 0.0
+	for w in wheels:
+		slip = maxf(slip, float(w.slip))
+	var squeal := clampf((slip - 0.08) * 5.0, 0.0, 1.0) * clampf(v / 8.0, 0.0, 1.0) if grounded > 0 else 0.0
+	_tyres.volume_db = linear_to_db(maxf(squeal, 0.0001)) - 6.0
+	_tyres.pitch_scale = 0.9 + squeal * 0.2
+	_wind.volume_db = linear_to_db(maxf(clampf((v - 10.0) / 60.0, 0.0, 1.0), 0.0001)) - 8.0
+	_wind.pitch_scale = 0.8 + v / 120.0
+
+func _process(dt: float) -> void:
+	if wrecked_t > 0.0:
+		if _engine and _engine.playing:
+			_engine.stop(); _tyres.stop(); _wind.stop()
+		return
+	_update_audio(dt)
+
 func _animate_wheels(dt: float) -> void:
 	var fwd := forward()
 	var speed_fwd := linear_velocity.dot(fwd)
@@ -365,6 +407,7 @@ func _on_body_entered(other: Node) -> void:
 		if closing > 6.0:
 			var dmg := (closing - 6.0) * 1.1 * float(def.ram) / float(o.def.ram) * 0.8
 			o.take_damage(dmg, self)
+			Sfx.at(self, "hit", (global_position + o.global_position) / 2.0, clampf(-14.0 + closing * 0.4, -14.0, 2.0), 0.7)
 	else:
 		# Walls: only hard hits hurt.
 		var hit := absf(linear_velocity.dot(forward()))

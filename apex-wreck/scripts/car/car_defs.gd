@@ -5,7 +5,7 @@ class_name CarDefs
 const CLASSES := {
 	"viper": {
 		"name": "Viper", "role": "Light · fast, fragile",
-		"mass": 1150.0, "armour": 120.0,
+		"mass": 1150.0, "armour": 135.0,
 		"engine": 15500.0, "top_speed": 74.0, "brake": 14000.0,
 		"grip": 1.35, "steer_low": 0.62, "steer_high": 0.16,
 		"spring": 30000.0, "damper": 2300.0, "rest": 0.30, "travel": 0.22,
@@ -37,11 +37,11 @@ const CLASSES := {
 
 const WEAPONS := {
 	"chaingun": {"name": "Twin Chainguns", "slot": "weapon", "icon": "🔫",
-		"damage": 1.6, "rate": 14.0, "range": 140.0, "spread": 0.015, "heat_per_shot": 0.035, "cool": 0.45},
+		"damage": 1.1, "rate": 14.0, "range": 140.0, "spread": 0.015, "heat_per_shot": 0.035, "cool": 0.45},
 	"missiles": {"name": "Hydra Missiles", "slot": "weapon", "icon": "🚀",
-		"damage": 22.0, "ammo": 6, "cooldown": 0.6, "speed": 95.0, "turn": 2.6, "lock_range": 160.0, "lock_cone": 0.42, "knock": 4500.0},
+		"damage": 20.0, "ammo": 6, "cooldown": 0.6, "speed": 95.0, "turn": 2.6, "lock_range": 160.0, "lock_cone": 0.42, "knock": 4500.0},
 	"mines": {"name": "Spike Mines", "slot": "weapon", "icon": "💣",
-		"damage": 24.0, "ammo": 4, "cooldown": 0.8, "radius": 3.2, "knock": 6500.0},
+		"damage": 20.0, "ammo": 4, "cooldown": 0.8, "radius": 3.2, "knock": 6500.0},
 	"shield": {"name": "Deflector Shield", "slot": "defence", "icon": "🛡",
 		"duration": 3.0, "cooldown": 12.0},
 	"flares": {"name": "Flares", "slot": "defence", "icon": "✨",

@@ -81,7 +81,12 @@ func find_target(from: Car, rng: float, cone: float) -> Car:
 	return best
 
 # ---------- chaingun ----------
+var _shot_n := 0
+
 func fire_bullet(car: Car, d: Dictionary) -> void:
+	_shot_n += 1
+	if _shot_n % 2 == 0:
+		Sfx.at(self, "gun", car.global_position, -6.0)
 	var muzzle := car.global_transform * Vector3(0, 0.85, -2.4)
 	var dir := car.forward()
 	# Light aim assist: nudge toward a car close to the crosshair.
@@ -98,6 +103,8 @@ func fire_bullet(car: Car, d: Dictionary) -> void:
 		end = res.position
 		if res.collider is Car:
 			_damage(res.collider as Car, car, float(d.damage), "chaingun")
+			if _shot_n % 3 == 0:
+				Sfx.at(self, "hit", end, -10.0, 1.3)
 		_spark(end)
 	_tracers.append({"a": muzzle, "b": end, "t": 0.05})
 
@@ -116,6 +123,7 @@ func fire_missile(car: Car, target: Car, d: Dictionary) -> void:
 	var pos := car.global_transform * Vector3(0, 1.3, -1.0)
 	var vel := car.forward() * (car.linear_velocity.dot(car.forward()) + float(d.speed) * 0.6)
 	n.global_position = pos
+	Sfx.at(self, "missile", pos, -2.0)
 	missiles.append({"node": n, "pos": pos, "vel": vel, "owner": car, "target": target, "life": 4.0, "d": d})
 
 func flares(car: Car) -> void:
@@ -138,6 +146,7 @@ func drop_mine(car: Car, d: Dictionary) -> void:
 	if res:
 		pos = res.position + Vector3.UP * 0.12
 	n.global_position = pos
+	Sfx.at(self, "mine", pos, -4.0)
 	mines.append({"node": n, "lamp": lamp, "pos": pos, "owner": car, "arm": 0.5, "owner_safe": 2.5, "life": 60.0, "d": d})
 
 # ---------- crates ----------
@@ -186,6 +195,7 @@ func _boom(pos: Vector3, size: float) -> void:
 	n.global_position = pos
 	var l := OmniLight3D.new(); l.light_color = Color(1, 0.6, 0.25); l.omni_range = 16.0 * size; l.light_energy = 6.0
 	n.add_child(l)
+	Sfx.at(self, "explosion", pos, 2.0 if size > 1.2 else 0.0, 1.0 / sqrt(size))
 	fx.append({"node": n, "mat": m, "light": l, "t": 0.0, "life": 0.45, "size": size * 3.2})
 
 func _spark(pos: Vector3) -> void:
@@ -323,6 +333,7 @@ func _step_crates(dt: float) -> void:
 			if car.global_position.distance_to(pos) < 3.2:
 				if (car.weapons as Weapons).pickup():
 					c.down = 8.0
+					Sfx.at(self, "pickup", pos, -2.0)
 					node.visible = false
 					break
 

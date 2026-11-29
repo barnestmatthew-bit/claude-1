@@ -241,7 +241,15 @@ func _physics_process(dt: float) -> void:
 	elif state == "done":
 		_track_progress(dt)
 
+var _beep := 99
+
 func _process(dt: float) -> void:
+	if state == "countdown" and countdown > 0.0 and countdown <= 3.0 and ceili(countdown) < _beep:
+		_beep = ceili(countdown)
+		Sfx.ui(self, "beep", -6.0)
+	elif state == "race" and _beep > 0:
+		_beep = 0
+		Sfx.ui(self, "go", -4.0)
 	for i in range(feed.size() - 1, -1, -1):
 		feed[i].t = float(feed[i].t) - dt * 0.25
 		if float(feed[i].t) <= 0.0:
@@ -278,6 +286,14 @@ func _track_progress(dt: float) -> void:
 			it.lap = int(it.lap) - 1   # went backwards over the line
 		it.off = off
 		it.progress = float(it.lap) * L + off
+		# Stuck (wedged on a barrier, beached): put it back on the road. AI after
+		# 5 s, people after 8 s (they can usually reverse out themselves).
+		it.slow_t = float(it.get("slow_t", 0.0)) + dt if car.linear_velocity.length() < 3.0 and not car.puppet else 0.0
+		if float(it.slow_t) > (5.0 if ai.has(car) else 8.0) and not bool(it.finished):
+			it.slow_t = 0.0
+			if OS.get_cmdline_user_args().has("--debug"):
+				print("STUCK %s at %s lat %.1f t%.0f" % [car.driver_name, car.global_position, track.lateral_of(car.global_position, off), race_time])
+			car._respawn()
 		# Respawn point follows the car while it's on the road and upright.
 		var lat := track.lateral_of(car.global_position, off)
 		if absf(lat) < Track.WIDTH / 2.0 + 1.0 and car.grounded >= 3:

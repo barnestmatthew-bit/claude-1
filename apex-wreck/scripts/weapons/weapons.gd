@@ -122,10 +122,12 @@ func _use(id: String, held: bool, pressed: bool, dt: float) -> void:
 		"shield":
 			if pressed and float(cool[id]) <= 0.0:
 				car.shield_t = float(d.duration)
+				Sfx.at(car, "shield", car.global_position, -3.0)
 				cool[id] = float(d.cooldown)
 		"flares":
 			if pressed and float(cool[id]) <= 0.0:
 				flare_t = float(d.duration)
+				Sfx.at(car, "flares", car.global_position, -3.0)
 				cool[id] = float(d.cooldown)
 				combat.flares(car)
 

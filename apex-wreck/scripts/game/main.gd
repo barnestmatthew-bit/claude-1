@@ -17,6 +17,19 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		var kv := a.trim_prefix("--").split("=", true, 1)
 		args[kv[0]] = kv[1] if kv.size() > 1 else "1"
+	# Master bus: a little headroom and a limiter so pile-ups don't clip.
+	AudioServer.set_bus_volume_db(0, -4.0)
+	var lim := AudioEffectHardLimiter.new()
+	lim.ceiling_db = -0.5
+	AudioServer.add_bus_effect(0, lim)
+	if args.has("record"):
+		var rec := AudioEffectRecord.new()
+		AudioServer.add_bus_effect(0, rec)
+		rec.set_recording_active(true)
+		get_tree().create_timer(float(args.get("record-for", "12"))).timeout.connect(func():
+			rec.set_recording_active(false)
+			rec.get_recording().save_to_wav(String(args.record))
+			print("recorded ", args.record))
 	net = Net.new()
 	net.name = "Net"
 	add_child(net)
