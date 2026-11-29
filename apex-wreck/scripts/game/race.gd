@@ -103,7 +103,7 @@ func _spawn_cars() -> void:
 		var p: Dictionary = players[i]
 		var cls := String(p.get("cls", "brawler"))
 		var col: Color = p.get("color", CarDefs.CLASSES[cls].color)
-		var car := _make_car(cls, String(p.get("name", "P%d" % (i + 1))), col, slot)
+		var car := _make_car(cls, String(p.get("name", "P%d" % (i + 1))), col, slot, p.get("loadout", []))
 		var peer := int(p.get("peer", my_peer()))
 		if peer == my_peer():
 			car.local_slot = locals.size()
@@ -121,7 +121,10 @@ func _spawn_cars() -> void:
 	var classes := ["viper", "brawler", "juggernaut"]
 	for i in n_ai:
 		var cls: String = classes[(i + 1) % 3]
-		var car := _make_car(cls, AI_NAMES[i % AI_NAMES.size()], Color(AI_COLOURS[i % AI_COLOURS.size()]), slot)
+		# AI loadouts vary by grid slot (the same on every PC online).
+		var w := ["chaingun", "missiles", "mines"]
+		var lo := [w[i % 3], w[(i + 1 + i / 3) % 3 if (i + 1 + i / 3) % 3 != i % 3 else (i + 2) % 3], "shield" if i % 2 == 0 else "flares"]
+		var car := _make_car(cls, AI_NAMES[i % AI_NAMES.size()], Color(AI_COLOURS[i % AI_COLOURS.size()]), slot, lo)
 		car.is_ai = true
 		if is_client():
 			car.puppet = true
@@ -129,7 +132,7 @@ func _spawn_cars() -> void:
 			ai[car] = AIDriver.new(randf_range(0.6, 0.95))
 		slot += 1
 
-func _make_car(cls: String, nm: String, col: Color, slot: int) -> Car:
+func _make_car(cls: String, nm: String, col: Color, slot: int, loadout: Array = []) -> Car:
 	var car := Car.new()
 	car.authority = not is_client()
 	car.setup(cls, nm, col)
@@ -137,7 +140,9 @@ func _make_car(cls: String, nm: String, col: Color, slot: int) -> Car:
 	world.add_child(car)
 	car.place(track.grid_xf(slot))
 	var w := Weapons.new()
-	w.setup(car, combat, CarDefs.DEFAULT_LOADOUT[cls])
+	if loadout.size() != 3:
+		loadout = CarDefs.DEFAULT_LOADOUT[cls]
+	w.setup(car, combat, loadout)
 	car.add_child(w)
 	car.weapons = w
 	cars.append(car)

@@ -4,7 +4,12 @@ Combat racing with sports cars, built in Godot 4.6. Pick a car and a loadout,
 then race 3 laps of Harbour Run against friends and AI. Play split screen on
 one PC (up to 4 players), online, or both at once.
 
-## Run it
+## Download
+Windows and Linux builds are on the **apex-wreck-beta** release:
+https://github.com/barnestmatthew-bit/claude-1/releases/tag/apex-wreck-beta
+Unzip the download and run `ApexWreck.exe` (Windows) or `ApexWreck.x86_64` (Linux).
+
+## Run from source
 1. Download Godot 4.6 (standard, not .NET) from https://godotengine.org/download.
    It runs on integrated graphics; the project uses the Mobile renderer.
 2. Open `apex-wreck/project.godot` in Godot and press F5 (Play).
@@ -21,7 +26,9 @@ one PC (up to 4 players), online, or both at once.
 | Camera | Back | C | P |
 
 **Lobby:** press your device's button (Space, `/`, or A on a pad) to join, use
-left/right to pick a car, then press it again when you're ready. Up/down
+left/right to pick a car, and your weapon 1 / weapon 2 / defence buttons to
+change the loadout (chainguns, missiles or mines; shield or flares). Press the
+join button again when you're ready. Up/down
 changes the number of AI rivals.
 
 ## Online
@@ -36,7 +43,7 @@ changes the number of AI rivals.
 All balance numbers are in `scripts/car/car_defs.gd`. Design notes are in
 `docs/DESIGN.md`.
 
-| Car | Armour | Loadout |
+| Car | Armour | Default loadout |
 |---|---|---|
 | Viper (light, fast) | 120 | Chainguns · Mines · Flares |
 | Brawler (all-rounder) | 160 | Missiles · Chainguns · Shield |

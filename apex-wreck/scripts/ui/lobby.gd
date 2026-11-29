@@ -78,7 +78,7 @@ func _send_roster() -> void:
 		return
 	var list := []
 	for i in joined.size():
-		list.append({"name": "P%d" % (i + 1), "cls": joined[i].cls})
+		list.append({"name": "P%d" % (i + 1), "cls": joined[i].cls, "lo": joined[i].lo})
 	net.send_local_players(list)
 
 func _dev_of(e: InputEvent) -> String:
@@ -86,9 +86,9 @@ func _dev_of(e: InputEvent) -> String:
 		return "joy%d" % e.device
 	if e is InputEventKey:
 		var k: int = (e as InputEventKey).physical_keycode
-		if k in [KEY_W, KEY_A, KEY_S, KEY_D, KEY_SPACE, KEY_ESCAPE, KEY_ENTER, KEY_TAB]:
+		if k in [KEY_W, KEY_A, KEY_S, KEY_D, KEY_SPACE, KEY_ESCAPE, KEY_ENTER, KEY_TAB, KEY_F, KEY_G, KEY_R]:
 			return "kb0"
-		if k in [KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_SLASH, KEY_BACKSPACE, KEY_KP_ENTER]:
+		if k in [KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_SLASH, KEY_BACKSPACE, KEY_KP_ENTER, KEY_K, KEY_L, KEY_O]:
 			return "kb1"
 	return ""
 
@@ -97,6 +97,9 @@ func _action(e: InputEvent) -> String:
 	if e is InputEventKey and e.pressed and not e.echo:
 		match (e as InputEventKey).physical_keycode:
 			KEY_SPACE, KEY_ENTER, KEY_SLASH, KEY_KP_ENTER: return "join"
+			KEY_F, KEY_K: return "w1"
+			KEY_G, KEY_L: return "w2"
+			KEY_R, KEY_O: return "def"
 			KEY_ESCAPE, KEY_BACKSPACE: return "back"
 			KEY_A, KEY_LEFT: return "left"
 			KEY_D, KEY_RIGHT: return "right"
@@ -105,6 +108,9 @@ func _action(e: InputEvent) -> String:
 	elif e is InputEventJoypadButton and e.pressed:
 		match (e as InputEventJoypadButton).button_index:
 			JOY_BUTTON_A, JOY_BUTTON_START: return "join"
+			JOY_BUTTON_RIGHT_SHOULDER: return "w1"
+			JOY_BUTTON_LEFT_SHOULDER: return "w2"
+			JOY_BUTTON_Y: return "def"
 			JOY_BUTTON_B: return "back"
 			JOY_BUTTON_DPAD_LEFT: return "left"
 			JOY_BUTTON_DPAD_RIGHT: return "right"
@@ -147,7 +153,8 @@ func _input(e: InputEvent) -> void:
 		"join":
 			if idx < 0 and joined.size() < 4:
 				var input := PlayerInput.pad(int(dev.substr(3))) if dev.begins_with("joy") else PlayerInput.keyboard(int(dev.substr(2)))
-				joined.append({"dev": dev, "input": input, "cls": CLASS_ORDER[joined.size() % 3], "ready": false})
+				var cls: String = CLASS_ORDER[joined.size() % 3]
+				joined.append({"dev": dev, "input": input, "cls": cls, "lo": (CarDefs.DEFAULT_LOADOUT[cls] as Array).duplicate(), "ready": false})
 			elif idx >= 0:
 				joined[idx].ready = not bool(joined[idx].ready)
 		"back":
@@ -161,6 +168,10 @@ func _input(e: InputEvent) -> void:
 				var c := CLASS_ORDER.find(joined[idx].cls)
 				c = (c + (1 if act == "right" else -1) + 3) % 3
 				joined[idx].cls = CLASS_ORDER[c]
+				joined[idx].lo = (CarDefs.DEFAULT_LOADOUT[CLASS_ORDER[c]] as Array).duplicate()
+		"w1", "w2", "def":
+			if idx >= 0 and not bool(joined[idx].ready):
+				joined[idx].lo = cycle_loadout(joined[idx].lo, ["w1", "w2", "def"].find(act))
 		"up":
 			ai_count = mini(ai_count + 1, 11)
 		"down":
@@ -185,20 +196,37 @@ func _process(dt: float) -> void:
 		_go_t = -1.0
 	_refresh_info()
 
+const WEAPON_CHOICES := ["chaingun", "missiles", "mines"]
+const DEFENCE_CHOICES := ["shield", "flares"]
+
+## Next choice for one slot of a loadout; the two weapon slots never match.
+static func cycle_loadout(lo: Array, slot: int) -> Array:
+	var out := lo.duplicate()
+	if slot == 2:
+		out[2] = DEFENCE_CHOICES[(DEFENCE_CHOICES.find(out[2]) + 1) % DEFENCE_CHOICES.size()]
+		return out
+	var i := WEAPON_CHOICES.find(out[slot])
+	for k in WEAPON_CHOICES.size():
+		i = (i + 1) % WEAPON_CHOICES.size()
+		if WEAPON_CHOICES[i] != out[1 - slot]:
+			break
+	out[slot] = WEAPON_CHOICES[i]
+	return out
+
 func _start() -> void:
 	set_process(false)
 	set_process_input(false)
 	var players := []
 	var me := net.my_id() if net else 1
 	for i in joined.size():
-		players.append({"name": "P%d" % (i + 1), "cls": joined[i].cls, "peer": me, "local_index": i})
+		players.append({"name": "P%d" % (i + 1), "cls": joined[i].cls, "loadout": joined[i].lo, "peer": me, "local_index": i})
 	if net and net.mode == "host":
 		for id in net.roster:
 			if int(id) == me:
 				continue
 			var list: Array = net.roster[id]
 			for i in list.size():
-				players.append({"name": "%s·%d" % [String(list[i].name), int(id) % 1000], "cls": String(list[i].cls), "peer": int(id), "local_index": i})
+				players.append({"name": "%s·%d" % [String(list[i].name), int(id) % 1000], "cls": String(list[i].cls), "loadout": list[i].get("lo", CarDefs.DEFAULT_LOADOUT[String(list[i].cls)]), "peer": int(id), "local_index": i})
 	for i in players.size():
 		players[i].color = Color(GRID_COLOURS[i % GRID_COLOURS.size()])
 	var cfg := {"players": players, "ai": mini(ai_count, maxi(0, 12 - players.size())), "laps": laps}
@@ -226,7 +254,7 @@ func _refresh_info() -> void:
 	elif joined.is_empty():
 		t += "\nPress  Space (WASD keyboard)  ·  / (arrow keys)  ·  A on a controller  to join"
 	else:
-		t += "\nLeft / right: pick a car   ·   press your button again when ready   ·   B / Esc to leave"
+		t += "\nLeft / right: pick a car   ·   weapon / defence buttons change the loadout   ·   your join button again when ready   ·   B / Esc to leave"
 	_info.text = t
 	if _net_label:
 		var n := _net_status
@@ -263,7 +291,7 @@ func _draw_card(i: int) -> void:
 		card.draw_rect(Rect2(110, y, 210, 14), Color(1, 1, 1, 0.1))
 		card.draw_rect(Rect2(110, y, 210 * clampf(float(s[1]), 0.05, 1.0), 14), col)
 		y += 30.0
-	var lo: Array = CarDefs.DEFAULT_LOADOUT[j.cls]
+	var lo: Array = j.lo
 	y += 14.0
 	for k in lo.size():
 		card.draw_string(f, Vector2(20, y), ("DEFENCE  " if k == 2 else "WEAPON %d  " % (k + 1)) + String(CarDefs.WEAPONS[lo[k]].name), HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color.WHITE)

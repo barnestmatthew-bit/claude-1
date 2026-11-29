@@ -35,6 +35,9 @@ jobs:
       - name: Import assets
         run: ./godot --headless --path apex-wreck --import || true
 
+      - name: Unit tests
+        run: ./godot --headless --path apex-wreck -s tests/run_tests.gd
+
       - name: Smoke test (AI-only race, 40 s of game time)
         run: |
           ./godot --headless --fixed-fps 60 --path apex-wreck -- --players=1 --autodrive --ai=5 --quit-at=40 | tee smoke.txt
