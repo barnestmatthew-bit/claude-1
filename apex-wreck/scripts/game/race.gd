@@ -73,17 +73,20 @@ func _build_environment() -> void:
 	var sky := Sky.new()
 	var pano := PanoramaSkyMaterial.new()
 	pano.panorama = load("res://assets/sky/sky.jpg")
-	pano.energy_multiplier = 1.15
+	pano.energy_multiplier = 1.0
 	sky.sky_material = pano
 	sky.radiance_size = Sky.RADIANCE_SIZE_128 if phone else Sky.RADIANCE_SIZE_256
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 1.0
+	env.ambient_light_energy = 0.75
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.tonemap_exposure = 1.0
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_exposure = 0.9
 	env.tonemap_white = 6.0
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--tonemap="):   # tests: compare tone mappers
+			env.tonemap_mode = int(a.split("=")[1])
 	env.glow_enabled = true
 	env.glow_intensity = 0.55
 	env.glow_bloom = 0.05
@@ -100,7 +103,7 @@ func _build_environment() -> void:
 	world.add_child(we)
 	var sun := DirectionalLight3D.new()
 	sun.light_color = Color(1.0, 0.95, 0.88)
-	sun.light_energy = 2.6
+	sun.light_energy = 2.1
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 90.0 if phone else 220.0
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if phone else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS

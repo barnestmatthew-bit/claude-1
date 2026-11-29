@@ -10,9 +10,9 @@ shader_type canvas_item;
 
 uniform float sharpness : hint_range(0.0, 1.0) = 0.6;
 uniform float render_scale = 1.0;      // 3D resolution / screen resolution
-uniform float saturation = 1.08;
-uniform float vibrance = 0.18;
-uniform float contrast = 1.07;
+uniform float saturation = 1.2;
+uniform float vibrance = 0.3;
+uniform float contrast = 1.1;
 uniform float vignette = 0.18;
 
 vec3 grade(vec3 c, vec2 uv) {

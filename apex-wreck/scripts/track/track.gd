@@ -118,8 +118,8 @@ func _build_surface() -> void:
 	var n := samples.size()
 	var w := WIDTH / 2.0
 	var asphalt := Color(0.15, 0.155, 0.17)
-	var runoff := Color(0.5, 0.49, 0.46)
-	var red := Color(0.8, 0.1, 0.1)
+	var runoff := Color(0.42, 0.41, 0.39)
+	var red := Color(0.55, 0.015, 0.03)
 	var white := Color(0.93, 0.93, 0.93)
 	var along := 0.0
 	for i in n:
@@ -156,9 +156,7 @@ func _build_surface() -> void:
 	var mesh := st.commit()
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
-	var mat := _vc_mat("res://assets/tex/asphalt-albedo.jpg", 0.75)
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mi.material_override = mat
+	mi.material_override = ground_mat("res://assets/tex/asphalt-albedo.jpg", Color(1.35, 1.35, 1.35), 0.22, true, 0.8)
 	add_child(mi)
 	var body := StaticBody3D.new()
 	body.collision_layer = 1
@@ -211,7 +209,7 @@ func _build_barriers() -> void:
 			var dir := (b - a)
 			dir.y = 0
 			var nrm := dir.normalized().cross(Vector3.UP) * -side  # points toward the road
-			var shade := 0.93 if (k / 2) % 2 == 0 else 0.85
+			var shade := 0.84 if (k / 2) % 2 == 0 else 0.77
 			var lean := -nrm * 0.12   # top sits a little back
 			for band in bands:
 				var h0: float = band[0]
@@ -230,8 +228,9 @@ func _build_barriers() -> void:
 	var mesh := st.commit()
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
-	var mat := _vc_mat("res://assets/tex/concrete-albedo.jpg", 0.8)
+	var mat := _vc_mat("res://assets/tex/concrete-albedo.jpg", 0.9)
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.metallic_specular = 0.12
 	mi.material_override = mat
 	add_child(mi)
 	var body := StaticBody3D.new()
@@ -297,7 +296,7 @@ func _build_harbour() -> void:
 	rng.seed = 7
 	# The quay: a big slab of concrete, solid, and the sea beyond its south edge.
 	var quay := MeshInstance3D.new(); var qm := BoxMesh.new(); qm.size = Vector3(760, 2.0, 420)
-	quay.mesh = qm; quay.position = Vector3(10, -1.12, 0); quay.material_override = _tri_mat("res://assets/tex/concrete-albedo.jpg", Color(0.6, 0.58, 0.55), 0.12)
+	quay.mesh = qm; quay.position = Vector3(10, -1.12, 0); quay.material_override = ground_mat("res://assets/tex/concrete-albedo.jpg", Color(0.62, 0.6, 0.57), 0.12, false, 0.9)
 	add_child(quay)
 	var qb := StaticBody3D.new(); var qs := CollisionShape3D.new(); var qbox := BoxShape3D.new(); qbox.size = qm.size
 	qs.shape = qbox; qb.add_child(qs); qb.position = quay.position; add_child(qb)
@@ -336,13 +335,10 @@ func _build_harbour() -> void:
 		mm.set_instance_transform(k, boxes[k][0])
 		mm.set_instance_color(k, boxes[k][1])
 	var mmi := MultiMeshInstance3D.new(); mmi.multimesh = mm
-	var cm := StandardMaterial3D.new()
-	cm.vertex_color_use_as_albedo = true
-	cm.roughness = 0.62; cm.metallic = 0.25
-	cm.normal_enabled = true
-	cm.normal_texture = _rib_normal()
-	cm.uv1_triplanar = true
-	cm.uv1_scale = Vector3(1.6, 1.6, 1.6)
+	var cm := ShaderMaterial.new()
+	cm.shader = load("res://shaders/container.gdshader")
+	cm.set_shader_parameter("rib_normal", _rib_normal())
+	cm.set_shader_parameter("streak_noise", noise_tex(21, 0.05, 4))
 	mmi.material_override = cm
 	add_child(mmi)
 	# Ship-to-shore gantry cranes along the quay edge (one mesh, four copies).
@@ -410,6 +406,38 @@ func _tri_mat(tex: String, tint: Color, scale: float) -> StandardMaterial3D:
 	m.uv1_triplanar = true
 	m.uv1_scale = Vector3.ONE * scale
 	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	return m
+
+## Tileable noise made on the device when the race loads: detail with no download.
+static var _noise_cache := {}
+static func noise_tex(seed_: int, freq: float, octaves := 4, size := 256) -> ImageTexture:
+	var key := "%d_%f_%d" % [seed_, freq, octaves]
+	if _noise_cache.has(key):
+		return _noise_cache[key]
+	var n := FastNoiseLite.new()
+	n.seed = seed_
+	n.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	n.frequency = freq
+	n.fractal_octaves = octaves
+	var img := n.get_seamless_image(size, size, false, false, 0.2, true)
+	img.convert(Image.FORMAT_L8)
+	img.generate_mipmaps()
+	var t := ImageTexture.create_from_image(img)
+	_noise_cache[key] = t
+	return t
+
+## The ground shader (two-scale texture, generated stains and patches).
+func ground_mat(tex: String, tint: Color, tile: float, vertex_colour: bool, rough := 0.85) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/ground.gdshader")
+	m.set_shader_parameter("albedo_tex", load(tex))
+	m.set_shader_parameter("normal_tex", load(tex.replace("-albedo", "-normal")))
+	m.set_shader_parameter("macro_noise", noise_tex(3, 0.012, 3))
+	m.set_shader_parameter("stain_noise", noise_tex(9, 0.02, 5))
+	m.set_shader_parameter("tint", tint)
+	m.set_shader_parameter("tile", tile)
+	m.set_shader_parameter("use_vertex_colour", vertex_colour)
+	m.set_shader_parameter("roughness_base", rough)
 	return m
 
 static var _ribs: ImageTexture
