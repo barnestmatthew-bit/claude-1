@@ -5,8 +5,8 @@ extends Control
 signal closed
 
 func show_results(res: Array) -> void:
-	set_anchors_preset(Control.PRESET_FULL_RECT)
-	var bg := ColorRect.new(); bg.color = Color(0.02, 0.03, 0.06, 0.82); bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var bg := ColorRect.new(); bg.color = Color(0.02, 0.03, 0.06, 0.82); bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
 	var box := VBoxContainer.new()
 	box.set_anchors_preset(Control.PRESET_CENTER)
@@ -40,7 +40,15 @@ func _row(cells: Array, col: Color, px: int) -> HBoxContainer:
 		h.add_child(l)
 	return h
 
+var _shown_at := 0
+
+func _ready() -> void:
+	_shown_at = Time.get_ticks_msec()
+
 func _input(e: InputEvent) -> void:
+	if Time.get_ticks_msec() - _shown_at < 1500:
+		return   # don't let a finger still on the gas skip the results
 	if (e is InputEventKey and e.pressed and (e.keycode == KEY_ENTER or e.keycode == KEY_SPACE or e.keycode == KEY_ESCAPE)) \
+		or (e is InputEventScreenTouch and e.pressed) or (e is InputEventMouseButton and e.pressed) \
 		or (e is InputEventJoypadButton and e.pressed and (e.button_index == JOY_BUTTON_A or e.button_index == JOY_BUTTON_START)):
 		closed.emit()

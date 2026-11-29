@@ -44,17 +44,32 @@ func _ready() -> void:
 		var classes := ["viper", "brawler", "juggernaut", "brawler"]
 		for i in n:
 			var input: PlayerInput = null
-			if not args.has("autodrive"):
+			if args.has("phone"):
+				input = PlayerInput.touch(TouchControls.new())
+			elif not args.has("autodrive"):
 				input = PlayerInput.keyboard(i) if i < 2 else PlayerInput.pad(i - 2)
 			players.append({"name": "P%d" % (i + 1), "cls": String(args.get("cls", classes[i])), "input": input})
-		start_race({"players": players, "ai": int(args.get("ai", "5")), "laps": int(args.get("laps", "3"))})
+		start_race({"players": players, "ai": int(args.get("ai", "5")), "laps": int(args.get("laps", "3")), "phone": args.has("phone")})
 	else:
 		show_lobby()
+
+## Phones (and anything with a touch screen, or --phone): the touch start screen.
+func is_phone() -> bool:
+	return args.has("phone") or OS.has_feature("web_android") or OS.has_feature("web_ios") \
+		or OS.has_feature("android") or OS.has_feature("ios") \
+		or (OS.has_feature("web") and DisplayServer.is_touchscreen_available())
 
 func show_lobby() -> void:
 	if race:
 		race.queue_free()
 		race = null
+	if is_phone():
+		var pm := PhoneMenu.new()
+		add_child(pm)
+		pm.start_pressed.connect(func(cfg: Dictionary):
+			pm.queue_free()
+			start_race(cfg))
+		return
 	lobby = Lobby.new()
 	lobby.net = net
 	add_child(lobby)

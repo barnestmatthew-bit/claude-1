@@ -454,7 +454,12 @@ func _respawn() -> void:
 	respawned.emit(self)
 
 func place(xf: Transform3D) -> void:
-	global_transform = xf
+	# Before the car joins the scene, set the plain transform (the world sits
+	# at the origin); some platforms reset a body placed right after adding it.
+	if is_inside_tree():
+		global_transform = xf
+	else:
+		transform = xf
 	respawn_xf = xf
 	linear_velocity = Vector3.ZERO
 	angular_velocity = Vector3.ZERO

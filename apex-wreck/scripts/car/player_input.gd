@@ -20,16 +20,37 @@ static func keyboard(layout: int) -> PlayerInput:
 	var p := PlayerInput.new(); p.kind = "keyboard"; p.scheme = layout
 	return p
 
+var touch_ui: TouchControls
+
+static func touch(tc: TouchControls) -> PlayerInput:
+	var p := PlayerInput.new(); p.kind = "touch"; p.touch_ui = tc
+	return p
+
 static func pad(id: int) -> PlayerInput:
 	var p := PlayerInput.new(); p.kind = "joy"; p.joy = id
 	return p
 
 func describe() -> String:
+	if kind == "touch":
+		return "Touch"
 	return "Keyboard (WASD)" if kind == "keyboard" and scheme == 0 else "Keyboard (arrows)" if kind == "keyboard" else "Controller %d" % (joy + 1)
 
 func apply(car: Car, dt: float) -> void:
 	var cam := false
-	if kind == "joy":
+	if kind == "touch":
+		var t := touch_ui
+		t.car = car
+		_steer = move_toward(_steer, t.steer, 8.0 * dt)
+		car.steer_in = signf(_steer) * pow(absf(_steer), 1.3)
+		car.brake_in = 1.0 if t.brake else 0.0
+		car.throttle_in = 1.0 if (t.gas or (t.auto_gas and not t.brake)) else 0.0
+		car.handbrake_in = t.drift
+		car.boost_in = t.boost
+		car.fire1_in = t.fire1
+		car.fire2_in = t.fire2
+		car.defend_in = t.defend
+		cam = t.camera
+	elif kind == "joy":
 		var x := Input.get_joy_axis(joy, JOY_AXIS_LEFT_X)
 		x = 0.0 if absf(x) < 0.12 else signf(x) * (absf(x) - 0.12) / 0.88
 		car.steer_in = signf(x) * pow(absf(x), 1.4)  # fine control near the middle

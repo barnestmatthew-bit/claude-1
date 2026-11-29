@@ -49,10 +49,13 @@ jobs:
           mkdir -p apex-wreck/build/windows apex-wreck/build/linux
           ./godot --headless --path apex-wreck --export-release "Windows Desktop" build/windows/ApexWreck.exe
           ./godot --headless --path apex-wreck --export-release "Linux" build/linux/ApexWreck.x86_64
+          mkdir -p apex-wreck/build/web
+          ./godot --headless --path apex-wreck --export-release "Web" build/web/index.html
           cd apex-wreck/build
           cp ../README.md windows/ && cp ../README.md linux/
           (cd windows && zip -qr ../ApexWreck-windows.zip .)
           (cd linux && zip -qr ../ApexWreck-linux.zip .)
+          (cd web && zip -qr ../ApexWreck-web.zip .)
           ls -la
 
       - uses: actions/upload-artifact@v4
@@ -71,4 +74,5 @@ jobs:
             Latest automatic build of Apex Wreck from `${{ github.ref_name }}` (${{ github.sha }}).
             Windows: download ApexWreck-windows.zip, unzip, run ApexWreck.exe.
             Linux: download ApexWreck-linux.zip, unzip, run ApexWreck.x86_64.
+            Web (phones): ApexWreck-web.zip is the browser build; the playable copy lives in apex-wreck/web/ on the site.
           files: apex-wreck/build/*.zip

@@ -9,6 +9,13 @@ Windows and Linux builds are on the **apex-wreck-beta** release:
 https://github.com/barnestmatthew-bit/claude-1/releases/tag/apex-wreck-beta
 Unzip the download and run `ApexWreck.exe` (Windows) or `ApexWreck.x86_64` (Linux).
 
+## Play on a phone (browser)
+Open **https://barnestmatthew-bit.github.io/claude-1/apex-wreck/web/** on your phone and turn it sideways.
+Tap a car, tap the loadout buttons to change weapons, then tap **RACE**. Drag left/right on the left half
+of the screen to steer; the pedals, drift, boost, weapons and camera are on the right. Gas is automatic
+unless you turn it off. In Safari, *Share → Add to Home Screen* gives a full-screen app.
+The phone version races you against AI (online play in the browser isn't built yet) and uses lighter graphics.
+
 ## Run from source
 1. Download Godot 4.6 (standard, not .NET) from https://godotengine.org/download.
    It runs on integrated graphics; the project uses the Mobile renderer.

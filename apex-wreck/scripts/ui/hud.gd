@@ -15,6 +15,7 @@ var _font: Font
 var _map_pts := PackedVector2Array()
 var _map_min := Vector2.ZERO
 var _map_scale := 1.0
+var compact := false   ## phone: speed/armour at the top, loadout shown on the touch buttons
 
 const INK := Color(1, 1, 1)
 const DIM := Color(1, 1, 1, 0.55)
@@ -26,7 +27,7 @@ func setup(r: Race, c: Car, camera: Camera3D) -> void:
 	race = r
 	car = c
 	cam = camera
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_font = ThemeDB.fallback_font
 	car.damaged.connect(func(_c, _a, _b): _flash = 1.0)
@@ -88,6 +89,9 @@ func _draw() -> void:
 	# Minimap.
 	var ms := 170.0 * u
 	var mo := Vector2(w - pad - ms, pad)
+	if compact:   # phone: the right side is buttons, so the map goes on the left
+		ms = 120.0 * u
+		mo = Vector2(pad + 8 * u, pad + 140 * u)
 	draw_rect(Rect2(mo - Vector2(8, 8) * u, Vector2(ms, ms) + Vector2(16, 16) * u), BG)
 	var pts := PackedVector2Array()
 	for p in _map_pts:
@@ -103,6 +107,9 @@ func _draw() -> void:
 	# Speed, armour, boost.
 	var bx := w - pad - 280 * u
 	var by := h - pad
+	if compact:
+		bx = w / 2.0 - 140 * u
+		by = pad + 96 * u
 	_text(Vector2(bx, by - 52 * u), "%d" % int(round(car.speed_kmh)), 64 * u, INK, HORIZONTAL_ALIGNMENT_RIGHT, 200 * u)
 	_text(Vector2(bx + 206 * u, by - 52 * u), "KM/H", 18 * u, DIM)
 	var armour := clampf(car.health / float(car.def.armour), 0.0, 1.0)
@@ -110,7 +117,7 @@ func _draw() -> void:
 	_bar(Rect2(bx, by - 16 * u, 280 * u, 10 * u), car.boost_energy, Color("2fa8ff"), "BOOST")
 	# Loadout.
 	var wpn := car.weapons as Weapons
-	if wpn:
+	if wpn and not compact:
 		var keys := ["RB", "LB", "Y"] if race.uses_pad(car) else ["F", "G", "R"] if race.key_layout(car) == 0 else ["K", "L", "O"]
 		for i in wpn.slots.size():
 			var st := wpn.slot_status(i)
@@ -121,6 +128,7 @@ func _draw() -> void:
 			_text(r.position + Vector2(10, 24) * u, String(st.name).to_upper(), 15 * u, INK)
 			_text(r.position + Vector2(10, 54) * u, keys[i], 18 * u, DIM)
 			_text(r.position + Vector2(60, 56) * u, String(st.text), 30 * u, ACCENT, HORIZONTAL_ALIGNMENT_RIGHT, 70 * u)
+	if wpn:
 		# Missile lock marker on the target.
 		if wpn.lock_target and is_instance_valid(wpn.lock_target) and cam:
 			var tp := wpn.lock_target.global_position + Vector3.UP * 1.2
@@ -161,9 +169,11 @@ func _draw() -> void:
 	if race.state == "race" and race.race_time < 1.2:
 		_text(Vector2(0, h * 0.38), "GO!", 90 * u, ACCENT, HORIZONTAL_ALIGNMENT_CENTER, w)
 	# Kill feed.
-	var fy := pad + 160 * u
+	var fy := pad + (130 if compact else 160) * u
+	var fx := w / 2.0 - 200 * u if compact else w - pad - 400 * u
+	var fal := HORIZONTAL_ALIGNMENT_CENTER if compact else HORIZONTAL_ALIGNMENT_RIGHT
 	for f in race.feed:
-		_text(Vector2(w - pad - 400 * u, fy), String(f.text), 16 * u, Color(1, 1, 1, clampf(float(f.t), 0.0, 1.0)), HORIZONTAL_ALIGNMENT_RIGHT, 400 * u)
+		_text(Vector2(fx, fy), String(f.text), 16 * u, Color(1, 1, 1, clampf(float(f.t), 0.0, 1.0)), fal, 400 * u)
 		fy += 22 * u
 
 func _bar(r: Rect2, v: float, col: Color, label: String) -> void:

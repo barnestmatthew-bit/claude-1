@@ -36,8 +36,11 @@ func is_client() -> bool:
 func my_peer() -> int:
 	return net.my_id() if net else 1
 
+var phone := false   ## lighter graphics for phones / the web build
+
 func start(cfg: Dictionary) -> void:
 	config = cfg
+	phone = bool(cfg.get("phone", false))
 	laps = int(cfg.get("laps", 3))
 	world = Node3D.new()
 	world.name = "World"
@@ -46,6 +49,8 @@ func start(cfg: Dictionary) -> void:
 	track = Track.new()
 	world.add_child(track)
 	track.build()
+	if OS.get_cmdline_user_args().has("--debug"):
+		print("track length %.1f samples %d curve points %d baked %d grid0 %s" % [track.length, track.samples.size(), track.curve.point_count, track.curve.get_baked_points().size(), track.grid_xf(0).origin])
 	combat = Combat.new()
 	combat.cosmetic = is_client()
 	world.add_child(combat)
@@ -94,8 +99,8 @@ func _build_environment() -> void:
 	sun.light_color = Color(1.0, 0.86, 0.68)
 	sun.light_energy = 2.0
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 220.0
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	sun.directional_shadow_max_distance = 90.0 if phone else 220.0
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if phone else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	sun.rotation_degrees = Vector3(-32, -140, 0)
 	world.add_child(sun)
 
@@ -140,8 +145,8 @@ func _make_car(cls: String, nm: String, col: Color, slot: int, loadout: Array = 
 	car.authority = not is_client()
 	car.setup(cls, nm, col)
 	car.net_id = slot
-	world.add_child(car)
 	car.place(track.grid_xf(slot))
+	world.add_child(car)
 	var w := Weapons.new()
 	if loadout.size() != 3:
 		loadout = CarDefs.DEFAULT_LOADOUT[cls]
@@ -167,12 +172,12 @@ func _build_views() -> void:
 	var n := locals.size()
 	var grid := GridContainer.new()
 	grid.columns = 1 if n == 1 else 2
-	grid.set_anchors_preset(Control.PRESET_FULL_RECT)
+	grid.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	grid.add_theme_constant_override("h_separation", 4)
 	grid.add_theme_constant_override("v_separation", 4)
 	var ui := CanvasLayer.new()
 	add_child(ui)
-	var bg := ColorRect.new(); bg.color = Color.BLACK; bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	var bg := ColorRect.new(); bg.color = Color.BLACK; bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	ui.add_child(bg)
 	ui.add_child(grid)
 	for i in n:
@@ -198,6 +203,15 @@ func _build_views() -> void:
 		var hud := Hud.new()
 		cont.add_child(hud)
 		hud.setup(self, lp.car, cam)
+		if lp.input and (lp.input as PlayerInput).kind == "touch":
+			hud.compact = true
+			var tc: TouchControls = (lp.input as PlayerInput).touch_ui
+			tc.car = lp.car
+			cont.add_child(tc)
+		if phone:
+			vp.msaa_3d = Viewport.MSAA_DISABLED
+			vp.scaling_3d_scale = 0.8
+			cam.far = 900.0
 		lp.cam = cam
 		lp.hud = hud
 		lp.vp = vp

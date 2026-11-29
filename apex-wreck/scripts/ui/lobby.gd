@@ -28,8 +28,8 @@ var _info: Label
 var _go_t := -1.0
 
 func _ready() -> void:
-	set_anchors_preset(Control.PRESET_FULL_RECT)
-	var bg := ColorRect.new(); bg.color = Color(0.04, 0.05, 0.09); bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var bg := ColorRect.new(); bg.color = Color(0.04, 0.05, 0.09); bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
 	var title := Label.new(); title.text = "APEX WRECK"
 	title.add_theme_font_size_override("font_size", 84)
