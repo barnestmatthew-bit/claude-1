@@ -7,7 +7,7 @@ extends Node3D
 
 const WIDTH := 14.0          ## road width (m)
 const RUNOFF := 6.0          ## concrete beyond the road edge before the barrier
-const BARRIER_H := 1.2
+const BARRIER_H := 1.3
 const STEP := 2.0            ## distance between samples (m)
 
 var track_name := "Harbour Run"
@@ -111,50 +111,54 @@ func _vc_mat(tex_path := "", rough := 0.85) -> StandardMaterial3D:
 		m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	return m
 
-## Road, curbs and run-off in one mesh (one draw), with matching collision.
+## Road, curbs, lines and run-off in one mesh (one draw), with matching collision.
 func _build_surface() -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var n := samples.size()
 	var w := WIDTH / 2.0
-	var asphalt := Color(0.24, 0.25, 0.28)
-	var runoff := Color(0.55, 0.54, 0.52)
+	var asphalt := Color(0.15, 0.155, 0.17)
+	var runoff := Color(0.62, 0.6, 0.56)
+	var red := Color(0.8, 0.1, 0.1)
+	var white := Color(0.93, 0.93, 0.93)
 	var along := 0.0
 	for i in n:
 		var a: Dictionary = samples[i]
 		var b: Dictionary = samples[(i + 1) % n]
-		var u0 := along / 4.0
-		var u1 := (along + STEP) / 4.0
+		var u0 := along / 6.0
+		var u1 := (along + STEP) / 6.0
 		along += STEP
-		var curb := absf(a.k) > 1.0 / 90.0
-		# Lanes across: run-off | curb | road (with darker racing line) | curb | run-off
-		var cuts := [-w - RUNOFF, -w - 1.2, -w, -w * 0.33, w * 0.33, w, w + 1.2, w + RUNOFF]
+		var bend := absf(a.k) > 1.0 / 90.0
+		var cw := 1.6 if bend else 0.8   # curbs widen in the bends
+		var stripe := red if (i / 2) % 2 == 0 else white
+		# Across: run-off | curb | road | curb | run-off
+		var cuts := [-w - RUNOFF, -w - cw, -w, w, w + cw, w + RUNOFF]
 		for c in cuts.size() - 1:
 			var l0: float = cuts[c]
 			var l1: float = cuts[c + 1]
 			var col := asphalt
 			var lift := 0.0
-			if c == 0 or c == cuts.size() - 2:
+			if c == 0 or c == 4:
 				col = runoff
-			elif c == 1 or c == cuts.size() - 3:
-				if curb:
-					col = Color(0.85, 0.15, 0.15) if (i / 2) % 2 == 0 else Color(0.95, 0.95, 0.95)
-					lift = 0.04
-				else:
-					col = runoff
-			elif c == 3:
-				col = asphalt.darkened(0.18)  # rubbered racing line in the middle
-			_quad(st, a.p + a.r * l0, b.p + b.r * l0, b.p + b.r * l1, a.p + a.r * l1, col, lift, Vector2(u0, (l0 + w) / 4.0), Vector2(u1, (l1 + w) / 4.0))
-		# White edge lines.
-		for s: float in [-1.0, 1.0]:
-			var l0 := s * (w - 0.6)
-			var l1 := s * (w - 0.25)
-			_quad(st, a.p + a.r * l0, b.p + b.r * l0, b.p + b.r * l1, a.p + a.r * l1, Color(0.92, 0.92, 0.92), 0.01, Vector2(u0, 0), Vector2(u1, 0.05))
+			elif c == 1 or c == 3:
+				col = stripe
+				lift = 0.03 if bend else 0.0
+			_quad(st, a.p + a.r * l0, b.p + b.r * l0, b.p + b.r * l1, a.p + a.r * l1, col, lift, Vector2(u0, (l0 + w) / 6.0), Vector2(u1, (l1 + w) / 6.0))
+		# White edge lines and a dashed centre line.
+		var lines := [[-w + 0.3, -w + 0.55], [w - 0.55, w - 0.3]]
+		if (i / 2) % 3 == 0:
+			lines.append([-0.12, 0.12])
+		for ln in lines:
+			var l0: float = ln[0]
+			var l1: float = ln[1]
+			_quad(st, a.p + a.r * l0, b.p + b.r * l0, b.p + b.r * l1, a.p + a.r * l1, white, 0.008, Vector2(u0, 0.5), Vector2(u1, 0.52))
 	st.generate_normals()
 	var mesh := st.commit()
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
-	mi.material_override = _vc_mat("res://assets/tex/asphalt-albedo.jpg", 0.8)
+	var mat := _vc_mat("res://assets/tex/asphalt-albedo.jpg", 0.75)
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mi.material_override = mat
 	add_child(mi)
 	var body := StaticBody3D.new()
 	body.collision_layer = 1
@@ -177,12 +181,19 @@ func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, col:
 		st.set_uv(uvs[k])
 		st.add_vertex(verts[k])
 
-## Concrete barriers both sides (inner face, top, outer face), solid.
+## Concrete barrier blocks both sides: white with a blue band, dark foot,
+## a slight lean back on the road face, flat-shaded. Solid (layer 4: car
+## bodies hit them; wheel rays ignore them so cars can't climb them).
 func _build_barriers() -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(0xFFFFFFFF)
 	var n := samples.size()
 	var off := WIDTH / 2.0 + RUNOFF
+	var foot := Color(0.22, 0.22, 0.24)
+	var blue := Color(0.1, 0.38, 0.85)
+	# Road face bands: (height from, height to, colour). Shade alternates per block.
+	var bands := [[0.0, 0.14, foot], [0.14, 0.56, Color.WHITE], [0.56, 0.74, blue], [0.74, BARRIER_H, Color.WHITE]]
 	for side: float in [-1.0, 1.0]:
 		var line: Array[Vector3] = []
 		var prev_ok := Vector3.INF
@@ -200,18 +211,28 @@ func _build_barriers() -> void:
 			var dir := (b - a)
 			dir.y = 0
 			var nrm := dir.normalized().cross(Vector3.UP) * -side  # points toward the road
-			var stripe := (k / 3) % 2 == 0
-			var face := Color(0.86, 0.85, 0.82) if stripe else Color(0.12, 0.42, 0.88)
-			var top := Vector3.UP * BARRIER_H
+			var shade := 0.93 if (k / 2) % 2 == 0 else 0.85
+			var lean := -nrm * 0.12   # top sits a little back
+			for band in bands:
+				var h0: float = band[0]
+				var h1: float = band[1]
+				var col: Color = band[2]
+				if col == Color.WHITE:
+					col = Color(shade, shade, shade * 0.98)
+				var o0 := Vector3.UP * h0 + lean * (h0 / BARRIER_H)
+				var o1 := Vector3.UP * h1 + lean * (h1 / BARRIER_H)
+				_face(st, a + o0, b + o0, b + o1, a + o1, nrm, col)
+			var top := Vector3.UP * BARRIER_H + lean
 			var back := -nrm * 0.6
-			_wall(st, a, b, a + top, b + top, face)
-			_wall(st, a + top, b + top, a + top + back, b + top + back, Color(0.78, 0.77, 0.74))
-			_wall(st, a + back, b + back, a + top + back, b + top + back, Color(0.7, 0.69, 0.66))
+			_face(st, a + top, b + top, b + top + back, a + top + back, Vector3.UP, Color(0.8, 0.8, 0.78))
+			_face(st, a + back, b + back, b + top + back, a + top + back, -nrm, Color(0.7, 0.69, 0.66))
 	st.generate_normals()
 	var mesh := st.commit()
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
-	mi.material_override = _vc_mat("res://assets/tex/concrete-albedo.jpg", 0.85)
+	var mat := _vc_mat("res://assets/tex/concrete-albedo.jpg", 0.8)
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mi.material_override = mat
 	add_child(mi)
 	var body := StaticBody3D.new()
 	body.collision_layer = 4
@@ -223,14 +244,14 @@ func _build_barriers() -> void:
 	body.add_child(cs)
 	add_child(body)
 
-func _wall(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, col: Color) -> void:
-	for v in [a, b, d, a, d, c]:
+## A quad a-b-c-d wound so its front faces `facing`.
+func _face(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, facing: Vector3, col: Color) -> void:
+	var tri := [a, b, c, a, c, d]
+	if (b - a).cross(c - a).dot(facing) > 0.0:
+		tri = [a, c, b, a, d, c]   # Godot's front faces are clockwise
+	for v in tri:
 		st.set_color(col)
-		st.set_uv(Vector2(v.x + v.z, v.y) / 4.0)
-		st.add_vertex(v)
-	for v in [a, d, b, a, c, d]:   # both sides visible
-		st.set_color(col)
-		st.set_uv(Vector2(v.x + v.z, v.y) / 4.0)
+		st.set_uv(Vector2((v as Vector3).x + (v as Vector3).z, (v as Vector3).y) / 3.0)
 		st.add_vertex(v)
 
 func _build_start() -> void:
@@ -276,13 +297,14 @@ func _build_harbour() -> void:
 	rng.seed = 7
 	# The quay: a big slab of concrete, solid, and the sea beyond its south edge.
 	var quay := MeshInstance3D.new(); var qm := BoxMesh.new(); qm.size = Vector3(760, 2.0, 420)
-	quay.mesh = qm; quay.position = Vector3(10, -1.03, 0); quay.material_override = _mat(Color(0.5, 0.49, 0.47), 0.9)
+	quay.mesh = qm; quay.position = Vector3(10, -1.03, 0); quay.material_override = _tri_mat("res://assets/tex/concrete-albedo.jpg", Color(0.6, 0.58, 0.55), 0.12)
 	add_child(quay)
 	var qb := StaticBody3D.new(); var qs := CollisionShape3D.new(); var qbox := BoxShape3D.new(); qbox.size = qm.size
 	qs.shape = qbox; qb.add_child(qs); qb.position = quay.position; add_child(qb)
 	var sea := MeshInstance3D.new(); var sm := PlaneMesh.new(); sm.size = Vector2(4000, 4000)
 	sea.mesh = sm; sea.position = Vector3(0, -2.2, -2200 + -210 + 2000)
-	var sea_mat := _mat(Color(0.08, 0.27, 0.38), 0.06, 0.0)
+	var sea_mat := ShaderMaterial.new()
+	sea_mat.shader = load("res://shaders/water.gdshader")
 	sea.material_override = sea_mat
 	add_child(sea)
 	# Shipping containers in yards between the track sections (one draw per colour).
@@ -311,7 +333,12 @@ func _build_harbour() -> void:
 		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.mesh = cont; mm.instance_count = list.size()
 		for k in list.size(): mm.set_instance_transform(k, list[k])
 		var mmi := MultiMeshInstance3D.new(); mmi.multimesh = mm
-		mmi.material_override = _mat(colours[c], 0.55, 0.3)
+		var cm := _mat(colours[c], 0.6, 0.25)
+		cm.normal_enabled = true
+		cm.normal_texture = _rib_normal()
+		cm.uv1_triplanar = true
+		cm.uv1_scale = Vector3(1.6, 1.6, 1.6)
+		mmi.material_override = cm
 		add_child(mmi)
 	# Gantry cranes along the quay edge.
 	var crane_mat := _mat(Color("e7a51a"), 0.5, 0.3)
@@ -326,12 +353,30 @@ func _build_harbour() -> void:
 		_box(crane, Vector3(14, 0.6, 0.6), Vector3(0, 33, -40), crane_mat)
 		_box(crane, Vector3(4, 3.5, 4), Vector3(0, 30, -10), _mat(Color(0.95, 0.95, 0.95), 0.4))
 	# Warehouses inland.
-	var wall := _mat(Color(0.72, 0.69, 0.64), 0.85)
+	var wall := _mat(Color(0.86, 0.82, 0.74), 0.85)
+	var door_mat := _mat(Color(0.32, 0.34, 0.37), 0.5, 0.5)
+	door_mat.normal_enabled = true; door_mat.normal_texture = _rib_normal(); door_mat.uv1_triplanar = true
+	door_mat.uv1_scale = Vector3(4, 4, 4)
+	door_mat.uv1_triplanar_sharpness = 4.0
+	var stripe_mat := _mat(Color(0.1, 0.38, 0.85), 0.5)
+	# Quay edge: bollards and a yellow safety line along the water.
+	var bollard := _mat(Color(0.12, 0.12, 0.13), 0.5, 0.6)
+	var safety := _mat(Color(0.95, 0.75, 0.1), 0.6)
+	_box(self, Vector3(760, 0.04, 0.4), Vector3(10, 0.0, -208.5), safety)
+	var bx := -360.0
+	while bx < 380.0:
+		var b := MeshInstance3D.new(); var cyl := CylinderMesh.new(); cyl.top_radius = 0.3; cyl.bottom_radius = 0.38; cyl.height = 0.8
+		b.mesh = cyl; b.material_override = bollard; b.position = Vector3(bx, 0.4, -207.5); add_child(b)
+		bx += 18.0
 	var roof := _mat(Color(0.35, 0.39, 0.45), 0.5, 0.5)
 	for wx in [-200.0, -110.0, 0.0, 100.0, 200.0]:
-		var pos := Vector3(wx, 0, 175)
+		var pos := Vector3(wx, 0, 162)
 		_box(self, Vector3(60, 14, 34), pos + Vector3(0, 7, 0), wall)
 		_box(self, Vector3(62, 1.2, 36), pos + Vector3(0, 14.6, 0), roof)
+		for dxi in 5:
+			var door := _box(self, Vector3(6.5, 6.0, 0.2), pos + Vector3(-22 + dxi * 11.0, 3.0, -17.1), door_mat)
+			door.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_box(self, Vector3(60.4, 0.8, 0.3), pos + Vector3(0, 9.5, -17.1), stripe_mat)
 	# Floodlight towers.
 	var pole := _mat(Color(0.35, 0.37, 0.42), 0.4, 0.6)
 	var lampm := _mat(Color(1, 0.95, 0.85), 0.3)
@@ -343,6 +388,42 @@ func _build_harbour() -> void:
 		var p: Vector3 = s.p + s.r * (WIDTH / 2.0 + RUNOFF + 4.0) * (1.0 if (i / 45) % 2 == 0 else -1.0)
 		_box(self, Vector3(0.5, 20, 0.5), Vector3(p.x, 10, p.z), pole)
 		_box(self, Vector3(3.2, 0.8, 1.2), Vector3(p.x, 20.2, p.z), lampm)
+
+## Concrete-like material projected from above and the sides (no UVs needed).
+func _tri_mat(tex: String, tint: Color, scale: float) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = tint
+	m.roughness = 0.9
+	if ResourceLoader.exists(tex):
+		m.albedo_texture = load(tex)
+		var nrm := tex.replace("-albedo", "-normal")
+		if ResourceLoader.exists(nrm):
+			m.normal_enabled = true
+			m.normal_texture = load(nrm)
+	m.uv1_triplanar = true
+	m.uv1_scale = Vector3.ONE * scale
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	return m
+
+static var _ribs: ImageTexture
+## Normal map of corrugated steel ribs (container walls, roller doors).
+static func _rib_normal() -> ImageTexture:
+	if _ribs:
+		return _ribs
+	var img := Image.create(64, 4, true, Image.FORMAT_RGB8)
+	for x in 64:
+		# Trapezoid ribs: flat, slope up, flat, slope down.
+		var ph := float(x) / 64.0
+		var slope := 0.0
+		if ph < 0.15: slope = 0.7
+		elif ph < 0.5: slope = 0.0
+		elif ph < 0.65: slope = -0.7
+		var n := Vector3(slope, 0.0, 1.0).normalized()
+		for y in 4:
+			img.set_pixel(x, y, Color(n.x * 0.5 + 0.5, n.y * 0.5 + 0.5, n.z * 0.5 + 0.5))
+	img.generate_mipmaps()
+	_ribs = ImageTexture.create_from_image(img)
+	return _ribs
 
 func _box(parent: Node3D, size: Vector3, pos: Vector3, m: Material) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()

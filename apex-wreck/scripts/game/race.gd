@@ -59,8 +59,8 @@ func _build_environment() -> void:
 	var env := Environment.new()
 	var sky := Sky.new()
 	var sm := ProceduralSkyMaterial.new()
-	sm.sky_top_color = Color(0.22, 0.42, 0.72)
-	sm.sky_horizon_color = Color(0.93, 0.74, 0.55)
+	sm.sky_top_color = Color(0.32, 0.52, 0.8)
+	sm.sky_horizon_color = Color(0.86, 0.8, 0.7)
 	sm.ground_horizon_color = Color(0.62, 0.55, 0.5)
 	sm.ground_bottom_color = Color(0.2, 0.22, 0.25)
 	sm.sun_angle_max = 12.0
@@ -79,21 +79,21 @@ func _build_environment() -> void:
 	env.glow_hdr_threshold = 1.1
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.86, 0.72, 0.6)
-	env.fog_density = 0.0011
+	env.fog_density = 0.0007
 	env.fog_sky_affect = 0.25
 	env.adjustment_enabled = true
-	env.adjustment_saturation = 1.12
+	env.adjustment_saturation = 1.22
 	env.adjustment_contrast = 1.05
 	var we := WorldEnvironment.new()
 	we.environment = env
 	world.add_child(we)
 	var sun := DirectionalLight3D.new()
 	sun.light_color = Color(1.0, 0.86, 0.68)
-	sun.light_energy = 1.6
+	sun.light_energy = 2.0
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 220.0
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	sun.rotation_degrees = Vector3(-24, -128, 0)
+	sun.rotation_degrees = Vector3(-32, -140, 0)
 	world.add_child(sun)
 
 func _spawn_cars() -> void:
@@ -201,8 +201,6 @@ func _build_views() -> void:
 		var vp := SubViewport.new(); vp.world_3d = world.get_world_3d(); cont.add_child(vp)
 		var cam := Camera3D.new(); cam.far = 2000.0; vp.add_child(cam); cam.current = true
 		cam.position = Vector3(0, 420, 260); cam.look_at(Vector3(0, 0, 0))
-	# Only the split-screen views render 3D; the window itself needs none.
-	get_viewport().disable_3d = false
 
 # ---------- tick ----------
 func _physics_process(dt: float) -> void:
