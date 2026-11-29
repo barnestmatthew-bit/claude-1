@@ -1,0 +1,71 @@
+# Builds Apex Wreck for Windows and Linux whenever the game changes, and
+# publishes the zips on a "apex-wreck-beta" pre-release for easy download.
+name: Apex Wreck builds
+
+on:
+  push:
+    paths:
+      - "apex-wreck/**"
+      - ".github/workflows/apex-wreck-build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  GODOT_VERSION: "4.6"
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Godot and export templates
+        run: |
+          set -e
+          base="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable"
+          curl -sSL -o godot.zip "$base/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q godot.zip && mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 godot && chmod +x godot
+          curl -sSL -o templates.tpz "$base/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          dest="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+          mkdir -p "$dest" && unzip -q templates.tpz -d tpl && mv tpl/templates/* "$dest/"
+          rm -f templates.tpz godot.zip
+
+      - name: Import assets
+        run: ./godot --headless --path apex-wreck --import || true
+
+      - name: Smoke test (AI-only race, 40 s of game time)
+        run: |
+          ./godot --headless --fixed-fps 60 --path apex-wreck -- --players=1 --autodrive --ai=5 --quit-at=40 | tee smoke.txt
+          grep -q "^1 " smoke.txt
+          ! grep -q "SCRIPT ERROR" smoke.txt
+
+      - name: Export Windows and Linux
+        run: |
+          mkdir -p apex-wreck/build/windows apex-wreck/build/linux
+          ./godot --headless --path apex-wreck --export-release "Windows Desktop" build/windows/ApexWreck.exe
+          ./godot --headless --path apex-wreck --export-release "Linux" build/linux/ApexWreck.x86_64
+          cd apex-wreck/build
+          cp ../README.md windows/ && cp ../README.md linux/
+          (cd windows && zip -qr ../ApexWreck-windows.zip .)
+          (cd linux && zip -qr ../ApexWreck-linux.zip .)
+          ls -la
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apex-wreck-builds
+          path: apex-wreck/build/*.zip
+
+      - name: Publish to the apex-wreck-beta pre-release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apex-wreck-beta
+          name: Apex Wreck (beta builds)
+          prerelease: true
+          target_commitish: ${{ github.sha }}
+          body: |
+            Latest automatic build of Apex Wreck from `${{ github.ref_name }}` (${{ github.sha }}).
+            Windows: download ApexWreck-windows.zip, unzip, run ApexWreck.exe.
+            Linux: download ApexWreck-linux.zip, unzip, run ApexWreck.x86_64.
+          files: apex-wreck/build/*.zip
