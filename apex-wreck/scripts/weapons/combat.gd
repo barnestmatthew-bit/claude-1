@@ -119,6 +119,14 @@ func fire_missile(car: Car, target: Car, d: Dictionary) -> void:
 	n.add_child(flame)
 	var light := OmniLight3D.new(); light.light_color = Color(1, 0.6, 0.2); light.omni_range = 6.0; light.light_energy = 2.0
 	n.add_child(light)
+	# Smoke trail left hanging in the air behind it.
+	var trail := _burst(40, 1.2, Vector2(0.2, 0.8), Color(0.85, 0.83, 0.8, 0.6), Color(0.6, 0.6, 0.6, 0.0), 0.9, 0.0, 0.6)
+	trail.one_shot = false
+	trail.explosiveness = 0.0
+	trail.emission_sphere_radius = 0.1
+	trail.local_coords = false
+	trail.position = Vector3(0, 0, 0.8)
+	n.add_child(trail)
 	add_child(n)
 	var pos := car.global_transform * Vector3(0, 1.3, -1.0)
 	var vel := car.forward() * (car.linear_velocity.dot(car.forward()) + float(d.speed) * 0.6)
@@ -186,17 +194,73 @@ func _explode(pos: Vector3, by: Car, d: Dictionary, direct: Car, weapon: String)
 	_boom(pos, 1.0)
 
 func _boom(pos: Vector3, size: float) -> void:
-	var n := MeshInstance3D.new(); var sm := SphereMesh.new(); sm.radius = 1.0; sm.height = 2.0
-	n.mesh = sm
-	var m := _mat_boom.duplicate() as StandardMaterial3D
-	n.material_override = m
-	n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(n)
-	n.global_position = pos
-	var l := OmniLight3D.new(); l.light_color = Color(1, 0.6, 0.25); l.omni_range = 16.0 * size; l.light_energy = 6.0
-	n.add_child(l)
 	Sfx.at(self, "explosion", pos, 2.0 if size > 1.2 else 0.0, 1.0 / sqrt(size))
-	fx.append({"node": n, "mat": m, "light": l, "t": 0.0, "life": 0.45, "size": size * 3.2})
+	var root := Node3D.new()
+	add_child(root)
+	root.global_position = pos
+	# Quick bright core.
+	var core := MeshInstance3D.new(); var sm := SphereMesh.new(); sm.radius = 1.0; sm.height = 2.0
+	sm.radial_segments = 16; sm.rings = 8
+	core.mesh = sm
+	var m := _mat_boom.duplicate() as StandardMaterial3D
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	core.material_override = m
+	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(core)
+	var l := OmniLight3D.new(); l.light_color = Color(1, 0.55, 0.2); l.omni_range = 16.0 * size; l.light_energy = 8.0
+	root.add_child(l)
+	root.add_child(_burst(int(26 * size), 0.6, Vector2(2.5, 6) * size, Color(1.0, 0.55, 0.1), Color(0.6, 0.1, 0.0), 2.6 * size, 0.0, 1.0))   # fireball
+	root.add_child(_burst(int(16 * size), 2.0, Vector2(1.0, 3) * size, Color(0.16, 0.15, 0.15, 0.85), Color(0.3, 0.3, 0.3, 0.0), 3.2 * size, 0.0, 1.5))  # smoke
+	root.add_child(_burst(int(30 * size), 0.5, Vector2(12, 24), Color(1.0, 0.85, 0.5), Color(1.0, 0.4, 0.1), 0.12, 4.0, -9.0))  # sparks
+	fx.append({"node": root, "core": core, "mat": m, "light": l, "t": 0.0, "life": 2.0, "size": size * 1.6})
+
+## A one-shot burst of camera-facing particles.
+func _burst(count: int, life: float, speed: Vector2, c0: Color, c1: Color, scale: float, glow: float, gravity: float) -> CPUParticles3D:
+	var p := CPUParticles3D.new()
+	p.amount = maxi(count, 4)
+	p.lifetime = life
+	p.one_shot = true
+	p.explosiveness = 0.95
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	p.emission_sphere_radius = 0.6
+	p.direction = Vector3.UP
+	p.spread = 180.0
+	p.initial_velocity_min = speed.x
+	p.initial_velocity_max = speed.y
+	p.gravity = Vector3(0, gravity, 0)
+	p.damping_min = 2.0; p.damping_max = 4.0
+	p.scale_amount_min = scale * 0.6; p.scale_amount_max = scale * 1.2
+	var curve := Curve.new(); curve.add_point(Vector2(0, 0.5)); curve.add_point(Vector2(0.3, 1.0)); curve.add_point(Vector2(1, 0.2))
+	p.scale_amount_curve = curve
+	var grad := Gradient.new(); grad.set_color(0, c0); grad.set_color(1, Color(c1, 0.0))
+	grad.add_point(0.35, Color(c0.lerp(c1, 0.5), c0.a))
+	p.color_ramp = grad
+	var q := QuadMesh.new(); q.size = Vector2.ONE
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	mat.billboard_keep_scale = true
+	mat.vertex_color_use_as_albedo = true
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	if glow > 0.0:
+		mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat.albedo_texture = _soft_dot()
+	q.material = mat
+	p.mesh = q
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	p.emitting = true
+	return p
+
+static var _dot: GradientTexture2D
+static func _soft_dot() -> GradientTexture2D:
+	if _dot == null:
+		_dot = GradientTexture2D.new()
+		_dot.fill = GradientTexture2D.FILL_RADIAL
+		_dot.fill_from = Vector2(0.5, 0.5); _dot.fill_to = Vector2(1.0, 0.5)
+		var g := Gradient.new(); g.set_color(0, Color.WHITE); g.set_color(1, Color(1, 1, 1, 0))
+		_dot.gradient = g
+		_dot.width = 64; _dot.height = 64
+	return _dot
 
 func _spark(pos: Vector3) -> void:
 	_tracers.append({"a": pos, "b": pos + Vector3(randf_range(-0.4, 0.4), 0.5, randf_range(-0.4, 0.4)), "t": 0.06})
@@ -211,13 +275,14 @@ func _process(dt: float) -> void:
 	for i in range(fx.size() - 1, -1, -1):
 		var f: Dictionary = fx[i]
 		f.t += dt
-		var k: float = f.t / f.life
-		var node: MeshInstance3D = f.node
-		node.scale = Vector3.ONE * (0.3 + k) * float(f.size)
+		var k: float = clampf(float(f.t) / 0.25, 0.0, 1.0)   # the core and light are over in a quarter second
+		var core: MeshInstance3D = f.core
+		core.scale = Vector3.ONE * (0.4 + k) * float(f.size)
 		(f.mat as StandardMaterial3D).albedo_color.a = 1.0 - k
-		(f.light as OmniLight3D).light_energy = 6.0 * (1.0 - k)
-		if k >= 1.0:
-			node.queue_free()
+		core.visible = k < 1.0
+		(f.light as OmniLight3D).light_energy = 8.0 * (1.0 - clampf(float(f.t) / 0.4, 0.0, 1.0))
+		if float(f.t) >= float(f.life):
+			(f.node as Node3D).queue_free()
 			fx.remove_at(i)
 	# Tracers: crossed ribbons, redrawn every frame.
 	_tracer_mesh.clear_surfaces()

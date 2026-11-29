@@ -68,8 +68,11 @@ func _build_environment() -> void:
 	sky.sky_material = sm
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
+	# Ambient: half sky, half a warm neutral, so shadows aren't blue.
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.9
+	env.ambient_light_color = Color(0.78, 0.72, 0.66)
+	env.ambient_light_sky_contribution = 0.45
+	env.ambient_light_energy = 1.0
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX
 	env.tonemap_exposure = 1.05
