@@ -10,6 +10,7 @@ static var values := {
 	"assist": true,          ## steering help keeps you on the road
 	"auto_gas": true,
 	"sensitivity": 1.0,      ## 0.6 .. 1.6
+	"lens": true,            ## sharpen + grade the 3D view
 	"ai": 5,
 	"cls": "viper",
 	"loadout": ["chaingun", "flares"],

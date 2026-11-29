@@ -14,7 +14,7 @@ Open **https://barnestmatthew-bit.github.io/claude-1/apex-wreck/web/** on your p
 The build id is shown top-right on the start screen, so you can tell you have the latest.
 
 * **Start screen:** tap a car; tap WEAPON / DEFENCE to change them; *Steering* switches between
-  **Stick**, **Buttons** and **Tilt**; *Help* turns steering help on or off; then **RACE**.
+  **Stick**, **Buttons** and **Tilt**; *Help* turns steering help on or off; *Lens* toggles the sharpen-and-grade filter; then **RACE**.
 * **Stick:** hold anywhere on the left side and slide left/right (12% dead zone, let go = straight).
   **Buttons:** big < > pads. **Tilt:** turn the phone like a wheel (centred when the race starts;
   iPhone asks for motion access).

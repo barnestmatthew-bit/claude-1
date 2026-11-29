@@ -20,6 +20,7 @@ var _slots: Array[Button] = []
 var _ai_label: Label
 var _steer_btn: Button
 var _help_btn: Button
+var _lens_btn: Button
 var _build: Label
 var _turn: Label
 
@@ -78,6 +79,8 @@ func _ready() -> void:
 		if m == "tilt" and OS.has_feature("web"):
 			JavaScriptBridge.eval("window.apexWantTilt = true", true)   # asks for motion access on the next tap
 		_refresh())
+	_lens_btn = Button.new()
+	_lens_btn.pressed.connect(func(): Settings.set_value("lens", not bool(Settings.get_value("lens"))); _refresh())
 	_help_btn = Button.new()
 	_help_btn.pressed.connect(func(): Settings.set_value("assist", not bool(Settings.get_value("assist"))); _refresh())
 	var go := Button.new(); go.text = "RACE  >"
@@ -88,7 +91,7 @@ func _ready() -> void:
 	go.add_theme_stylebox_override("hover", sb)
 	go.add_theme_stylebox_override("pressed", sb)
 	go.pressed.connect(_go)
-	for n in [minus, _ai_label, plus, _steer_btn, _help_btn, go]:
+	for n in [minus, _ai_label, plus, _steer_btn, _help_btn, _lens_btn, go]:
 		row.add_child(n)
 	_build = Label.new()
 	_build.text = "build " + BuildInfo.BUILD
@@ -140,6 +143,7 @@ func _refresh() -> void:
 	_ai_label.text = "Rivals: %d" % ai_count
 	_steer_btn.text = "Steering: %s" % String(Settings.get_value("steering")).capitalize()
 	_help_btn.text = "Help: %s" % ("ON" if bool(Settings.get_value("assist")) else "OFF")
+	_lens_btn.text = "Lens: %s" % ("ON" if bool(Settings.get_value("lens")) else "OFF")
 	_build.add_theme_font_size_override("font_size", int(px * 0.6))
 	_turn.visible = size.y > size.x * 1.05
 	_turn.add_theme_font_size_override("font_size", px * 2)

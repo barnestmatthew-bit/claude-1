@@ -30,6 +30,13 @@ var remote_cars := {}          ## host: "peer:index" -> car
 var remote_inputs := {}        ## host: car -> PackedFloat32Array of controls
 var own_cars: Array[Car] = []  ## cars driven on this PC
 
+## The sharpen-and-grade "lens" over each view (Settings, or --lens=0/1 to compare).
+func use_lens() -> bool:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--lens="):
+			return a.ends_with("1")
+	return bool(Settings.get_value("lens"))
+
 func is_client() -> bool:
 	return net != null and net.mode == "client"
 
@@ -220,7 +227,16 @@ func _build_views() -> void:
 			vp.msaa_3d = Viewport.MSAA_4X
 			var screen_h := get_viewport().get_visible_rect().size.y
 			vp.scaling_3d_scale = clampf(720.0 / maxf(screen_h, 1.0), 0.4, 1.0)
+			for a in OS.get_cmdline_user_args():
+				if a.begins_with("--scale3d="):   # tests: pretend to be a high-density phone
+					vp.scaling_3d_scale = float(a.split("=")[1])
 			cam.far = 900.0
+		if use_lens():
+			var lens := ShaderMaterial.new()
+			lens.shader = load("res://shaders/lens.gdshader")
+			lens.set_shader_parameter("render_scale", vp.scaling_3d_scale)
+			lens.set_shader_parameter("sharpness", 0.6 if phone else 0.4)
+			cont.material = lens
 		lp.cam = cam
 		lp.hud = hud
 		lp.vp = vp
