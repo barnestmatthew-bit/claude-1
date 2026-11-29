@@ -48,6 +48,13 @@ var phone := false   ## lighter graphics for phones / the web build
 func start(cfg: Dictionary) -> void:
 	config = cfg
 	phone = bool(cfg.get("phone", false))
+	# Phones run physics 60 times a second (PC: 120); half the CPU work per second.
+	var hz := 60 if phone else 120
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--phys="):
+			hz = int(a.split("=")[1])
+	Engine.physics_ticks_per_second = hz
+	Engine.max_physics_steps_per_frame = 4 if hz <= 60 else 8
 	laps = int(cfg.get("laps", 3))
 	world = Node3D.new()
 	world.name = "World"
@@ -230,6 +237,7 @@ func _build_views() -> void:
 			vp.msaa_3d = Viewport.MSAA_4X
 			var screen_h := get_viewport().get_visible_rect().size.y
 			vp.scaling_3d_scale = clampf(720.0 / maxf(screen_h, 1.0), 0.4, 1.0)
+			lp.max_scale = clampf(800.0 / maxf(screen_h, 1.0), 0.4, 1.0)   # may climb a little if there's headroom
 			for a in OS.get_cmdline_user_args():
 				if a.begins_with("--scale3d="):   # tests: pretend to be a high-density phone
 					vp.scaling_3d_scale = float(a.split("=")[1])
@@ -241,6 +249,8 @@ func _build_views() -> void:
 			lens.set_shader_parameter("sharpness", 0.6 if phone else 0.4)
 			cont.material = lens
 		lp.cam = cam
+		if not lp.has("max_scale"):
+			lp.max_scale = vp.scaling_3d_scale
 		lp.hud = hud
 		lp.vp = vp
 	if n == 3:
@@ -254,6 +264,12 @@ func _build_views() -> void:
 
 # ---------- tick ----------
 func _physics_process(dt: float) -> void:
+	# Where every car is on the lap, once per tick (AI, steering help and laps all use it).
+	for c in cars:
+		if c.wrecked_t <= 0.0:
+			c.track_d = track.locate(c.global_position, c.track_d)
+		else:
+			c.track_d = -1.0
 	for lp in locals:
 		var input = lp.input
 		var car: Car = lp.car
@@ -290,8 +306,41 @@ func _physics_process(dt: float) -> void:
 		_track_progress(dt)
 
 var _beep := 99
+var _fps_t := 0.0
+var _fps_frames := 0
+var _fps_good := 0
+var fps := 0.0
+
+## Phones: measure frames per second and adjust the 3D resolution to hold ~60.
+func _adapt_resolution(dt: float) -> void:
+	_fps_t += dt
+	_fps_frames += 1
+	if _fps_t < 1.0:
+		return
+	fps = _fps_frames / _fps_t
+	_fps_t = 0.0
+	_fps_frames = 0
+	if not phone or state == "countdown":
+		return
+	for lp in locals:
+		var vp: SubViewport = lp.vp
+		var s := vp.scaling_3d_scale
+		if fps < 52.0 and s > 0.45:
+			s = maxf(0.45, s - 0.06)
+			_fps_good = 0
+		elif fps >= 58.5:
+			_fps_good += 1
+			if _fps_good >= 3 and s < lp.max_scale:
+				s = minf(lp.max_scale, s + 0.04)
+				_fps_good = 0
+		if s != vp.scaling_3d_scale:
+			vp.scaling_3d_scale = s
+			var cont := vp.get_parent() as SubViewportContainer
+			if cont.material:
+				(cont.material as ShaderMaterial).set_shader_parameter("render_scale", s)
 
 func _process(dt: float) -> void:
+	_adapt_resolution(dt)
 	if state == "countdown" and countdown > 0.0 and countdown <= 3.0 and ceili(countdown) < _beep:
 		_beep = ceili(countdown)
 		Sfx.ui(self, "beep", -6.0)
@@ -313,7 +362,7 @@ func _track_progress(dt: float) -> void:
 		var it: Dictionary = info[car]
 		if car.wrecked_t > 0.0:
 			continue
-		var off := track.offset_of(car.global_position)
+		var off := car.track_d if car.track_d >= 0.0 else track.offset_of(car.global_position)
 		var prev: float = it.off
 		var delta := off - prev
 		if off > L * 0.4 and off < L * 0.6:

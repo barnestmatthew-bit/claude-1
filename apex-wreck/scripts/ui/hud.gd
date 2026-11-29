@@ -117,6 +117,10 @@ func _draw() -> void:
 	var armour := clampf(car.health / float(car.def.armour), 0.0, 1.0)
 	_bar(Rect2(bx, by - 38 * u, 280 * u, 14 * u), armour, RED if armour < 0.3 else Color("39d98a"), "ARMOUR")
 	_bar(Rect2(bx, by - 16 * u, 280 * u, 10 * u), car.boost_energy, Color("2fa8ff"), "BOOST")
+	if compact and race.fps > 0.0:
+		var vp := cam.get_viewport() as SubViewport
+		var pct := int(round((vp.scaling_3d_scale if vp else 1.0) * 100.0))
+		_text(Vector2(bx, by + 16 * u), "%d fps · 3D %d%%" % [int(round(race.fps)), pct], 13 * u, Color(1, 1, 1, 0.55), HORIZONTAL_ALIGNMENT_CENTER, 280 * u)
 	# Loadout.
 	var wpn := car.weapons as Weapons
 	if wpn and not compact:

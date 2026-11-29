@@ -46,13 +46,13 @@ func apply(car: Car, dt: float) -> void:
 		# Steering help: follow the road at your current line whenever you're
 		# not steering hard yourself; your own input always wins.
 		if t.assist and t.track and car.linear_velocity.dot(car.forward()) > 3.0:
-			var d := t.track.offset_of(car.global_position)
+			var d := car.track_d if car.track_d >= 0.0 else t.track.offset_of(car.global_position)
 			var lat := clampf(t.track.lateral_of(car.global_position, d), -Track.WIDTH / 2.0 + 1.5, Track.WIDTH / 2.0 - 1.5)
 			var line := AIDriver.line_steer(car, t.track, d, lat)
 			s = clampf(s + line * (1.0 - absf(s)) * 0.85, -1.0, 1.0)
 			# ...and ease off for bends you're arriving at too fast.
 			var v := car.linear_velocity.dot(car.forward())
-			var safe := AIDriver.corner_speed(car, t.track, d, 13.5)
+			var safe := AIDriver.corner_speed(car, t.track, d, 11.5)
 			if v > safe + 2.0 and not t.boost:
 				_assist_brake = clampf((v - safe - 2.0) / 10.0, 0.0, 0.6)
 			else:

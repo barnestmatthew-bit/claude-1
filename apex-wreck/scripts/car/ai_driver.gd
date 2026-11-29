@@ -43,7 +43,7 @@ static func corner_speed(car: Car, track: Track, d: float, grip: float) -> float
 	return target
 
 func apply(car: Car, track: Track, combat: Combat, dt: float) -> void:
-	var d := track.offset_of(car.global_position)
+	var d := car.track_d if car.track_d >= 0.0 else track.offset_of(car.global_position)
 	var v := car.linear_velocity.dot(car.forward())
 	# Lane: wander a little, dodge the car directly ahead.
 	_lane_t -= dt

@@ -41,6 +41,18 @@ func _init() -> void:
 	w.ammo["missiles"] = 0
 	check(w.pickup() and int(w.ammo["missiles"]) == int(CarDefs.WEAPONS.missiles.ammo), "a crate refills missiles")
 	car.free(); cb.free()
+	# Local track search agrees with the full search along the lap.
+	var worst := 0.0
+	var hint := t.offset_of(t.xf_at(0.0).origin)
+	var dd := 0.0
+	while dd < t.length * 1.02:
+		var pos := t.xf_at(dd, sin(dd * 0.05) * 5.0).origin
+		hint = t.locate(pos, hint)
+		var full := t.offset_of(pos)
+		var diff := absf(hint - full)
+		worst = maxf(worst, minf(diff, t.length - diff))
+		dd += 3.0
+	check(worst < 1.5, "local track search matches the full search (worst %.2f m)" % worst)
 	# Ordinals for the HUD.
 	check(Hud._ord(1) == "ST" and Hud._ord(2) == "ND" and Hud._ord(3) == "RD" and Hud._ord(11) == "TH" and Hud._ord(22) == "ND", "ordinals")
 	print("%d failed" % fails)

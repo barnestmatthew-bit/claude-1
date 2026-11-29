@@ -18,6 +18,7 @@ var paint := Color.RED
 var local_slot := -1          ## split-screen slot of the local player driving it (-1: AI / remote)
 var is_ai := false
 var net_id := 0               ## stable id across the network
+var track_d := -1.0           ## distance round the lap, updated by the race each tick
 var authority := true         ## false on an online client: the host decides damage
 var puppet := false           ## driven by snapshots from the host, not by physics here
 var _net_xf := Transform3D()
@@ -119,11 +120,18 @@ func _build_visual() -> void:
 	add_child(body_visual)
 	var scene: PackedScene = load(def.model) if ResourceLoader.exists(def.model) else null
 	if scene:
-		var inst := scene.instantiate() as Node3D
-		body_visual.add_child(inst)
+		# One mesh per material for the whole body (shared by every car of this
+		# class), instead of 14-22 separate parts: far fewer draw calls.
+		var merged := _merged_model(class_id, scene)
+		var mi := MeshInstance3D.new()
+		mi.mesh = merged.mesh
+		body_visual.add_child(mi)
 		# The model's origin is on the ground between the axles; ours is at the wheel mounts.
-		inst.position = Vector3(0, def.mount_y - def.rest - def.wheel_r + 0.08, 0)
-		_paint(inst)
+		mi.position = Vector3(0, def.mount_y - def.rest - def.wheel_r + 0.08, 0)
+		for s in merged.paint:
+			var nm := (mi.mesh.surface_get_material(s) as StandardMaterial3D).duplicate() as StandardMaterial3D
+			nm.albedo_color = paint
+			mi.set_surface_override_material(s, nm)
 	else:
 		# Stand-in body until the model is imported.
 		var m := MeshInstance3D.new()
@@ -132,28 +140,89 @@ func _build_visual() -> void:
 		var mat := StandardMaterial3D.new(); mat.albedo_color = paint; mat.metallic = 0.4; mat.roughness = 0.3
 		m.material_override = mat
 		body_visual.add_child(m)
-	# Wheels.
-	var tyre := CylinderMesh.new()
-	tyre.top_radius = def.wheel_r; tyre.bottom_radius = def.wheel_r; tyre.height = 0.27; tyre.radial_segments = 24
-	var tmat := StandardMaterial3D.new(); tmat.albedo_color = Color(0.09, 0.09, 0.1); tmat.roughness = 0.85
-	var rim := CylinderMesh.new()
-	rim.top_radius = def.wheel_r * 0.66; rim.bottom_radius = def.wheel_r * 0.66; rim.height = 0.285; rim.radial_segments = 16
-	var rmat := StandardMaterial3D.new(); rmat.albedo_color = Color(0.78, 0.8, 0.84); rmat.metallic = 1.0; rmat.roughness = 0.25
+	# Wheels: tyre, rim and spoke in one mesh (one draw each), no shadow
+	# (the body's shadow covers them).
+	var wheel_mesh := _wheel_mesh(float(def.wheel_r))
+	var wmat := StandardMaterial3D.new(); wmat.vertex_color_use_as_albedo = true; wmat.roughness = 0.5; wmat.metallic = 0.5
 	for w in wheels:
 		var pivot := Node3D.new()
 		pivot.position = w.mount
 		add_child(pivot)
-		var spin := Node3D.new()
+		var spin := MeshInstance3D.new()
+		spin.mesh = wheel_mesh
+		spin.material_override = wmat
+		spin.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		pivot.add_child(spin)
-		var t := MeshInstance3D.new(); t.mesh = tyre; t.material_override = tmat; t.rotation = Vector3(0, 0, PI / 2)
-		var r := MeshInstance3D.new(); r.mesh = rim; r.material_override = rmat; r.rotation = Vector3(0, 0, PI / 2)
-		spin.add_child(t); spin.add_child(r)
-		# A spoke so you can see the wheel turn.
-		var sp := MeshInstance3D.new(); var sb := BoxMesh.new(); sb.size = Vector3(0.29, def.wheel_r * 1.3, 0.07)
-		sp.mesh = sb; sp.material_override = rmat
-		spin.add_child(sp)
 		w.mesh = pivot
 		w.spin_node = spin
+
+static var _wheel_cache := {}
+
+## One wheel as a single vertex-coloured mesh: tyre, alloy rim and a spoke.
+static func _wheel_mesh(r: float) -> ArrayMesh:
+	if _wheel_cache.has(r):
+		return _wheel_cache[r]
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var parts := []
+	var tyre := CylinderMesh.new(); tyre.top_radius = r; tyre.bottom_radius = r; tyre.height = 0.27; tyre.radial_segments = 20; tyre.rings = 1
+	var rim := CylinderMesh.new(); rim.top_radius = r * 0.66; rim.bottom_radius = r * 0.66; rim.height = 0.285; rim.radial_segments = 14; rim.rings = 1
+	var spoke := BoxMesh.new(); spoke.size = Vector3(0.29, r * 1.3, 0.07)
+	var side := Transform3D(Basis(Vector3(0, 0, 1), PI / 2.0), Vector3.ZERO)
+	for part in [[tyre, side, Color(0.09, 0.09, 0.1)], [rim, side, Color(0.78, 0.8, 0.84)], [spoke, Transform3D(), Color(0.78, 0.8, 0.84)]]:
+		var m: PrimitiveMesh = part[0]
+		var arrays := m.get_mesh_arrays()
+		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var norms: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+		var idx: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		var xf: Transform3D = part[1]
+		for k in idx:
+			st.set_color(part[2])
+			st.set_normal((xf.basis * norms[k]).normalized())
+			st.add_vertex(xf * verts[k])
+	var mesh := st.commit()
+	_wheel_cache[r] = mesh
+	return mesh
+
+static var _merged_cache := {}
+
+## The imported model flattened into one ArrayMesh with a surface per material.
+static func _merged_model(cls: String, scene: PackedScene) -> Dictionary:
+	if _merged_cache.has(cls):
+		return _merged_cache[cls]
+	var inst := scene.instantiate()
+	var groups := {}    # material -> SurfaceTool
+	var order: Array = []
+	var stack: Array = [[inst, Transform3D()]]
+	while not stack.is_empty():
+		var item: Array = stack.pop_back()
+		var n: Node = item[0]
+		var xf: Transform3D = item[1]
+		if n is Node3D:
+			xf = xf * (n as Node3D).transform
+		if n is MeshInstance3D and (n as MeshInstance3D).mesh:
+			var mi := n as MeshInstance3D
+			for s in mi.mesh.get_surface_count():
+				var mat := mi.get_active_material(s)
+				if not groups.has(mat):
+					var st := SurfaceTool.new()
+					st.begin(Mesh.PRIMITIVE_TRIANGLES)
+					groups[mat] = st
+					order.append(mat)
+				(groups[mat] as SurfaceTool).append_from(mi.mesh, s, xf)
+		for c in n.get_children():
+			stack.append([c, xf])
+	var mesh := ArrayMesh.new()
+	var paint_idx: Array = []
+	for mat in order:
+		(groups[mat] as SurfaceTool).commit(mesh)
+		var idx := mesh.get_surface_count() - 1
+		mesh.surface_set_material(idx, mat)
+		if mat and String(mat.resource_name).begins_with("Paint"):
+			paint_idx.append(idx)
+	inst.free()
+	var out := {"mesh": mesh, "paint": paint_idx}
+	_merged_cache[cls] = out
+	return out
 
 ## Recolour the imported model: any material called "Paint" takes the car colour.
 func _paint(n: Node) -> void:

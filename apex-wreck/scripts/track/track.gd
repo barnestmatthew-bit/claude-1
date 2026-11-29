@@ -25,12 +25,15 @@ const HARBOUR := [
 ]
 
 func build(points: Array = HARBOUR) -> void:
+	_props = SurfaceTool.new(); _props.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_glow = SurfaceTool.new(); _glow.begin(Mesh.PRIMITIVE_TRIANGLES)
 	_make_curve(points)
 	_sample()
 	_build_surface()
 	_build_barriers()
 	_build_start()
 	_build_harbour()
+	_props_commit()
 
 # ---------- geometry ----------
 func _make_curve(points: Array) -> void:
@@ -74,7 +77,30 @@ func lateral_of(pos: Vector3, d: float) -> float:
 	var s: Dictionary = samples[int(fposmod(d, length) / length * samples.size()) % samples.size()]
 	return (to_local(pos) - (s.p as Vector3)).dot(s.r as Vector3)
 
-## Distance round the lap of the point nearest to `pos`.
+## Distance round the lap for `pos`, starting from where the car was last
+## tick (`hint`): checks ~20 nearby samples instead of the whole curve.
+## Falls back to the full search after a teleport (respawn) or without a hint.
+func locate(pos: Vector3, hint: float) -> float:
+	var n := samples.size()
+	if hint < 0.0:
+		return offset_of(pos)
+	var i0 := int(fposmod(hint, length) / length * n)
+	var best := INF
+	var bi := i0
+	for k in range(-6, 15):
+		var i := (i0 + k + n) % n
+		var p: Vector3 = samples[i].p
+		var dd := Vector2(p.x - pos.x, p.z - pos.z).length_squared()
+		if dd < best:
+			best = dd
+			bi = i
+	if best > 900.0:
+		return offset_of(pos)
+	var s: Dictionary = samples[bi]
+	var along := (to_local(pos) - (s.p as Vector3)).dot(s.t as Vector3)
+	return fposmod(float(s.d) + along, length)
+
+## Distance round the lap of the point nearest to `pos` (full search).
 func offset_of(pos: Vector3) -> float:
 	return curve.get_closest_offset(to_local(pos))
 
@@ -257,32 +283,27 @@ func _face(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, faci
 func _build_start() -> void:
 	# Chequered line and a gantry over it.
 	var xf := xf_at(0.0)
-	var root := Node3D.new()
-	add_child(root)
-	root.global_transform = xf
-	root.position.y -= 0.6
+	xf.origin.y -= 0.6
 	for row in 2:
 		for c in 10:
-			var tile := MeshInstance3D.new()
-			var pm := PlaneMesh.new(); pm.size = Vector2(WIDTH / 10.0, WIDTH / 10.0)
-			tile.mesh = pm
-			tile.material_override = _mat(Color(0.05, 0.05, 0.05) if (row + c) % 2 else Color(0.95, 0.95, 0.95), 0.6)
-			tile.position = Vector3(-WIDTH / 2.0 + (c + 0.5) * WIDTH / 10.0, 0.05, (row - 0.5) * WIDTH / 10.0)
-			root.add_child(tile)
-	var steel := _mat(Color(0.18, 0.19, 0.22), 0.5, 0.6)
+			var col := Color(0.05, 0.05, 0.05) if (row + c) % 2 else Color(0.95, 0.95, 0.95)
+			_prop(Vector3(-WIDTH / 2.0 + (c + 0.5) * WIDTH / 10.0, 0.055, (row - 0.5) * WIDTH / 10.0), Vector3(WIDTH / 10.0, 0.01, WIDTH / 10.0), col, xf)
 	for s: float in [-1.0, 1.0]:
-		var post := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = Vector3(0.6, 8.0, 0.6)
-		post.mesh = bm; post.material_override = steel; post.position = Vector3(s * (WIDTH / 2.0 + 2.5), 4.0, 0)
-		root.add_child(post)
-	var beam := MeshInstance3D.new(); var bb := BoxMesh.new(); bb.size = Vector3(WIDTH + 6.0, 1.4, 1.0)
-	beam.mesh = bb; beam.material_override = _mat(Color(0.96, 0.75, 0.05), 0.5); beam.position = Vector3(0, 8.0, 0)
-	root.add_child(beam)
+		_prop(Vector3(s * (WIDTH / 2.0 + 2.5), 4.0, 0), Vector3(0.6, 8.0, 0.6), Color(0.18, 0.19, 0.22), xf)
+	_prop(Vector3(0, 8.0, 0), Vector3(WIDTH + 6.0, 1.4, 1.0), Color(0.96, 0.75, 0.05), xf)
 
 ## Grid slots behind the line, two by two.
 func grid_xf(slot: int) -> Transform3D:
 	var back := 10.0 + float(slot / 2) * 9.0 + (slot % 2) * 3.0
 	var lat := (-3.2 if slot % 2 == 0 else 3.2)
 	return xf_at(-back, lat)
+
+## Distance (m, flat) from a point to the track centre line.
+func _track_dist(p: Vector3) -> float:
+	var best := INF
+	for s in samples:
+		best = minf(best, Vector2((s.p as Vector3).x - p.x, (s.p as Vector3).z - p.z).length_squared())
+	return sqrt(best)
 
 ## Distance from a point to the nearest sample (cheap scan) — for keeping props clear.
 func _clear_of_track(p: Vector3, margin: float) -> bool:
@@ -314,6 +335,7 @@ func _build_harbour() -> void:
 	# for all of them, each tinted by its instance colour.
 	var colours := [Color("c8102e"), Color("1f6fe0"), Color("f28c18"), Color("2c9c5a"), Color("dcdcdc"), Color("7a3fb8"), Color("c9a227"), Color("1d8a8a"), Color("8a2a1a"), Color("2a3a5a")]
 	var boxes: Array = []
+	var far_boxes: Array = []
 	var yards := [Rect2(-120, -95, 220, 50), Rect2(-60, -20, 200, 70), Rect2(140, -60, 90, 80), Rect2(-230, 10, 50, 60)]
 	for y in yards:
 		var r: Rect2 = y
@@ -322,28 +344,35 @@ func _build_harbour() -> void:
 			var z := r.position.y
 			while z < r.end.y:
 				var p := Vector3(x, 0, z)
-				if _clear_of_track(p, 6.0):
+				var dist := _track_dist(p) - (WIDTH / 2.0 + RUNOFF)
+				if dist > 6.0:
 					var h := rng.randi_range(1, 4)
 					for lvl in h:
 						var xf := Transform3D(Basis.IDENTITY.rotated(Vector3.UP, (rng.randf() - 0.5) * 0.03), Vector3(x + rng.randf_range(-0.15, 0.15), lvl * 2.6, z))
 						var col: Color = colours[rng.randi() % colours.size()]
-						boxes.append([xf, col.darkened(rng.randf_range(0.0, 0.25))])
+						# Close to the track: the detailed container. Further back: a plain box (same shader).
+						(boxes if dist < 30.0 else far_boxes).append([xf, col.darkened(rng.randf_range(0.0, 0.25))])
 				z += 3.0
 			x += 6.6
 		_yard_lines(r)
-	var cont := _container_mesh()
-	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true
-	mm.mesh = cont; mm.instance_count = boxes.size()
-	for k in boxes.size():
-		mm.set_instance_transform(k, boxes[k][0])
-		mm.set_instance_color(k, boxes[k][1])
-	var mmi := MultiMeshInstance3D.new(); mmi.multimesh = mm
 	var cm := ShaderMaterial.new()
 	cm.shader = load("res://shaders/container.gdshader")
 	cm.set_shader_parameter("rib_normal", _rib_normal())
 	cm.set_shader_parameter("streak_noise", noise_tex(21, 0.05, 4))
-	mmi.material_override = cm
-	add_child(mmi)
+	var plain := SurfaceTool.new(); plain.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_st_box(plain, Vector3(0, 1.295, 0), Vector3(6.06, 2.59, 2.44), Color.WHITE)
+	for group in [[boxes, _container_mesh(), true], [far_boxes, plain.commit(), false]]:
+		var list: Array = group[0]
+		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true
+		mm.mesh = group[1]; mm.instance_count = list.size()
+		for k in list.size():
+			mm.set_instance_transform(k, list[k][0])
+			mm.set_instance_color(k, list[k][1])
+		var mmi := MultiMeshInstance3D.new(); mmi.multimesh = mm
+		mmi.material_override = cm
+		if not group[2]:
+			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF   # far stacks: no shadow pass
+		add_child(mmi)
 	# Ship-to-shore gantry cranes along the quay edge (one mesh, four copies).
 	var crane := _crane_mesh()
 	var cmm := MultiMesh.new(); cmm.transform_format = MultiMesh.TRANSFORM_3D; cmm.mesh = crane
@@ -360,42 +389,50 @@ func _build_harbour() -> void:
 	_build_skids()
 	_build_ship()
 	_build_skyline()
-	# Warehouses inland.
-	var wall := _mat(Color(0.86, 0.82, 0.74), 0.85)
-	var door_mat := _mat(Color(0.32, 0.34, 0.37), 0.5, 0.5)
-	door_mat.normal_enabled = true; door_mat.normal_texture = _rib_normal(); door_mat.uv1_triplanar = true
-	door_mat.uv1_scale = Vector3(4, 4, 4)
-	door_mat.uv1_triplanar_sharpness = 4.0
-	var stripe_mat := _mat(Color(0.1, 0.38, 0.85), 0.5)
 	# Quay edge: bollards and a yellow safety line along the water.
-	var bollard := _mat(Color(0.12, 0.12, 0.13), 0.5, 0.6)
-	var safety := _mat(Color(0.95, 0.75, 0.1), 0.6)
-	_box(self, Vector3(760, 0.04, 0.4), Vector3(10, -0.1, -208.5), safety)
+	_prop(Vector3(10, -0.1, -208.5), Vector3(760, 0.04, 0.4), Color(0.95, 0.75, 0.1))
 	var bx := -360.0
 	while bx < 380.0:
-		var b := MeshInstance3D.new(); var cyl := CylinderMesh.new(); cyl.top_radius = 0.3; cyl.bottom_radius = 0.38; cyl.height = 0.8
-		b.mesh = cyl; b.material_override = bollard; b.position = Vector3(bx, 0.28, -207.5); add_child(b)
+		_prop(Vector3(bx, 0.28, -207.5), Vector3(0.6, 0.8, 0.6), Color(0.12, 0.12, 0.13))
 		bx += 18.0
-	var roof := _mat(Color(0.35, 0.39, 0.45), 0.5, 0.5)
+	# Warehouses inland, with roller doors and a blue stripe.
 	for wx in [-200.0, -110.0, 0.0, 100.0, 200.0]:
 		var pos := Vector3(wx, 0, 162)
-		_box(self, Vector3(60, 14, 34), pos + Vector3(0, 7, 0), wall)
-		_box(self, Vector3(62, 1.2, 36), pos + Vector3(0, 14.6, 0), roof)
+		_prop(pos + Vector3(0, 7, 0), Vector3(60, 14, 34), Color(0.86, 0.82, 0.74))
+		_prop(pos + Vector3(0, 14.6, 0), Vector3(62, 1.2, 36), Color(0.35, 0.39, 0.45))
 		for dxi in 5:
-			var door := _box(self, Vector3(6.5, 6.0, 0.2), pos + Vector3(-22 + dxi * 11.0, 3.0, -17.1), door_mat)
-			door.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_box(self, Vector3(60.4, 0.8, 0.3), pos + Vector3(0, 9.5, -17.1), stripe_mat)
-	# Floodlight towers.
-	var pole := _mat(Color(0.35, 0.37, 0.42), 0.4, 0.6)
-	var lampm := _mat(Color(1, 0.95, 0.85), 0.3)
-	lampm.emission_enabled = true; lampm.emission = Color(1.0, 0.9, 0.7); lampm.emission_energy_multiplier = 3.0
+			_prop(pos + Vector3(-22 + dxi * 11.0, 3.0, -17.1), Vector3(6.5, 6.0, 0.2), Color(0.32, 0.34, 0.37))
+		_prop(pos + Vector3(0, 9.5, -17.1), Vector3(60.4, 0.8, 0.3), Color(0.1, 0.38, 0.85))
+	# Floodlight towers (lamp heads glow).
 	var i := 0
 	for s in samples:
 		i += 1
 		if i % 45 != 0: continue
 		var p: Vector3 = s.p + s.r * (WIDTH / 2.0 + RUNOFF + 4.0) * (1.0 if (i / 45) % 2 == 0 else -1.0)
-		_box(self, Vector3(0.5, 20, 0.5), Vector3(p.x, 10, p.z), pole)
-		_box(self, Vector3(3.2, 0.8, 1.2), Vector3(p.x, 20.2, p.z), lampm)
+		_prop(Vector3(p.x, 10, p.z), Vector3(0.5, 20, 0.5), Color(0.35, 0.37, 0.42))
+		_st_box(_glow, Vector3(p.x, 20.2, p.z), Vector3(3.2, 0.8, 1.2), Color(1, 0.95, 0.85))
+
+## Static scenery is collected into two meshes (plain and glowing) so it
+## costs two draws instead of hundreds.
+var _props: SurfaceTool
+var _glow: SurfaceTool
+
+func _prop(centre: Vector3, size: Vector3, col: Color, xf := Transform3D()) -> void:
+	_st_box(_props, xf * centre, size, col, xf.basis)
+
+func _props_commit() -> void:
+	var mi := MeshInstance3D.new()
+	mi.mesh = _props.commit()
+	var m := StandardMaterial3D.new(); m.vertex_color_use_as_albedo = true; m.roughness = 0.75; m.metallic_specular = 0.25
+	mi.material_override = m
+	add_child(mi)
+	var gi := MeshInstance3D.new()
+	gi.mesh = _glow.commit()
+	var gm := StandardMaterial3D.new(); gm.vertex_color_use_as_albedo = true
+	gm.emission_enabled = true; gm.emission = Color(1.0, 0.9, 0.7); gm.emission_energy_multiplier = 3.0
+	gi.material_override = gm
+	gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(gi)
 
 ## Concrete-like material projected from above and the sides (no UVs needed).
 func _tri_mat(tex: String, tint: Color, scale: float) -> StandardMaterial3D:
@@ -565,11 +602,9 @@ func _crane_mesh() -> ArrayMesh:
 
 ## Painted yellow bay lines around a container yard.
 func _yard_lines(r: Rect2) -> void:
-	var m := _mat(Color(0.9, 0.72, 0.1), 0.7)
 	for e in [[r.position, Vector2(r.end.x, r.position.y)], [Vector2(r.position.x, r.end.y), r.end]]:
 		var a: Vector2 = e[0]; var b: Vector2 = e[1]
-		var line := _box(self, Vector3(b.x - a.x + 6, 0.02, 0.25), Vector3((a.x + b.x) / 2.0, -0.1, a.y - 1.6), m)
-		line.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_prop(Vector3((a.x + b.x) / 2.0, -0.1, a.y - 1.6), Vector3(b.x - a.x + 6, 0.02, 0.25), Color(0.9, 0.72, 0.1))
 
 ## Grandstand beside the start straight: stepped tiers with a crowd of
 ## coloured seats, a roof on posts.
@@ -620,8 +655,7 @@ func _build_banners() -> void:
 		add_child(board)
 		board.global_transform = Transform3D(Basis.looking_at(-face, Vector3.UP), pos + Vector3.UP * (BARRIER_H + 0.75))
 		var col: Color = cols[k % cols.size()]
-		var panel := _box(board, Vector3(7.5, 1.3, 0.12), Vector3.ZERO, _mat(col, 0.6))
-		panel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_prop(Vector3.ZERO, Vector3(7.5, 1.3, 0.12), col, board.global_transform)
 		var label := Label3D.new()
 		label.text = words[k % words.size()]
 		label.font_size = 96
@@ -725,6 +759,7 @@ func _build_ship() -> void:
 	var cm := StandardMaterial3D.new(); cm.vertex_color_use_as_albedo = true; cm.roughness = 0.65; cm.metallic = 0.2
 	cm.normal_enabled = true; cm.normal_texture = _rib_normal(); cm.uv1_triplanar = true; cm.uv1_scale = Vector3(1.6, 1.6, 1.6)
 	mmi.material_override = cm
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mmi)
 
 ## Towers across the bay (beyond the warehouses): one box mesh, many
