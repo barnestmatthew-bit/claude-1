@@ -19,6 +19,29 @@ var _fire := [false, false, false]
 func _init(s := 0.8) -> void:
 	skill = s
 
+## Steering (-1..1) that follows the track at sideways offset `lane`, looking
+## further ahead the faster the car goes. Also used as phone steering help.
+static func line_steer(car: Car, track: Track, d: float, lane_: float) -> float:
+	var v := car.linear_velocity.dot(car.forward())
+	var look := 9.0 + absf(v) * 0.55
+	var aim := track.xf_at(d + look, lane_).origin
+	var local := car.global_transform.affine_inverse() * aim
+	var ang := atan2(local.x, -local.z)
+	var max_steer := lerpf(car.def.steer_low, car.def.steer_high, clampf(absf(v) / 55.0, 0.0, 1.0))
+	return clampf(ang / maxf(max_steer, 0.12) * 1.1, -1.0, 1.0)
+
+## The fastest speed (m/s) that still makes the bends in sight, braking at 11 m/s².
+static func corner_speed(car: Car, track: Track, d: float, grip: float) -> float:
+	var target := float(car.def.top_speed)
+	var s := 10.0
+	while s < 140.0:
+		var k := absf(track.curv_at(d + s))
+		if k > 0.0005:
+			var vk := sqrt(grip / k)
+			target = minf(target, sqrt(vk * vk + 2.0 * 11.0 * (s - 8.0)))
+		s += 6.0
+	return target
+
 func apply(car: Car, track: Track, combat: Combat, dt: float) -> void:
 	var d := track.offset_of(car.global_position)
 	var v := car.linear_velocity.dot(car.forward())

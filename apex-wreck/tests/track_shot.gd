@@ -7,8 +7,9 @@ func _init() -> void:
 	race.start({"players": [], "ai": 0, "laps": 3})
 	var cam := Camera3D.new(); cam.far = 3000.0
 	race.world.add_child(cam)
-	cam.position = Vector3(float(a[0]), float(a[1]), float(a[2]))
-	cam.look_at(Vector3(float(a[3]), float(a[4]), float(a[5])))
+	var from := Vector3(float(a[0]), float(a[1]), float(a[2]))
+	var to := Vector3(float(a[3]), float(a[4]), float(a[5]))
+	cam.transform = Transform3D(Basis.looking_at(to - from), from)
 	cam.current = true
 	for c in race.get_children():
 		if c is CanvasLayer: c.visible = false

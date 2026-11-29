@@ -56,6 +56,8 @@ func _process(dt: float) -> void:
 	queue_redraw()
 
 func _u() -> float:
+	if compact:
+		return size.y / 600.0   # phones: scale with the screen, whatever its pixel density
 	return clampf(minf(size.x / 1600.0, size.y / 900.0) * 1.5, 0.55, 1.2)
 
 func _text(pos: Vector2, s: String, px: float, col := INK, align := HORIZONTAL_ALIGNMENT_LEFT, width := -1.0) -> void:

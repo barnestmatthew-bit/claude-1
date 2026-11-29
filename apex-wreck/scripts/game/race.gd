@@ -62,47 +62,52 @@ func start(cfg: Dictionary) -> void:
 # ---------- world ----------
 func _build_environment() -> void:
 	var env := Environment.new()
+	# A photographed sky (Poly Haven HDRI): lights the scene and fills the reflections.
 	var sky := Sky.new()
-	var sm := ProceduralSkyMaterial.new()
-	sm.sky_top_color = Color(0.32, 0.52, 0.8)
-	sm.sky_horizon_color = Color(0.86, 0.8, 0.7)
-	sm.ground_horizon_color = Color(0.62, 0.55, 0.5)
-	sm.ground_bottom_color = Color(0.2, 0.22, 0.25)
-	sm.sun_angle_max = 12.0
-	sm.sky_energy_multiplier = 1.0
-	sky.sky_material = sm
+	var pano := PanoramaSkyMaterial.new()
+	pano.panorama = load("res://assets/sky/sky.jpg")
+	pano.energy_multiplier = 1.15
+	sky.sky_material = pano
+	sky.radiance_size = Sky.RADIANCE_SIZE_128 if phone else Sky.RADIANCE_SIZE_256
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
-	# Ambient: half sky, half a warm neutral, so shadows aren't blue.
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_color = Color(0.78, 0.72, 0.66)
-	env.ambient_light_sky_contribution = 0.45
 	env.ambient_light_energy = 1.0
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
-	env.tonemap_mode = Environment.TONE_MAPPER_AGX
-	env.tonemap_exposure = 1.05
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_exposure = 1.0
+	env.tonemap_white = 6.0
 	env.glow_enabled = true
 	env.glow_intensity = 0.55
 	env.glow_bloom = 0.05
 	env.glow_hdr_threshold = 1.1
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.86, 0.72, 0.6)
-	env.fog_density = 0.0007
-	env.fog_sky_affect = 0.25
+	env.fog_light_color = Color(0.72, 0.78, 0.86)
+	env.fog_density = 0.0006
+	env.fog_sky_affect = 0.0
 	env.adjustment_enabled = true
-	env.adjustment_saturation = 1.22
-	env.adjustment_contrast = 1.05
+	env.adjustment_saturation = 1.12
+	env.adjustment_contrast = 1.08
 	var we := WorldEnvironment.new()
 	we.environment = env
 	world.add_child(we)
 	var sun := DirectionalLight3D.new()
-	sun.light_color = Color(1.0, 0.86, 0.68)
-	sun.light_energy = 2.0
+	sun.light_color = Color(1.0, 0.95, 0.88)
+	sun.light_energy = 2.6
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 90.0 if phone else 220.0
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if phone else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	sun.rotation_degrees = Vector3(-32, -140, 0)
 	world.add_child(sun)
+	# Point the sun where it is in the photo (u, v of its brightest pixel).
+	sun.look_at_from_position(Vector3.ZERO, -sun_dir(SKY_SUN_UV))
+
+const SKY_SUN_UV := Vector2(1218.0 / 2048.0, 239.0 / 1024.0)
+
+## Direction toward a point of the panorama sky at texture coords `uv`.
+static func sun_dir(uv: Vector2) -> Vector3:
+	var phi := (uv.x - 0.5) * TAU
+	var el := (0.5 - uv.y) * PI
+	return Vector3(-sin(phi) * cos(el), sin(el), cos(phi) * cos(el)).normalized()
 
 func _spawn_cars() -> void:
 	var slot := 0
@@ -206,12 +211,15 @@ func _build_views() -> void:
 			hud.compact = true
 			var tc: TouchControls = (lp.input as PlayerInput).touch_ui
 			tc.car = lp.car
+			tc.track = track
 			(lp.car.weapons as Weapons).auto_defend = true   # one less button on a phone
 			cont.add_child(tc)
 		if phone:
 			cam.near = 0.25   # more depth precision on phones: no shimmering where surfaces meet
-			vp.msaa_3d = Viewport.MSAA_DISABLED
-			vp.scaling_3d_scale = 0.8
+			# Phone GPUs do MSAA cheaply; draw the 3D at about 720 lines and the UI at full sharpness.
+			vp.msaa_3d = Viewport.MSAA_4X
+			var screen_h := get_viewport().get_visible_rect().size.y
+			vp.scaling_3d_scale = clampf(720.0 / maxf(screen_h, 1.0), 0.4, 1.0)
 			cam.far = 900.0
 		lp.cam = cam
 		lp.hud = hud

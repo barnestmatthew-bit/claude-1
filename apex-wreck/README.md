@@ -11,11 +11,20 @@ Unzip the download and run `ApexWreck.exe` (Windows) or `ApexWreck.x86_64` (Linu
 
 ## Play on a phone (browser)
 Open **https://barnestmatthew-bit.github.io/claude-1/apex-wreck/web/** on your phone and turn it sideways.
-Tap a car, tap the weapon / defence buttons to change them, then tap **RACE**. Put your thumb anywhere on
-the left half for a joystick: left/right steers, pull down to brake and reverse, let go to straighten up.
-FIRE, DRIFT, BOOST and CAM are on the right; an ITEM button appears while you carry mines from a crate.
-Gas is automatic unless you turn it off (then push the stick up), and your defence fires itself. In Safari, *Share → Add to Home Screen* gives a full-screen app.
-The phone version races you against AI (online play in the browser isn't built yet) and uses lighter graphics.
+The build id is shown top-right on the start screen, so you can tell you have the latest.
+
+* **Start screen:** tap a car; tap WEAPON / DEFENCE to change them; *Steering* switches between
+  **Stick**, **Buttons** and **Tilt**; *Help* turns steering help on or off; then **RACE**.
+* **Stick:** hold anywhere on the left side and slide left/right (12% dead zone, let go = straight).
+  **Buttons:** big < > pads. **Tilt:** turn the phone like a wheel (centred when the race starts;
+  iPhone asks for motion access).
+* **Steering help** keeps you following the road and eases off for bends you arrive at too fast;
+  your own steering always wins.
+* **Right side:** BRAKE (hold to reverse when stopped), your weapon, DRIFT, BOOST, CAM, and ITEM
+  while you carry mines. Gas is automatic and your defence fires itself.
+* Races are against AI; online play in the browser isn't built yet.
+
+To update the hosted copy: `tools/publish_web.sh`, then commit `apex-wreck/web/`.
 
 ## Run from source
 1. Download Godot 4.6 (standard, not .NET) from https://godotengine.org/download.

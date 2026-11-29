@@ -118,7 +118,7 @@ func _build_surface() -> void:
 	var n := samples.size()
 	var w := WIDTH / 2.0
 	var asphalt := Color(0.15, 0.155, 0.17)
-	var runoff := Color(0.62, 0.6, 0.56)
+	var runoff := Color(0.5, 0.49, 0.46)
 	var red := Color(0.8, 0.1, 0.1)
 	var white := Color(0.93, 0.93, 0.93)
 	var along := 0.0
@@ -307,10 +307,11 @@ func _build_harbour() -> void:
 	sea_mat.shader = load("res://shaders/water.gdshader")
 	sea.material_override = sea_mat
 	add_child(sea)
-	# Shipping containers in yards between the track sections (one draw per colour).
-	var colours := [Color("c8102e"), Color("1f6fe0"), Color("f28c18"), Color("2c9c5a"), Color("e6e6e6"), Color("7a3fb8"), Color("c9a227"), Color("1d8a8a")]
-	var per_colour: Array = []
-	for c in colours.size(): per_colour.append([])
+	# Shipping containers in yards between the track sections: one detailed
+	# container mesh (frame, corner posts, ribbed sides, door bars), one draw
+	# for all of them, each tinted by its instance colour.
+	var colours := [Color("c8102e"), Color("1f6fe0"), Color("f28c18"), Color("2c9c5a"), Color("dcdcdc"), Color("7a3fb8"), Color("c9a227"), Color("1d8a8a"), Color("8a2a1a"), Color("2a3a5a")]
+	var boxes: Array = []
 	var yards := [Rect2(-120, -95, 220, 50), Rect2(-60, -20, 200, 70), Rect2(140, -60, 90, 80), Rect2(-230, 10, 50, 60)]
 	for y in yards:
 		var r: Rect2 = y
@@ -322,36 +323,42 @@ func _build_harbour() -> void:
 				if _clear_of_track(p, 6.0):
 					var h := rng.randi_range(1, 4)
 					for lvl in h:
-						var xf := Transform3D(Basis.IDENTITY.rotated(Vector3.UP, (rng.randf() - 0.5) * 0.04), Vector3(x, 1.3 + lvl * 2.6, z))
-						per_colour[rng.randi() % colours.size()].append(xf)
+						var xf := Transform3D(Basis.IDENTITY.rotated(Vector3.UP, (rng.randf() - 0.5) * 0.03), Vector3(x + rng.randf_range(-0.15, 0.15), lvl * 2.6, z))
+						var col: Color = colours[rng.randi() % colours.size()]
+						boxes.append([xf, col.darkened(rng.randf_range(0.0, 0.25))])
 				z += 3.0
 			x += 6.6
-	var cont := BoxMesh.new(); cont.size = Vector3(6.1, 2.6, 2.44)
-	for c in colours.size():
-		var list: Array = per_colour[c]
-		if list.is_empty(): continue
-		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.mesh = cont; mm.instance_count = list.size()
-		for k in list.size(): mm.set_instance_transform(k, list[k])
-		var mmi := MultiMeshInstance3D.new(); mmi.multimesh = mm
-		var cm := _mat(colours[c], 0.6, 0.25)
-		cm.normal_enabled = true
-		cm.normal_texture = _rib_normal()
-		cm.uv1_triplanar = true
-		cm.uv1_scale = Vector3(1.6, 1.6, 1.6)
-		mmi.material_override = cm
-		add_child(mmi)
-	# Gantry cranes along the quay edge.
-	var crane_mat := _mat(Color("e7a51a"), 0.5, 0.3)
-	for cx in [-150.0, -30.0, 90.0, 210.0]:
-		var crane := Node3D.new(); crane.position = Vector3(cx, 0, -195); add_child(crane)
-		for dx in [-6.0, 6.0]:
-			for dz in [-6.0, 6.0]:
-				_box(crane, Vector3(0.9, 32, 0.9), Vector3(dx, 16, dz), crane_mat)
-		_box(crane, Vector3(2.0, 2.2, 80), Vector3(-6, 33, -18), crane_mat)
-		_box(crane, Vector3(2.0, 2.2, 80), Vector3(6, 33, -18), crane_mat)
-		_box(crane, Vector3(14, 0.6, 0.6), Vector3(0, 33, 10), crane_mat)
-		_box(crane, Vector3(14, 0.6, 0.6), Vector3(0, 33, -40), crane_mat)
-		_box(crane, Vector3(4, 3.5, 4), Vector3(0, 30, -10), _mat(Color(0.95, 0.95, 0.95), 0.4))
+		_yard_lines(r)
+	var cont := _container_mesh()
+	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true
+	mm.mesh = cont; mm.instance_count = boxes.size()
+	for k in boxes.size():
+		mm.set_instance_transform(k, boxes[k][0])
+		mm.set_instance_color(k, boxes[k][1])
+	var mmi := MultiMeshInstance3D.new(); mmi.multimesh = mm
+	var cm := StandardMaterial3D.new()
+	cm.vertex_color_use_as_albedo = true
+	cm.roughness = 0.62; cm.metallic = 0.25
+	cm.normal_enabled = true
+	cm.normal_texture = _rib_normal()
+	cm.uv1_triplanar = true
+	cm.uv1_scale = Vector3(1.6, 1.6, 1.6)
+	mmi.material_override = cm
+	add_child(mmi)
+	# Ship-to-shore gantry cranes along the quay edge (one mesh, four copies).
+	var crane := _crane_mesh()
+	var cmm := MultiMesh.new(); cmm.transform_format = MultiMesh.TRANSFORM_3D; cmm.mesh = crane
+	var xs := [-150.0, -30.0, 90.0, 210.0]
+	cmm.instance_count = xs.size()
+	for i in xs.size():
+		cmm.set_instance_transform(i, Transform3D(Basis(), Vector3(xs[i], 0, -195)))
+	var cmi := MultiMeshInstance3D.new(); cmi.multimesh = cmm
+	var crm := StandardMaterial3D.new(); crm.vertex_color_use_as_albedo = true; crm.roughness = 0.5; crm.metallic = 0.35
+	cmi.material_override = crm
+	add_child(cmi)
+	_build_grandstand()
+	_build_banners()
+	_build_skids()
 	# Warehouses inland.
 	var wall := _mat(Color(0.86, 0.82, 0.74), 0.85)
 	var door_mat := _mat(Color(0.32, 0.34, 0.37), 0.5, 0.5)
@@ -424,6 +431,205 @@ static func _rib_normal() -> ImageTexture:
 	img.generate_mipmaps()
 	_ribs = ImageTexture.create_from_image(img)
 	return _ribs
+
+# ---------- mesh helpers (flat-shaded, vertex coloured) ----------
+static func _st_box(st: SurfaceTool, c: Vector3, sz: Vector3, col: Color, basis := Basis()) -> void:
+	var h := sz / 2.0
+	var faces := [
+		[Vector3(1, 0, 0), Vector3(0, 1, 0), Vector3(0, 0, 1)], [Vector3(-1, 0, 0), Vector3(0, 1, 0), Vector3(0, 0, -1)],
+		[Vector3(0, 1, 0), Vector3(0, 0, 1), Vector3(1, 0, 0)], [Vector3(0, -1, 0), Vector3(0, 0, -1), Vector3(1, 0, 0)],
+		[Vector3(0, 0, 1), Vector3(1, 0, 0), Vector3(0, 1, 0)], [Vector3(0, 0, -1), Vector3(-1, 0, 0), Vector3(0, 1, 0)],
+	]
+	for f in faces:
+		var n: Vector3 = f[0]; var u: Vector3 = f[1]; var v: Vector3 = f[2]
+		var o := n * h
+		var du := u * h; var dv := v * h
+		var q := [o - du - dv, o + du - dv, o + du + dv, o - du + dv]
+		var nn := (basis * n).normalized()
+		for k in [0, 2, 1, 0, 3, 2]:
+			st.set_color(col)
+			st.set_normal(nn)
+			st.add_vertex(c + basis * (q[k] as Vector3))
+
+## A beam (square section `t`) from a to b.
+static func _st_beam(st: SurfaceTool, a: Vector3, b: Vector3, t: float, col: Color) -> void:
+	var d := b - a
+	var len := d.length()
+	if len < 0.01:
+		return
+	var y := d / len
+	var x := y.cross(Vector3.FORWARD if absf(y.dot(Vector3.FORWARD)) < 0.9 else Vector3.RIGHT).normalized()
+	var z := x.cross(y)
+	_st_box(st, (a + b) / 2.0, Vector3(t, len, t), col, Basis(x, y, z))
+
+func _container_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var body := Color(1, 1, 1)
+	var frame := Color(0.42, 0.42, 0.42)
+	var L := 6.06; var H := 2.59; var W := 2.44
+	_st_box(st, Vector3(0, H / 2.0, 0), Vector3(L - 0.16, H - 0.16, W - 0.12), body)
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			_st_box(st, Vector3(sx * (L / 2.0 - 0.08), H / 2.0, sz * (W / 2.0 - 0.08)), Vector3(0.16, H, 0.16), frame)   # corner posts
+		_st_box(st, Vector3(sx * (L / 2.0 - 0.08), 0.08, 0), Vector3(0.16, 0.16, W), frame)   # end rails
+		_st_box(st, Vector3(sx * (L / 2.0 - 0.08), H - 0.08, 0), Vector3(0.16, 0.16, W), frame)
+	for sz in [-1.0, 1.0]:
+		_st_box(st, Vector3(0, 0.08, sz * (W / 2.0 - 0.08)), Vector3(L, 0.16, 0.16), frame)   # side rails
+		_st_box(st, Vector3(0, H - 0.08, sz * (W / 2.0 - 0.08)), Vector3(L, 0.16, 0.16), frame)
+	# Door end: locking bars and a seam.
+	for bz in [-0.85, -0.35, 0.35, 0.85]:
+		_st_box(st, Vector3(L / 2.0 - 0.04, H / 2.0, bz), Vector3(0.06, H - 0.4, 0.05), Color(0.75, 0.75, 0.75))
+	_st_box(st, Vector3(L / 2.0 - 0.05, H / 2.0, 0), Vector3(0.05, H - 0.2, 0.03), frame)
+	return st.commit()
+
+func _crane_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var yel := Color("e7a51a")
+	var red := Color("c8102e")
+	var white := Color(0.92, 0.92, 0.9)
+	var leg_h := 34.0
+	for dx in [-9.0, 9.0]:
+		for dz in [-7.0, 7.0]:
+			_st_beam(st, Vector3(dx, 0, dz), Vector3(dx, leg_h, dz), 1.1, yel)
+		# Side bracing (X) and portal ties.
+		for lvl in [[2.0, 16.0], [16.0, 32.0]]:
+			_st_beam(st, Vector3(dx, lvl[0], -7), Vector3(dx, lvl[1], 7), 0.45, yel)
+			_st_beam(st, Vector3(dx, lvl[0], 7), Vector3(dx, lvl[1], -7), 0.45, yel)
+		_st_beam(st, Vector3(dx, 16, -7), Vector3(dx, 16, 7), 0.7, yel)
+		_st_box(st, Vector3(dx, 0.6, 0), Vector3(2.2, 1.2, 17), Color(0.25, 0.25, 0.27))   # wheel bogies
+	for dz in [-7.0, 7.0]:
+		_st_beam(st, Vector3(-9, leg_h, dz), Vector3(9, leg_h, dz), 1.2, yel)
+		_st_beam(st, Vector3(-9, 12, dz), Vector3(9, 12, dz), 0.9, yel)
+	# Boom: two chords with a zig-zag truss, out over the water (-z) and back over the quay.
+	var z0 := 22.0; var z1 := -62.0
+	for dx in [-2.2, 2.2]:
+		_st_beam(st, Vector3(dx, leg_h + 1.0, z0), Vector3(dx, leg_h + 1.0, z1), 0.9, yel)
+		_st_beam(st, Vector3(dx, leg_h + 4.0, z0 - 4), Vector3(dx, leg_h + 4.0, z1 + 6), 0.6, yel)
+		var z := z0 - 4
+		var up := true
+		while z > z1 + 6:
+			_st_beam(st, Vector3(dx, leg_h + (1.0 if up else 4.0), z), Vector3(dx, leg_h + (4.0 if up else 1.0), z - 6.0), 0.35, yel)
+			z -= 6.0
+			up = not up
+	var zz := z0 - 4
+	while zz > z1 + 6:
+		_st_beam(st, Vector3(-2.2, leg_h + 1.0, zz), Vector3(2.2, leg_h + 1.0, zz), 0.35, yel)
+		zz -= 12.0
+	# A-frame on top and stays to the boom tip and tail.
+	for dx in [-2.2, 2.2]:
+		_st_beam(st, Vector3(dx * 3.0, leg_h, -7), Vector3(dx * 0.6, leg_h + 18, 0), 0.8, yel)
+		_st_beam(st, Vector3(dx * 3.0, leg_h, 7), Vector3(dx * 0.6, leg_h + 18, 0), 0.8, yel)
+		_st_beam(st, Vector3(dx * 0.6, leg_h + 18, 0), Vector3(dx, leg_h + 4.0, z1 + 8), 0.25, white)
+		_st_beam(st, Vector3(dx * 0.6, leg_h + 18, 0), Vector3(dx, leg_h + 4.0, z0 - 6), 0.25, white)
+	_st_box(st, Vector3(0, leg_h + 5.5, 14), Vector3(8, 5, 9), white)          # machinery house
+	_st_box(st, Vector3(0, leg_h + 3.5, 14), Vector3(8.1, 0.6, 9.1), red)
+	_st_box(st, Vector3(0, leg_h - 1.5, -20), Vector3(3.6, 2.6, 3.0), white)   # trolley and cab
+	_st_box(st, Vector3(0, leg_h - 3.4, -20), Vector3(2.6, 1.4, 2.4), Color(0.2, 0.3, 0.4))
+	_st_beam(st, Vector3(-0.6, leg_h - 2.8, -20), Vector3(-0.6, 8, -20), 0.08, Color(0.15, 0.15, 0.15))  # hoist ropes
+	_st_beam(st, Vector3(0.6, leg_h - 2.8, -20), Vector3(0.6, 8, -20), 0.08, Color(0.15, 0.15, 0.15))
+	_st_box(st, Vector3(0, 7.6, -20), Vector3(3.2, 0.8, 12.5), yel)              # spreader
+	return st.commit()
+
+## Painted yellow bay lines around a container yard.
+func _yard_lines(r: Rect2) -> void:
+	var m := _mat(Color(0.9, 0.72, 0.1), 0.7)
+	for e in [[r.position, Vector2(r.end.x, r.position.y)], [Vector2(r.position.x, r.end.y), r.end]]:
+		var a: Vector2 = e[0]; var b: Vector2 = e[1]
+		var line := _box(self, Vector3(b.x - a.x + 6, 0.02, 0.25), Vector3((a.x + b.x) / 2.0, -0.1, a.y - 1.6), m)
+		line.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+## Grandstand beside the start straight: stepped tiers with a crowd of
+## coloured seats, a roof on posts.
+func _build_grandstand() -> void:
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rng := RandomNumberGenerator.new(); rng.seed = 11
+	var length := 70.0
+	var concrete := Color(0.7, 0.68, 0.64)
+	var crowd := [Color("e8e8e8"), Color("c8102e"), Color("1f6fe0"), Color("f5b700"), Color("2c9c5a"), Color("222222"), Color("f28c18")]
+	for tier in 6:
+		var y := 0.6 + tier * 0.8
+		var z := 1.0 + tier * 1.2
+		_st_box(st, Vector3(0, y / 2.0, z), Vector3(length, y, 1.2), concrete)
+		var x := -length / 2.0 + 0.4
+		while x < length / 2.0:
+			if rng.randf() < 0.82:
+				_st_box(st, Vector3(x, y + 0.35, z - 0.1), Vector3(0.45, 0.7, 0.4), crowd[rng.randi() % crowd.size()])
+			x += 0.6
+	for px in [-length / 2.0, -length / 6.0, length / 6.0, length / 2.0]:
+		_st_beam(st, Vector3(px, 0, 8.6), Vector3(px, 9.5, 8.6), 0.4, Color(0.3, 0.3, 0.33))
+	_st_box(st, Vector3(0, 9.6, 4.5), Vector3(length + 2, 0.4, 10), Color(0.92, 0.92, 0.9), Basis(Vector3.RIGHT, -0.12))
+	_st_box(st, Vector3(0, 0.3, 9.2), Vector3(length, 6.0, 0.4), concrete)
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	var m := StandardMaterial3D.new(); m.vertex_color_use_as_albedo = true; m.roughness = 0.8
+	mi.material_override = m
+	add_child(mi)
+	# Behind the barrier on the inland side of the start straight, facing the track.
+	var xf := xf_at(35.0)
+	var side := xf.basis.x  # +x of the track frame is to the right of the driving direction
+	var inland := side if (xf.origin + side * 20.0).z > xf.origin.z else -side
+	mi.global_transform = Transform3D(Basis.looking_at(-inland, Vector3.UP), xf.origin + inland * (WIDTH / 2.0 + RUNOFF + 2.0) - Vector3.UP * 0.6)
+
+## Sponsor hoardings above the barriers.
+func _build_banners() -> void:
+	var words := ["APEX WRECK", "HARBOUR RUN", "COUCH CLASH", "FULL THROTTLE", "PORT AUTHORITY"]
+	var cols := [Color("c8102e"), Color("111318"), Color("1f6fe0"), Color("f5b700")]
+	var n := samples.size()
+	var k := 0
+	for i in range(10, n, 34):
+		var s: Dictionary = samples[i]
+		if absf(float(s.k)) > 1.0 / 70.0:
+			continue
+		var side := 1.0 if (k % 2 == 0) else -1.0
+		var pos: Vector3 = (s.p as Vector3) + (s.r as Vector3) * side * (WIDTH / 2.0 + RUNOFF + 0.5)
+		var face := -(s.r as Vector3) * side
+		var board := Node3D.new()
+		add_child(board)
+		board.global_transform = Transform3D(Basis.looking_at(-face, Vector3.UP), pos + Vector3.UP * (BARRIER_H + 0.75))
+		var col: Color = cols[k % cols.size()]
+		var panel := _box(board, Vector3(7.5, 1.3, 0.12), Vector3.ZERO, _mat(col, 0.6))
+		panel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var label := Label3D.new()
+		label.text = words[k % words.size()]
+		label.font_size = 96
+		label.pixel_size = 0.0075
+		label.outline_size = 0
+		label.modulate = Color.WHITE if col.get_luminance() < 0.6 else Color(0.08, 0.08, 0.1)
+		label.position = Vector3(0, 0, 0.07)
+		label.double_sided = false
+		board.add_child(label)
+		k += 1
+
+## Rubber laid down on the racing line through the bends.
+func _build_skids() -> void:
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var n := samples.size()
+	for i in n:
+		var a: Dictionary = samples[i]
+		var b: Dictionary = samples[(i + 1) % n]
+		var k := float(a.k)
+		if absf(k) < 1.0 / 120.0:
+			continue
+		var lat := -signf(k) * clampf(absf(k) * 120.0, 0.0, 3.5)   # toward the inside of the bend
+		var alpha := clampf(absf(k) * 40.0, 0.05, 0.35)
+		for off in [-0.8, 0.8]:
+			var l0: float = lat + off - 0.12
+			var l1: float = lat + off + 0.12
+			for v in [(a.p as Vector3) + (a.r as Vector3) * l0, (b.p as Vector3) + (b.r as Vector3) * l1, (b.p as Vector3) + (b.r as Vector3) * l0,
+					(a.p as Vector3) + (a.r as Vector3) * l0, (a.p as Vector3) + (a.r as Vector3) * l1, (b.p as Vector3) + (b.r as Vector3) * l1]:
+				st.set_color(Color(0.02, 0.02, 0.02, alpha))
+				st.set_normal(Vector3.UP)
+				st.add_vertex((v as Vector3) + Vector3.UP * 0.035)
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	var m := StandardMaterial3D.new()
+	m.vertex_color_use_as_albedo = true
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.roughness = 0.9
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
 
 func _box(parent: Node3D, size: Vector3, pos: Vector3, m: Material) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()

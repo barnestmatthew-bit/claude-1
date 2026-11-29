@@ -1,7 +1,8 @@
 class_name PhoneMenu
 extends Control
 ## Start screen for phones and the web build: tap a car, tap a loadout slot
-## to change it, set the number of rivals and automatic gas, then RACE.
+## to change it, pick the steering (stick / buttons / tilt) and steering
+## help, set the number of rivals, then RACE. Choices are remembered.
 ## Asks to turn the phone sideways when it's held upright.
 
 signal start_pressed(cfg: Dictionary)
@@ -9,16 +10,17 @@ signal start_pressed(cfg: Dictionary)
 const CLASS_ORDER := ["viper", "brawler", "juggernaut"]
 const ACCENT := Color("ffb000")
 
-var cls := "viper"
-var lo: Array = (CarDefs.DEFAULT_LOADOUT["viper"] as Array).duplicate()
-var ai_count := 5
-var auto_gas := true
+var cls := String(Settings.get_value("cls"))
+var lo: Array = (Settings.get_value("loadout") as Array).duplicate()
+var ai_count := int(Settings.get_value("ai"))
 
 var _root: VBoxContainer
 var _cards: Array[Button] = []
 var _slots: Array[Button] = []
 var _ai_label: Label
-var _gas_btn: Button
+var _steer_btn: Button
+var _help_btn: Button
+var _build: Label
 var _turn: Label
 
 func _ready() -> void:
@@ -65,11 +67,19 @@ func _ready() -> void:
 	var minus := Button.new(); minus.text = "  −  "
 	minus.pressed.connect(func(): ai_count = maxi(0, ai_count - 1); _refresh())
 	_ai_label = Label.new(); _ai_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_ai_label.custom_minimum_size.x = 150
+	_ai_label.custom_minimum_size.x = 110
 	var plus := Button.new(); plus.text = "  +  "
 	plus.pressed.connect(func(): ai_count = mini(9, ai_count + 1); _refresh())
-	_gas_btn = Button.new()
-	_gas_btn.pressed.connect(func(): auto_gas = not auto_gas; _refresh())
+	_steer_btn = Button.new()
+	_steer_btn.pressed.connect(func():
+		var i := Settings.STEERING.find(Settings.get_value("steering"))
+		var m: String = Settings.STEERING[(i + 1) % Settings.STEERING.size()]
+		Settings.set_value("steering", m)
+		if m == "tilt" and OS.has_feature("web"):
+			JavaScriptBridge.eval("window.apexWantTilt = true", true)   # asks for motion access on the next tap
+		_refresh())
+	_help_btn = Button.new()
+	_help_btn.pressed.connect(func(): Settings.set_value("assist", not bool(Settings.get_value("assist"))); _refresh())
 	var go := Button.new(); go.text = "RACE  >"
 	go.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	go.add_theme_color_override("font_color", Color.BLACK)
@@ -78,8 +88,14 @@ func _ready() -> void:
 	go.add_theme_stylebox_override("hover", sb)
 	go.add_theme_stylebox_override("pressed", sb)
 	go.pressed.connect(_go)
-	for n in [minus, _ai_label, plus, _gas_btn, go]:
+	for n in [minus, _ai_label, plus, _steer_btn, _help_btn, go]:
 		row.add_child(n)
+	_build = Label.new()
+	_build.text = "build " + BuildInfo.BUILD
+	_build.add_theme_color_override("font_color", Color(1, 1, 1, 0.35))
+	_build.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	_build.position.x -= 160
+	add_child(_build)
 	_turn = Label.new()
 	_turn.text = "Turn your phone sideways"
 	_turn.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -100,7 +116,7 @@ func _refresh() -> void:
 	if _root == null:
 		return
 	# Text scales with the screen so it's readable on any phone.
-	var px := int(clampf(size.y / 22.0, 13.0, 30.0))
+	var px := int(maxf(size.y / 22.0, 13.0))
 	var theme_ := Theme.new()
 	theme_.default_font_size = px
 	theme = theme_
@@ -122,12 +138,16 @@ func _refresh() -> void:
 	for i in 2:
 		_slots[i].text = "%s: %s" % [names[i], String(CarDefs.WEAPONS[lo[i]].name)]
 	_ai_label.text = "Rivals: %d" % ai_count
-	_gas_btn.text = "Auto gas: %s" % ("ON" if auto_gas else "OFF")
+	_steer_btn.text = "Steering: %s" % String(Settings.get_value("steering")).capitalize()
+	_help_btn.text = "Help: %s" % ("ON" if bool(Settings.get_value("assist")) else "OFF")
+	_build.add_theme_font_size_override("font_size", int(px * 0.6))
 	_turn.visible = size.y > size.x * 1.05
 	_turn.add_theme_font_size_override("font_size", px * 2)
 
 func _go() -> void:
+	Settings.set_value("cls", cls)
+	Settings.set_value("loadout", lo)
+	Settings.set_value("ai", ai_count)
 	var tc := TouchControls.new()
-	tc.auto_gas = auto_gas
 	var player := {"name": "YOU", "cls": cls, "loadout": lo, "input": PlayerInput.touch(tc), "color": CarDefs.CLASSES[cls].color}
 	start_pressed.emit({"players": [player], "ai": ai_count, "laps": 3, "phone": true})
