@@ -450,7 +450,7 @@ static var _ribs: ImageTexture
 static func _rib_normal() -> ImageTexture:
 	if _ribs:
 		return _ribs
-	var img := Image.create(64, 4, true, Image.FORMAT_RGB8)
+	var img := Image.create_empty(64, 4, true, Image.FORMAT_RGB8)
 	for x in 64:
 		# Trapezoid ribs: flat, slope up, flat, slope down.
 		var ph := float(x) / 64.0

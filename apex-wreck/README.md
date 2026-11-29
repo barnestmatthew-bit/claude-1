@@ -26,6 +26,10 @@ The build id is shown top-right on the start screen, so you can tell you have th
 
 To update the hosted copy: `tools/publish_web.sh`, then commit `apex-wreck/web/`.
 
+The web build uses a size-trimmed Godot engine (`templates/web_custom.zip`, built from the
+4.6 source with `tools/web_template_profile.py`: no XR, 2D physics, navigation, video/ogg/mp3,
+CSG, glTF import at runtime, advanced text shaping, or deprecated APIs).
+
 ## Run from source
 1. Download Godot 4.6 (standard, not .NET) from https://godotengine.org/download.
    It runs on integrated graphics; the project uses the Mobile renderer.
