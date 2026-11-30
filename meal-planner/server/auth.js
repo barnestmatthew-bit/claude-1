@@ -131,7 +131,7 @@ ${invite ? `<input type="hidden" name="invite" value="${esc(invite)}">` : ''}<bu
 export function loginPage({ error = '', notice = '' } = {}) {
   const ways = [googleOn() && g(), emailOn() && emailForm()].filter(Boolean);
   const pw = passwordOn() ? `<form method="post" action="/login"><input type="password" name="password" placeholder="Owner password" autocomplete="current-password"><button>Open</button></form>` : '';
-  return page('Sign in', `<h1>${esc(APP_NAME)} <em>for Two</em></h1><p>Welcome back. What's cooking this week?</p>
+  return page('Sign in', `<h1>${esc(APP_NAME)} <em>at your table</em></h1><p>Welcome back. What's cooking this week?</p>
 ${notice ? `<div class="ok">${esc(notice)}</div>` : ''}${error ? `<div class="err">${esc(error)}</div>` : ''}
 ${ways.join('<div class="or">or</div>')}
 ${pw ? (ways.length ? `<details><summary>Owner sign-in</summary>${pw}</details>` : pw) : ''}

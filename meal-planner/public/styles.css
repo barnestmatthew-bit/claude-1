@@ -19,6 +19,9 @@
   --bad: #983a28;             /* rust */
   --p1: #5e7c69;              /* eucalyptus */
   --p2: #b06a48;              /* clay */
+  /* one colour per person (up to 8): eucalyptus, clay, ochre, moss, fig, slate, rose, bark */
+  --pc0: #5e7c69; --pc1: #b06a48; --pc2: #a8772f; --pc3: #56653f;
+  --pc4: #7e4f5e; --pc5: #5a6f82; --pc6: #b0707a; --pc7: #6e5a43;
   --radius: 18px;
   --radius-sm: 12px;
   --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .32 0 0 0 0 .25 0 0 0 0 .15 0 0 0 .09 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
@@ -34,6 +37,7 @@
     --bg: #1a1914; --bg-2: #22201a; --panel: #26241d; --ink: #ece3cf; --muted: #a99d87; --line: #37332a; --line-strong: #4b4538;
     --accent: #a8b886; --accent-2: #8f9f6e; --accent-ink: #1b2112; --accent-soft: #2e3423; --gold: #d0a35c;
     --warn: #d98b62; --warn-soft: #3b2a1e; --bad: #e08670; --p1: #98b6a3; --p2: #d9997a;
+    --pc0: #98b6a3; --pc1: #d9997a; --pc2: #d0a35c; --pc3: #a8b886; --pc4: #c99aaa; --pc5: #9fb4c8; --pc6: #e0a3ab; --pc7: #bfa889;
     --shadow: 0 1px 0 rgba(0,0,0,.3), 0 12px 28px -14px rgba(0,0,0,.65); --shadow-lift: 0 18px 38px -16px rgba(0,0,0,.75);
     color-scheme: dark;
   }
@@ -127,10 +131,8 @@ details.setup[open] > summary { margin-bottom: 18px; }
 
 /* ---- people ---- */
 .people { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
-.person { position: relative; border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 16px 18px 16px 22px; background: color-mix(in srgb, var(--p1) 7%, var(--panel)); overflow: hidden; }
-.person.p2 { background: color-mix(in srgb, var(--p2) 7%, var(--panel)); }
-.person::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--p1); }
-.person.p2::before { background: var(--p2); }
+.person { position: relative; border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 16px 18px 16px 22px; background: color-mix(in srgb, var(--pc, var(--p1)) 7%, var(--panel)); overflow: hidden; }
+.person::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--pc, var(--p1)); }
 .person .name { font-family: var(--serif); font-weight: 600; font-size: 20px; border: 0; padding: 2px 0; width: 100%; background: transparent; box-shadow: none; }
 .person .kcal-row { display: flex; align-items: center; gap: 10px; margin: 10px 0; }
 .person .kcal-row input { width: 110px; font-family: var(--serif); font-size: 22px; font-weight: 600; }
@@ -142,6 +144,10 @@ details.setup[open] > summary { margin-bottom: 18px; }
 .macros input { width: 100%; color: var(--ink); text-transform: none; letter-spacing: 0; font-weight: 500; }
 .macro-check { font-size: 12px; margin-top: 8px; color: var(--muted); }
 .macro-check.off { color: var(--warn); }
+
+/* ---- headcount ---- */
+.headcount { margin-bottom: 18px; padding-bottom: 18px; border-bottom: 1px solid var(--line); max-width: 520px; }
+.headcount label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 6px; text-transform: uppercase; letter-spacing: .09em; font-weight: 600; }
 
 /* ---- budget ---- */
 .budget-row { align-items: flex-start; gap: 32px; margin-top: 22px; padding-top: 20px; border-top: 1px solid var(--line); }
@@ -171,8 +177,7 @@ input[type=range] { -webkit-appearance: none; appearance: none; }
 .summary .over { color: var(--bad); }
 .summary .under { color: var(--accent); }
 .who { display: inline-flex; align-items: center; gap: 8px; }
-.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--p1); display: inline-block; box-shadow: 0 0 0 3px color-mix(in srgb, var(--p1) 20%, transparent); }
-.dot.p2 { background: var(--p2); box-shadow: 0 0 0 3px color-mix(in srgb, var(--p2) 20%, transparent); }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--pc, var(--p1)); display: inline-block; box-shadow: 0 0 0 3px color-mix(in srgb, var(--pc, var(--p1)) 20%, transparent); }
 
 /* ---- plan ---- */
 .plan { display: flex; flex-direction: column; gap: 16px; }

@@ -124,12 +124,43 @@ function showTab(name) {
 
 // ------------------------------------------------------------------ people
 
+const MAX_PEOPLE = 8;
+const NUM_WORDS = ['One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight'];
+/** Each person's colour (CSS --pc0 … --pc7), used on their card, dots and chips. */
+const pc = (i) => `style="--pc:var(--pc${i % MAX_PEOPLE})"`;
+const newPerson = (i) => ({ name: `Person ${i + 1}`, kcal: 2000, ...macrosFromSplit(2000, 30, 40, 30), preset: 'balanced' });
+
+function renderHeadcount() {
+  const n = state.people.length;
+  $('#headcount').value = n;
+  $('#headcount-out').textContent = n;
+  $('#headcount-word').textContent = n === 1 ? 'person' : 'people';
+  $('#brand-for').textContent = `for ${NUM_WORDS[n - 1] || n}`;
+}
+
+/** Grow or shrink the list. People you slide away are remembered, so sliding back brings them back. */
+function setHeadcount(n) {
+  n = Math.max(1, Math.min(MAX_PEOPLE, n));
+  const old = state.people.length;
+  if (n === old) return;
+  state.peopleStash ||= [];
+  if (n < old) state.peopleStash = [...state.people.slice(n), ...state.peopleStash].slice(0, MAX_PEOPLE);
+  else while (state.people.length < n) state.people.push(state.peopleStash.shift() || newPerson(state.people.length));
+  state.people = state.people.slice(0, n);
+  // Keep the same budget per person.
+  const { min, max } = budgetRange();
+  state.budget = Math.max(min, Math.min(max, Math.round((state.budget * n) / old / 5) * 5));
+  save(); renderHeadcount(); renderPeople(); renderBudget();
+}
+$('#headcount').addEventListener('input', (e) => setHeadcount(+e.target.value));
+$('#headcount').addEventListener('change', () => { if (state.plan) buildPlan(); });
+
 function renderPeople() {
   $('#people').innerHTML = state.people.map((p, i) => {
     const fromMacros = p.p * 4 + p.c * 4 + p.f * 9;
     const diff = fromMacros - p.kcal;
     return `
-    <div class="person ${i ? 'p2' : ''}" data-i="${i}">
+    <div class="person" data-i="${i}" ${pc(i)}>
       <input class="name" value="${esc(p.name)}" data-k="name" aria-label="Name">
       <div class="kcal-row"><input type="number" min="1000" max="6000" step="50" value="${p.kcal}" data-k="kcal" aria-label="Calories"> <span class="muted">calories / day</span></div>
       <div class="presets">${Object.entries(PRESETS).map(([k, v]) =>
@@ -178,11 +209,22 @@ function updateSetupSummary() {
 
 // ------------------------------------------------------------------ budget & options
 
-const TIERS = [[90, 'Tight'], [170, 'Moderate'], [260, 'Comfortable'], [Infinity, 'Premium']];
+// Per person per week; the slider and its labels scale with the number of people.
+const TIERS = [[45, 'Tight'], [85, 'Moderate'], [130, 'Comfortable'], [Infinity, 'Premium']];
+function budgetRange() {
+  const n = state.people.length;
+  return { min: Math.max(30, 30 * n), max: 200 * n, step: n > 3 ? 10 : 5 };
+}
 function renderBudget() {
-  $('#budget').value = state.budget;
+  const { min, max, step } = budgetRange();
+  const el = $('#budget');
+  Object.assign(el, { min, max, step });
+  state.budget = Math.max(min, Math.min(max, state.budget));
+  el.value = state.budget;
+  $('#budget-min').textContent = `$${min} · Tight`;
+  $('#budget-max').textContent = `$${max} · Premium`;
   $('#budget-out').textContent = `$${state.budget}/week`;
-  $('#budget-tier').textContent = TIERS.find(([max]) => state.budget <= max)[1];
+  $('#budget-tier').textContent = TIERS.find(([t]) => state.budget / state.people.length <= t)[1];
   updateSetupSummary();
 }
 $('#budget').addEventListener('input', (e) => { state.budget = +e.target.value; renderBudget(); save(); });
@@ -270,7 +312,7 @@ function totalsChips(p, t, i) {
     const off = want ? Math.abs(got - want) / want : 0;
     return `<span class="chip ${off > 0.12 ? 'warn' : ''}" title="${label}: ${r0(got)} of ${r0(want)}${unit}">${label} ${r0(got)}${unit}</span>`;
   };
-  return `<span class="t"><span class="dot ${i ? 'p2' : ''}"></span>${esc(p.name)}
+  return `<span class="t"><span class="dot" ${pc(i)}></span>${esc(p.name)}
     ${chip(t.kcal, p.kcal, '', 'kcal')} ${chip(t.p, p.p, 'g', 'P')} ${chip(t.c, p.c, 'g', 'C')} ${chip(t.f, p.f, 'g', 'F')}</span>`;
 }
 
@@ -292,7 +334,7 @@ function slotHtml(d, meal, slot, ppl, sp) {
       <optgroup label="Other good fits">${recommended.filter((id) => id !== slot.recipeId).map((id) => opt(id)).join('')}</optgroup>
       <optgroup label="All ${meal} recipes">${all.filter((x) => x.id !== slot.recipeId && !recommended.includes(x.id)).map((x) => opt(x.id)).join('')}</optgroup>
     </select>
-    ${r ? `<div class="portions">${detail.map((m, i) => `<span><span class="dot ${i ? 'p2' : ''}"></span> ${m.mult}× · ${r0(m.kcal)} kcal · ${r0(m.p)}g P</span>`).join('')}</div>
+    ${r ? `<div class="portions">${detail.map((m, i) => `<span><span class="dot" ${pc(i)}></span> ${m.mult}× · ${r0(m.kcal)} kcal · ${r0(m.p)}g P</span>`).join('')}</div>
     <button class="view" data-recipe="${esc(r.id)}" data-meal="${meal}">View recipe →</button>` : '<span class="muted small">No recipe fits; add one from TikTok</span>'}
   </div>`;
 }
@@ -331,7 +373,7 @@ function renderSummary() {
   el.innerHTML = `
     <div><div class="small muted">Groceries${state.list?.source === 'kroger' ? ' (live prices)' : ' (estimate)'}</div>
       <span class="big ${over ? 'over' : 'under'}">${money(cost)}</span> <span class="muted">of $${state.budget}</span></div>
-    ${ppl.map((p, i) => `<div class="small"><span class="who"><span class="dot ${i ? 'p2' : ''}"></span><strong>${esc(p.name)}</strong></span> averages
+    ${ppl.map((p, i) => `<div class="small"><span class="who"><span class="dot" ${pc(i)}></span><strong>${esc(p.name)}</strong></span> averages
       ${r0(avg[i].kcal)} kcal · ${r0(avg[i].p)}P / ${r0(avg[i].c)}C / ${r0(avg[i].f)}F a day</div>`).join('')}
     ${over && !state.list && plan.overBudget ? `<div class="small" style="color:var(--bad)">This is the cheapest plan that still hits your calories. Raise the budget or drop a meal.</div>` : ''}
     <button id="to-groceries">Grocery list →</button>`;
@@ -1048,6 +1090,7 @@ function renderEngine() {
   }
   renderAccountButton();
   await loadState();
+  renderHeadcount();
   renderPeople();
   renderBudget();
   renderOptions();

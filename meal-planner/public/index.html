@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Meal Planner for Two</title>
+  <title>Meal Planner</title>
   <meta name="theme-color" content="#ebe3d3" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#1a1914" media="(prefers-color-scheme: dark)">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -17,7 +17,7 @@
 </head>
 <body>
   <header class="topbar">
-    <div class="brand"><span class="mark">M</span><span>Meal Planner <em>for Two</em></span></div>
+    <div class="brand"><span class="mark">M</span><span>Meal Planner <em id="brand-for">for Two</em></span></div>
     <button id="account" class="ghost account-btn" title="Your account, invites and sign-out"><span class="avatar" aria-hidden="true">·</span><span class="acct-name">Account</span></button>
     <nav class="tabs" role="tablist">
       <button role="tab" data-tab="plan" class="active"><span class="ti" aria-hidden="true">🗓️</span>Week plan</button>
@@ -32,6 +32,12 @@
     <section id="tab-plan" class="tab active">
       <details class="panel setup" id="setup" open>
         <summary><h2>Targets & budget</h2><span class="muted" id="setup-summary"></span></summary>
+        <div class="headcount">
+          <label for="headcount">People to plan for</label>
+          <div class="budget-value"><strong id="headcount-out">2</strong> <span class="tier" id="headcount-word">people</span></div>
+          <input type="range" id="headcount" min="1" max="8" step="1" value="2" aria-label="Number of people">
+          <div class="scale"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span></div>
+        </div>
         <div class="people" id="people"></div>
 
         <div class="row budget-row">
@@ -39,7 +45,7 @@
             <label for="budget">Weekly grocery budget</label>
             <div class="budget-value"><strong id="budget-out">$150</strong> <span class="tier" id="budget-tier">Moderate</span></div>
             <input type="range" id="budget" min="60" max="400" step="5" value="150">
-            <div class="scale"><span>$60 · Tight</span><span>Moderate</span><span>Comfortable</span><span>$400 · Premium</span></div>
+            <div class="scale"><span id="budget-min">$60 · Tight</span><span>Moderate</span><span>Comfortable</span><span id="budget-max">$400 · Premium</span></div>
             <p class="hint" id="budget-hint">Lower budgets reuse ingredients and favor cheaper proteins. Higher budgets add variety and hit protein targets more closely.</p>
           </div>
           <div class="options">
