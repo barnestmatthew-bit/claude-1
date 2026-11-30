@@ -1,6 +1,6 @@
 import {
   MEALS, DEFAULT_SPLIT, mealDetail, dayTotals, normalisePerson, macrosFromSplit,
-  prepareRecipes, ingredientName, lineAmount, recipeNutrition, buildShoppingList,
+  prepareRecipes, ingredientName, lineAmount, recipeNutrition, buildShoppingList, remixOptions,
 } from '/lib/planner.js';
 import { INGREDIENTS } from '/lib/ingredients.js';
 
@@ -335,7 +335,8 @@ function slotHtml(d, meal, slot, ppl, sp) {
       <optgroup label="All ${meal} recipes">${all.filter((x) => x.id !== slot.recipeId && !recommended.includes(x.id)).map((x) => opt(x.id)).join('')}</optgroup>
     </select>
     ${r ? `<div class="portions">${detail.map((m, i) => `<span><span class="dot" ${pc(i)}></span> ${m.mult}× · ${r0(m.kcal)} kcal · ${r0(m.p)}g P</span>`).join('')}</div>
-    <button class="view" data-recipe="${esc(r.id)}" data-meal="${meal}">View recipe →</button>` : '<span class="muted small">No recipe fits; add one from TikTok</span>'}
+    <div class="slot-actions"><button class="view" data-recipe="${esc(r.id)}" data-meal="${meal}">View recipe →</button>
+    <button class="remix-btn" data-remix="${key}" title="Swap this meal for something else">⟳ Remix</button></div>` : '<span class="muted small">No recipe fits; add one from TikTok</span>'}
   </div>`;
 }
 
@@ -353,9 +354,113 @@ $('#plan').addEventListener('change', (e) => {
   renderPlan();
 });
 $('#plan').addEventListener('click', (e) => {
+  const rx = e.target.closest('[data-remix]');
+  if (rx) { const [d, meal] = rx.dataset.remix.split(':'); return openRemix(+d, meal); }
   const b = e.target.closest('[data-recipe]');
   if (b) openRecipe(b.dataset.recipe, b.dataset.meal);
 });
+
+// ------------------------------------------------------------------ remix
+// Mid-week change of heart: shuffle with another day, pick something that uses
+// what's already in the kitchen, or have the local AI create a new meal from it.
+
+function setSlot(d, meal, recipeId, { newGroceries = false } = {}) {
+  const slot = state.plan.days[d].meals[meal];
+  const prev = slot.recipeId;
+  slot.recipeId = recipeId;
+  slot.options = [prev, ...(slot.options || []).filter((id) => id !== prev && id !== recipeId)].slice(0, 5);
+  state.changed[`${d}:${meal}`] = true;
+  if (newGroceries) state.list = null; // the list now needs a few extra items
+  save();
+  renderPlan();
+}
+
+function openRemix(d, meal) {
+  const ppl = people();
+  const day = state.plan.days[d];
+  const cur = recipesById.get(day.meals[meal].recipeId);
+  const rx = remixOptions(state.plan, recipesById, ppl, {
+    day: d, meal, have: state.have, list: state.list, prefs: { vegetarian: state.vegetarian },
+  });
+  const name = (id) => esc(recipesById.get(id)?.name || '?');
+  const sp = state.plan.split || split();
+  const kcal = (id) => { const r = recipesById.get(id); return r ? r0(mealDetail(r, ppl, meal, sp).reduce((s, m) => s + m.kcal, 0) / ppl.length) : 0; };
+  const leftoverText = rx.leftovers.slice(0, 14).map((l) => esc(l.name.split(',')[0])).join(', ');
+
+  $('#modal-body').innerHTML = `
+    <div class="modal-head"><h2>Remix ${esc(day.name)}'s ${meal}</h2><button onclick="this.closest('dialog').close()" aria-label="Close">✕</button></div>
+    <p class="muted small">Instead of <strong>${esc(cur?.name || 'this meal')}</strong>:</p>
+
+    <h3>Shuffle with another day</h3>
+    <p class="small muted">Trade places with that day's ${meal}. Nothing new to buy.</p>
+    <div class="remix-list">${rx.swaps.length ? rx.swaps.map((s) => `
+      <button class="remix-opt" data-swap="${s.day}"><span><strong>${name(s.recipeId)}</strong><br><span class="small muted">from ${esc(s.name)} · ~${kcal(s.recipeId)} kcal each</span></span><span class="tag">swap</span></button>`).join('')
+      : '<p class="small muted">No other days to swap with.</p>'}</div>
+
+    <h3>Use what you have</h3>
+    <p class="small muted">Ranked by how little you'd need to buy, then by how well it fits everyone's targets.</p>
+    <div class="remix-list">${rx.fromKitchen.map((f) => `
+      <button class="remix-opt" data-pick="${esc(f.recipeId)}" data-extra="${f.extraCost > 0 ? 1 : 0}"><span><strong>${name(f.recipeId)}</strong><br>
+        <span class="small muted">${f.missing.length ? `Buy: ${esc(f.missing.map((m) => m.split(',')[0]).join(', '))}` : 'Everything is in your kitchen'}${f.usesUp.length ? ` · uses your ${esc(f.usesUp.slice(0, 3).map((m) => m.split(',')[0].toLowerCase()).join(', '))}` : ''}</span></span>
+        <span class="tag ${f.extraCost ? '' : 'ok'}">${f.extraCost ? '+' + money(f.extraCost) : 'nothing new'}</span></button>`).join('')}</div>
+
+    <h3>Create something new</h3>
+    <p class="small muted">The local AI invents a ${meal} using only what's left this week${leftoverText ? `: ${leftoverText}${rx.leftovers.length > 14 ? '…' : ''}` : ''}. Takes a minute or two.</p>
+    <div class="row"><button class="primary" id="remix-create" ${rx.leftovers.length < 2 ? 'disabled' : ''}>Create a new ${meal}</button></div>
+    <div id="remix-progress"></div>`;
+  $('#modal').showModal();
+
+  $('#modal-body').onclick = (e) => {
+    const sw = e.target.closest('[data-swap]');
+    if (sw) {
+      const d2 = +sw.dataset.swap;
+      const a = day.meals[meal];
+      const b = state.plan.days[d2].meals[meal];
+      [a.recipeId, b.recipeId] = [b.recipeId, a.recipeId];
+      state.changed[`${d}:${meal}`] = true;
+      state.changed[`${d2}:${meal}`] = true;
+      save(); renderPlan();
+      $('#modal').close();
+      return toast(`Swapped with ${state.plan.days[d2].name}`);
+    }
+    const pk = e.target.closest('[data-pick]');
+    if (pk) {
+      setSlot(d, meal, pk.dataset.pick, { newGroceries: pk.dataset.extra === '1' });
+      $('#modal').close();
+      toast(pk.dataset.extra === '1' ? 'Swapped. Your grocery list will add the extra items.' : 'Swapped. Nothing new to buy.');
+    }
+  };
+
+  $('#remix-create').onclick = async (e) => {
+    e.target.disabled = true;
+    const box = $('#remix-progress');
+    box.innerHTML = '<ul class="steps-live"><li class="running">Starting…</li></ul>';
+    try {
+      const { id } = await api('/api/remix/create', { method: 'POST', body: JSON.stringify({
+        meal, items: rx.leftovers, pantry: rx.pantry, people: ppl.length, vegetarian: state.vegetarian,
+        mealKcal: Math.round(ppl.reduce((s, p) => s + p.kcal * (sp[meal] || 0.3), 0) / ppl.length),
+      }) });
+      for (;;) {
+        await new Promise((r) => setTimeout(r, 1500));
+        const job = await api(`/api/tiktok/${id}`);
+        box.innerHTML = `<ul class="steps-live">${job.steps.map((s) => `<li class="${s.state}">${esc(s.text)}</li>`).join('')}</ul>${job.error ? `<p class="error">${esc(job.error)}</p>` : ''}`;
+        if (job.status === 'error') { e.target.disabled = false; return; }
+        if (job.status === 'done') {
+          const r = job.recipe;
+          await api('/api/recipes', { method: 'POST', body: JSON.stringify({ recipe: r }) });
+          await loadRecipes();
+          setSlot(d, meal, r.id, { newGroceries: true });
+          $('#modal').close();
+          toast(`New ${meal}: ${r.name}. Saved to your recipes.`);
+          return openRecipe(r.id, meal);
+        }
+      }
+    } catch (err) {
+      box.innerHTML = `<p class="error">${esc(err.message)}</p>`;
+      e.target.disabled = false;
+    }
+  };
+}
 
 function renderSummary() {
   const el = $('#week-summary');
@@ -414,7 +519,7 @@ function openRecipe(id, meal) {
     ${r.notes ? `<p class="small"><strong>Notes:</strong> ${esc(r.notes)}</p>` : ''}
     ${r.uncertainties?.length ? `<div class="note"><strong>Estimated:</strong> ${r.uncertainties.map(esc).join(' · ')}</div>` : ''}
     ${r.source?.url ? `<p class="small"><a href="${esc(r.source.url)}" target="_blank" rel="noopener">Original TikTok${r.source.author ? ` by @${esc(r.source.author)}` : ''} ↗</a></p>` : ''}
-    ${r.id.startsWith('tt-') ? `<button class="ghost" id="delete-recipe" style="color:var(--bad)">Delete this recipe</button>` : ''}`;
+    ${/^(tt|rx)-/.test(r.id) ? `<button class="ghost" id="delete-recipe" style="color:var(--bad)">Delete this recipe</button>` : ''}`;
   const delBtn = $('#delete-recipe');
   if (delBtn) delBtn.onclick = async () => {
     if (!confirm(`Delete "${r.name}"?`)) return;

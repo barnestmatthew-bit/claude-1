@@ -326,6 +326,26 @@ async function handle(req, res) {
     return send(res, 202, { id: job.id });
   }
 
+  // Remix: invent a new recipe from what's in the kitchen. Polled like an import.
+  if (p === '/api/remix/create' && req.method === 'POST') {
+    if (tiktok.importsToday(uid) >= tiktok.IMPORTS_PER_DAY) return send(res, 429, { error: `You've used today's ${tiktok.IMPORTS_PER_DAY} imports and creations. Try again tomorrow.` });
+    const { meal, items, pantry = [], people = 2, vegetarian = false, mealKcal = 0 } = await readJson(req);
+    if (!['breakfast', 'lunch', 'dinner', 'snack'].includes(meal)) return send(res, 400, { error: 'Unknown meal' });
+    const clean = (Array.isArray(items) ? items : []).slice(0, 40).map((i) => ({
+      id: typeof i.id === 'string' && INGREDIENTS[i.id] ? i.id : null,
+      name: String(i.name || '').slice(0, 60),
+      grams: i.grams == null ? null : Math.max(0, Math.round(+i.grams || 0)),
+    })).filter((i) => i.name);
+    if (clean.length < 2) return send(res, 400, { error: "There isn't enough left in the kitchen to create something new." });
+    const staples = (Array.isArray(pantry) ? pantry : []).slice(0, 20).map((n) => {
+      const id = Object.keys(INGREDIENTS).find((k) => INGREDIENTS[k].name === n) || null;
+      return { id, name: String(n).slice(0, 60) };
+    });
+    const job = tiktok.startInvent({ userId: uid, meal, items: clean, pantry: staples, people: Math.max(1, Math.min(8, +people || 2)), vegetarian: !!vegetarian, mealKcal: Math.max(0, Math.min(3000, +mealKcal || 0)) });
+    db.events.track(me, 'remix_create', { meal });
+    return send(res, 202, { id: job.id });
+  }
+
   const job = p.match(/^\/api\/tiktok\/([\w-]+)$/);
   if (job && req.method === 'GET') {
     const j = tiktok.getJob(job[1], uid);

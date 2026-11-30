@@ -326,3 +326,92 @@ export function lineAmount(line, mult = 1) {
 export function ingredientName(line) {
   return (line.id && INGREDIENTS[line.id]?.name) || line.name || line.id;
 }
+
+// ---------------------------------------------------------------- remix
+
+/**
+ * What's in the kitchen for one meal slot: everything bought for the week (whole
+ * packages) plus anything ticked "already have", minus what every OTHER meal of the
+ * week still needs. Returns Map key -> { grams, name, id, unlimited }.
+ */
+export function kitchenStock(plan, recipes, people, { have = {}, list = null, skip } = {}) {
+  const byId = recipes instanceof Map ? recipes : new Map(recipes.map((r) => [r.id, r]));
+  const bought = list?.items?.length ? list : buildShoppingList(plan, byId, people);
+  const stock = new Map();
+  for (const it of bought.items) {
+    const grams = it.pkgGrams ? it.packages * it.pkgGrams : it.grams;
+    stock.set(it.key, { key: it.key, id: INGREDIENTS[it.key] ? it.key : null, name: it.name, grams, unlimited: !!have[it.key] || PANTRY.has(it.key) });
+  }
+  for (const k of Object.keys(have)) if (have[k] && !stock.has(k) && INGREDIENTS[k]) stock.set(k, { key: k, id: k, name: INGREDIENTS[k].name, grams: 0, unlimited: true });
+  for (const k of PANTRY) if (!stock.has(k)) stock.set(k, { key: k, id: k, name: INGREDIENTS[k].name, grams: 0, unlimited: true });
+  plan.days.forEach((day, d) => {
+    for (const [meal, slot] of Object.entries(day.meals)) {
+      if (`${d}:${meal}` === skip) continue;
+      const r = byId.get(slot.recipeId);
+      if (!r) continue;
+      const mult = people.reduce((s, p) => s + portionFor(r, p, meal, plan.split), 0);
+      for (const line of r.ingredients) {
+        const e = stock.get(lineKey(line));
+        if (e && !e.unlimited) e.grams -= line.g * mult;
+      }
+    }
+  });
+  for (const e of stock.values()) e.grams = Math.max(0, e.grams);
+  return stock;
+}
+
+/**
+ * Remix one meal: ways to swap it out mid-week.
+ *  - swaps: the same meal on another day (nothing new to buy)
+ *  - fromKitchen: recipes ranked by how little extra they need beyond what's in the kitchen,
+ *    then by how well they fit everyone's targets
+ *  - leftovers: what's in the kitchen, for creating a brand-new recipe
+ */
+export function remixOptions(plan, recipes, people, { day, meal, have = {}, list = null, prefs = {}, limit = 6 }) {
+  const byId = recipes instanceof Map ? recipes : new Map(recipes.map((r) => [r.id, r]));
+  const all = [...byId.values()];
+  for (const r of all) if (!r.nutrition) r.nutrition = recipeNutrition(r);
+  const split = plan.split || DEFAULT_SPLIT;
+  const key = `${day}:${meal}`;
+  const current = plan.days[day]?.meals[meal]?.recipeId;
+
+  const swaps = plan.days.map((dd, i) => ({ day: i, name: dd.name, recipeId: dd.meals[meal]?.recipeId }))
+    .filter((s) => s.day !== day && s.recipeId && s.recipeId !== current)
+    // upcoming days first (nearest first), then earlier days
+    .sort((a, b) => ((a.day < day) - (b.day < day)) || (Math.abs(a.day - day) - Math.abs(b.day - day)));
+
+  const stock = kitchenStock(plan, byId, people, { have, list, skip: key });
+  const used = new Map();
+  plan.days.forEach((dd) => Object.values(dd.meals).forEach((s) => used.set(s.recipeId, (used.get(s.recipeId) || 0) + 1)));
+
+  const fromKitchen = all.filter((r) => r.id !== current && recipeAllowed(r, meal, prefs)).map((r) => {
+    const mult = people.reduce((s, p) => s + portionFor(r, p, meal, split), 0);
+    let extraCost = 0;
+    const missing = [];
+    const usesUp = [];
+    for (const line of r.ingredients) {
+      const k = lineKey(line);
+      const need = line.g * mult;
+      const e = stock.get(k);
+      const ing = line.id && INGREDIENTS[line.id];
+      if (e?.unlimited) continue;
+      const short = need - (e?.grams || 0);
+      if (short <= Math.max(5, need * 0.1)) { // close enough: a little short is fine
+        if (e && !PANTRY.has(k)) usesUp.push(e.name);
+        continue;
+      }
+      missing.push(ing ? ing.name : line.name);
+      extraCost += ing ? Math.ceil(short / ing.pkg.g) * ing.pkg.price : (line.estPrice || 0) * mult;
+    }
+    const repeat = (used.get(r.id) || 0) * 0.8;
+    const score = extraCost * 1.5 + macroError(r, people, meal, split) * 2 + repeat - usesUp.length * 0.15;
+    return { recipeId: r.id, extraCost: Math.round(extraCost * 100) / 100, missing, usesUp: [...new Set(usesUp)], score };
+  }).sort((a, b) => a.score - b.score).slice(0, limit);
+
+  const leftovers = [...stock.values()]
+    .filter((e) => e.unlimited ? INGREDIENTS[e.key] && !PANTRY.has(e.key) : e.grams >= (INGREDIENTS[e.key]?.each ? INGREDIENTS[e.key].each * 0.9 : 40))
+    .map((e) => ({ id: e.id, name: e.name, grams: e.unlimited ? null : Math.round(e.grams) }));
+  const pantry = [...PANTRY].map((k) => INGREDIENTS[k]?.name).filter(Boolean);
+
+  return { swaps, fromKitchen, leftovers, pantry };
+}
