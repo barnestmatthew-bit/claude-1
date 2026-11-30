@@ -99,7 +99,10 @@ input[type=checkbox] { accent-color: var(--accent); width: 17px; height: 17px; }
   background: radial-gradient(circle at 35% 30%, var(--accent-2), var(--accent)); color: var(--accent-ink); font-size: 16px; font-style: italic;
   box-shadow: 0 0 0 2px var(--panel), 0 0 0 3.5px var(--gold); }
 .brand em { font-weight: 400; color: var(--muted); }
-.phone-btn { margin-left: auto; }
+.phone-btn, .account-btn { margin-left: auto; }
+.account-btn { display: inline-flex; align-items: center; gap: 8px; padding: 5px 14px 5px 5px; }
+.account-btn .avatar { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font: italic 600 14px var(--serif);
+  background: color-mix(in srgb, var(--p1) 22%, var(--panel)); color: var(--p1); border: 1px solid color-mix(in srgb, var(--p1) 35%, transparent); }
 .tabs { display: flex; gap: 2px; overflow-x: auto; padding: 3px; background: var(--bg-2); border: 1px solid var(--line); border-radius: 999px; }
 .tabs button { border: 0; background: none; padding: 7px 16px; border-radius: 999px; color: var(--muted); white-space: nowrap; font-weight: 500; }
 .tabs button:hover { color: var(--ink); }
@@ -279,6 +282,9 @@ ol.steps li::before { content: counter(step); position: absolute; left: 0; top: 
   .topbar { padding: calc(10px + env(safe-area-inset-top)) 18px 10px; justify-content: center; background: var(--bg); -webkit-backdrop-filter: none; backdrop-filter: none; }
   .brand { font-size: 21px; }
   .phone-btn { display: none; }
+  .account-btn { position: absolute; right: 12px; top: calc(8px + env(safe-area-inset-top)); padding: 4px; min-height: 0; }
+  .account-btn .acct-name { display: none; }
+  .topbar { position: sticky; }
   /* Tabs become a frosted bottom bar, like a native app */
   .tabs { position: fixed; left: 12px; right: 12px; bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 10;
     background: color-mix(in srgb, var(--panel) 86%, transparent); -webkit-backdrop-filter: saturate(1.5) blur(18px); backdrop-filter: saturate(1.5) blur(18px);

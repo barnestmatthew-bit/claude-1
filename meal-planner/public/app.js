@@ -35,19 +35,46 @@ const DEFAULT_STATE = {
   list: null,
 };
 
-let state = load();
+let me = null;                 // the signed-in account (from /api/me)
+let state = structuredClone(DEFAULT_STATE);
 let recipes = [];
 let recipesById = new Map();
 let config = { kroger: false, claude: false };
 
-function load() {
+// Each account keeps a copy in this browser (opens instantly, works offline) and on the
+// server (follows you to your other devices). The newer of the two wins at start-up.
+const localKey = () => `mealplanner:${me?.id || 'anon'}`;
+const withDefaults = (s) => ({ ...structuredClone(DEFAULT_STATE), ...(s || {}) });
+
+function loadLocal() {
   try {
-    const s = JSON.parse(localStorage.getItem('mealplanner') || 'null');
-    return s ? { ...structuredClone(DEFAULT_STATE), ...s } : structuredClone(DEFAULT_STATE);
-  } catch { return structuredClone(DEFAULT_STATE); }
+    let raw = localStorage.getItem(localKey());
+    if (!raw && me?.isAdmin) raw = localStorage.getItem('mealplanner'); // from before accounts
+    return raw ? JSON.parse(raw) : null;
+  } catch { return null; }
 }
+
+let syncTimer = null;
 function save() {
-  try { localStorage.setItem('mealplanner', JSON.stringify(state)); } catch { /* private mode */ }
+  state._savedAt = Date.now();
+  try { localStorage.setItem(localKey(), JSON.stringify(state)); } catch { /* private mode */ }
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(pushState, 1500);
+}
+async function pushState() {
+  try { await api('/api/state', { method: 'PUT', body: JSON.stringify({ state }) }); } catch { /* offline: next save retries */ }
+}
+
+async function loadState() {
+  const local = loadLocal();
+  let remote = null;
+  try { remote = (await api('/api/state')).state; } catch { /* offline: use this device's copy */ }
+  const newest = [local, remote].filter(Boolean).sort((a, b) => (b._savedAt || 0) - (a._savedAt || 0))[0];
+  state = withDefaults(newest);
+  if (!newest && me?.name) state.people[0].name = me.name;
+  if (!newest) state.people[1].name = 'Partner';
+  if (newest !== remote) pushState();
+  try { localStorage.setItem(localKey(), JSON.stringify(state)); } catch { /* private mode */ }
 }
 
 // ------------------------------------------------------------------ helpers
@@ -64,7 +91,7 @@ async function api(path, opts = {}) {
     ...opts,
     headers: opts.body && typeof opts.body === 'string' ? { 'Content-Type': 'application/json' } : opts.headers,
   });
-  if (res.status === 401) { location.reload(); throw new Error('Please sign in'); }
+  if (res.status === 401) { location.href = '/login'; throw new Error('Please sign in'); }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
   return data;
@@ -846,8 +873,127 @@ async function openPhone() {
     <p class="small muted">Keep this computer awake while you use it from your phone (for example, run <code>caffeinate -s npm start</code> on a Mac).</p>`;
   $('#modal').showModal();
 }
-$('#phone').addEventListener('click', openPhone);
 $('#share-help').addEventListener('click', (e) => { e.preventDefault(); openPhone(); });
+
+// ------------------------------------------------------------------ account
+
+function renderAccountButton() {
+  if (!me) return;
+  $('#account .avatar').textContent = (me.name || '?').trim()[0].toUpperCase();
+  $('#account .acct-name').textContent = me.name;
+}
+
+async function shareOrCopy(url, title) {
+  if (navigator.share) { try { await navigator.share({ title, url }); return; } catch { /* cancelled: fall back to copy */ } }
+  try { await navigator.clipboard.writeText(url); toast('Link copied'); } catch { toast('Copy the link from the box'); }
+}
+
+async function openAccount() {
+  $('#modal-body').innerHTML = `
+    <div class="modal-head"><h2>${esc(me.name)}</h2><button onclick="this.closest('dialog').close()" aria-label="Close">✕</button></div>
+    <p class="muted small">${me.email ? esc(me.email) + ' · ' : ''}${me.isAdmin ? 'Owner' : 'Member'} · ${me.importsLeft} TikTok imports left today</p>
+
+    <h3>Invite a friend</h3>
+    <p class="small muted">Makes a link that lets one person create their own account, with their own plan, recipes and prices. It works for 14 days.</p>
+    <div class="row"><button class="primary" id="mk-invite">Create invite link</button></div>
+    <div id="invite-out"></div>
+
+    <h3>Use on another device</h3>
+    <p class="small muted">A one-time link that signs this account in on another phone or computer (good for 30 minutes).</p>
+    <div class="row"><button id="mk-signin">Create sign-in link</button> <button class="ghost" id="phone-setup">Phone setup &amp; TikTok sharing</button></div>
+    <div id="signin-out"></div>
+
+    <h3>Your name</h3>
+    <div class="row"><input id="my-name" value="${esc(me.name)}" maxlength="60" aria-label="Your name"> <button id="save-name">Save</button></div>
+
+    <h3>Privacy</h3>
+    <label class="inline"><input type="checkbox" id="ads-consent" ${me.adsConsent ? 'checked' : ''}> Personalized ads and offers</label>
+    <p class="small muted">Uses what you do in the app (budgets, stores, kinds of recipes), never your calorie or health targets. Turning it off deletes what was recorded. <a href="/privacy" target="_blank">Privacy details</a></p>
+    <div class="row"><a href="/api/me/export" download><button class="ghost" type="button" tabindex="-1">Download my data</button></a>
+    ${me.isAdmin ? '' : '<button class="ghost" id="delete-me" style="color:var(--bad)">Delete my account</button>'}</div>
+
+    ${me.isAdmin ? '<h3>Members</h3><div id="members" class="small muted">Loading…</div>' : ''}
+
+    <form method="post" action="/logout" class="row" style="margin-top:22px"><button class="ghost" style="color:var(--bad)">Sign out</button></form>`;
+  $('#modal').showModal();
+
+  const linkBox = (url, note) => `<div class="row"><input readonly value="${esc(url)}" style="flex:1 1 220px" onclick="this.select()"> <button class="primary" data-share="${esc(url)}">Share</button></div><p class="small muted">${note}</p>`;
+  $('#mk-invite').onclick = async () => {
+    try {
+      const r = await api('/api/invites', { method: 'POST', body: JSON.stringify({}) });
+      $('#invite-out').innerHTML = linkBox(r.url, `Works once, for ${r.days} days. Your friend opens it and picks a name.`);
+    } catch (e) { toast(e.message); }
+  };
+  $('#mk-signin').onclick = async () => {
+    try {
+      const r = await api('/api/signin-link', { method: 'POST', body: '{}' });
+      $('#signin-out').innerHTML = linkBox(r.url, `Works once, for ${r.minutes} minutes. Open it on the other device. Don't send it to anyone else.`);
+    } catch (e) { toast(e.message); }
+  };
+  $('#modal-body').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-share]');
+    if (b) shareOrCopy(b.dataset.share, 'Meal Planner');
+  });
+  $('#phone-setup').onclick = () => openPhone();
+  $('#ads-consent').onchange = (e) => setConsent(e.target.checked);
+  if ($('#delete-me')) $('#delete-me').onclick = async () => {
+    const typed = prompt('This deletes your account, plan, recipes and prices for good. Type DELETE to confirm.');
+    if (typed !== 'DELETE') return;
+    try {
+      await api('/api/me', { method: 'DELETE', body: JSON.stringify({ confirm: 'DELETE' }) });
+      try { localStorage.removeItem(localKey()); } catch { /* ignore */ }
+      location.href = '/login';
+    } catch (e) { toast(e.message); }
+  };
+  $('#save-name').onclick = async () => {
+    const name = $('#my-name').value.trim();
+    if (!name) return;
+    await api('/api/me', { method: 'PATCH', body: JSON.stringify({ name }) });
+    me.name = name;
+    renderAccountButton();
+    toast('Saved');
+  };
+  if (me.isAdmin) {
+    try {
+      const list = await api('/api/users');
+      $('#members').innerHTML = list.map((u) => `<div class="row" style="margin:6px 0;justify-content:space-between">
+        <span><strong>${esc(u.name)}</strong>${u.email ? ' · ' + esc(u.email) : ''}${u.is_admin ? ' · owner' : ''}<br><span class="muted">joined ${new Date(u.created_at).toLocaleDateString()}${u.last_seen ? ' · last seen ' + new Date(u.last_seen).toLocaleDateString() : ''}</span></span>
+        ${u.is_admin ? '' : `<button class="ghost small" data-remove="${u.id}" style="color:var(--bad)">Remove</button>`}</div>`).join('');
+      $('#members').onclick = async (e) => {
+        const b = e.target.closest('[data-remove]');
+        if (!b || !confirm('Remove this member and all their data? This cannot be undone.')) return;
+        await api(`/api/users/${b.dataset.remove}`, { method: 'DELETE' });
+        b.closest('.row').remove();
+        toast('Member removed');
+      };
+    } catch (e) { $('#members').textContent = e.message; }
+  }
+}
+$('#account').addEventListener('click', openAccount);
+
+async function setConsent(ads) {
+  try {
+    await api('/api/consent', { method: 'POST', body: JSON.stringify({ ads }) });
+    me.adsConsent = ads;
+    toast(ads ? 'Personalized ads on. Thanks!' : 'Personalized ads off');
+  } catch (e) { toast(e.message); }
+}
+
+// Asked once per account. Both answers get the same weight; it can be changed later.
+function askConsent() {
+  $('#modal-body').innerHTML = `
+    <div class="modal-head"><h2>Personalized ads?</h2></div>
+    <p>This app is free. To keep it that way it may show ads and offers, for example grocery deals at stores you use.</p>
+    <p>If you allow it, we'll use what you do in the app (your budget, the stores you pick, the kinds of recipes you save) to make those ads more relevant.
+    We never use your calorie, macro or other health targets for ads, and we don't sell your information.</p>
+    <p class="small muted">You can change this any time in your account menu. <a href="/privacy" target="_blank">Privacy details</a></p>
+    <div class="row" style="gap:12px"><button class="primary" data-consent="1" style="flex:1">Allow</button><button data-consent="0" style="flex:1">No thanks</button></div>`;
+  $('#modal').showModal();
+  $('#modal-body').querySelectorAll('[data-consent]').forEach((b) => b.addEventListener('click', async () => {
+    await setConsent(b.dataset.consent === '1');
+    $('#modal').close();
+  }));
+}
 
 // Links shared from TikTok (Android share sheet / iPhone Shortcut) arrive as /?import=…
 function handleSharedLink() {
@@ -894,6 +1040,14 @@ function renderEngine() {
 // ------------------------------------------------------------------ boot
 
 (async function init() {
+  try {
+    me = await api('/api/me');
+  } catch (e) {
+    toast('Could not reach the server: ' + e.message);
+    return;
+  }
+  renderAccountButton();
+  await loadState();
   renderPeople();
   renderBudget();
   renderOptions();
@@ -903,6 +1057,11 @@ function renderEngine() {
   } catch (e) {
     toast('Could not reach the server: ' + e.message);
     return;
+  }
+  if (me.adsConsent === null) askConsent();
+  if (new URLSearchParams(location.search).get('welcome')) {
+    history.replaceState(null, '', '/');
+    toast(`Welcome, ${me.name}! Set your targets, then tap Build my week.`);
   }
   renderStores();
   renderEngine();

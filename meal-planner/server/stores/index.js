@@ -18,10 +18,11 @@ export function providerList() {
 /**
  * Price a list at one store.
  * store: { provider: 'target'|'kroger'|'walmart'|'aldi'|'custom', id, zip, name }
+ * userId: whose price book to use.
  */
-export async function priceAtStore(list, store, mode) {
+export async function priceAtStore(list, store, mode, userId) {
   const key = book.storeKey(store.provider, store.id, store.name);
-  const mine = await book.itemsFor(key);
+  const mine = userId ? await book.itemsFor(userId, key) : {};
   const p = PROVIDERS[store.provider];
   const search = p && p.available() ? (term) => p.search(term, store) : null;
   const result = await priceList(list, { search, book: mine, mode });
@@ -32,7 +33,7 @@ export async function priceAtStore(list, store, mode) {
  * Price the same list at several stores near a ZIP (first store of each chain,
  * plus every store in your price book) so you can see which is cheapest.
  */
-export async function compareStores(list, { zip, lat, lon, mode }) {
+export async function compareStores(list, { zip, lat, lon, mode }, userId) {
   const jobs = [];
   for (const p of Object.values(PROVIDERS)) {
     if (!p.available()) continue;
@@ -41,19 +42,19 @@ export async function compareStores(list, { zip, lat, lon, mode }) {
         const stores = await p.findStores({ zip, lat, lon });
         if (!stores.length) return { provider: p.id, label: p.label, error: 'No stores nearby' };
         const s = { ...stores[0], provider: p.id, zip: stores[0].zip || zip };
-        const r = await priceAtStore(list, s, mode);
+        const r = await priceAtStore(list, s, mode, userId);
         return { provider: p.id, label: p.label, store: s, total: r.total, live: r.liveCount, mine: r.mineCount, count: r.items.length, error: r.liveCount ? null : r.error || 'No live prices found' };
       } catch (e) {
         return { provider: p.id, label: p.label, error: e.message };
       }
     })());
   }
-  const all = await book.load();
+  const all = userId ? await book.load(userId) : { stores: {} };
   for (const [key, s] of Object.entries(all.stores)) {
     if (!key.startsWith('custom:')) continue;
     jobs.push((async () => {
       const store = { provider: 'custom', id: null, name: s.name };
-      const r = await priceAtStore(list, store, mode);
+      const r = await priceAtStore(list, store, mode, userId);
       return { provider: 'custom', label: s.name, store, total: r.total, live: 0, mine: r.mineCount, count: r.items.length, error: null };
     })());
   }

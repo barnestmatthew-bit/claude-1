@@ -1,20 +1,12 @@
 // Your own prices, per store: from scanned receipts or typed in on the grocery
 // list. Works for any store (Costco, Publix, H-E-B, Trader Joe's, a local market)
-// and always reflects what you actually paid. Saved in data/pricebook.json.
+// and always reflects what you actually paid. Each user has their own price book,
+// saved in the database (see server/db.js).
 
-import { readFile, writeFile, mkdir } from 'node:fs/promises';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { prices } from '../db.js';
 
-const FILE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../data/pricebook.json');
-
-export async function load() {
-  try { return JSON.parse(await readFile(FILE, 'utf8')); } catch { return { stores: {} }; }
-}
-
-async function save(book) {
-  await mkdir(path.dirname(FILE), { recursive: true });
-  await writeFile(FILE, JSON.stringify(book, null, 2));
+export async function load(userId) {
+  return prices.load(userId);
 }
 
 /** Stable key for a store: "target:1234", or "custom:costco-eastgate" for stores without live prices. */
@@ -23,13 +15,13 @@ export function storeKey(provider, storeId, name) {
   return `custom:${String(name || 'my-store').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'my-store'}`;
 }
 
-export async function itemsFor(key) {
-  return (await load()).stores[key]?.items || {};
+export async function itemsFor(userId, key) {
+  return prices.load(userId).stores[key]?.items || {};
 }
 
 /** Add or update prices. entries: [{ key, price, grams, label, source }] */
-export async function setPrices(key, name, entries) {
-  const book = await load();
+export async function setPrices(userId, key, name, entries) {
+  const book = prices.load(userId);
   const store = (book.stores[key] ??= { name: name || key, items: {} });
   if (name) store.name = name;
   for (const e of entries) {
@@ -42,18 +34,17 @@ export async function setPrices(key, name, entries) {
       date: new Date().toISOString(),
     };
   }
-  await save(book);
+  prices.putStore(userId, key, store);
   return store;
 }
 
-export async function removePrice(key, itemKey) {
-  const book = await load();
-  if (book.stores[key]) delete book.stores[key].items[itemKey];
-  await save(book);
+export async function removePrice(userId, key, itemKey) {
+  const store = prices.load(userId).stores[key];
+  if (!store) return;
+  delete store.items[itemKey];
+  prices.putStore(userId, key, store);
 }
 
-export async function removeStore(key) {
-  const book = await load();
-  delete book.stores[key];
-  await save(book);
+export async function removeStore(userId, key) {
+  prices.removeStore(userId, key);
 }

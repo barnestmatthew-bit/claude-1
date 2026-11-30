@@ -13,7 +13,7 @@
 
 import { execFile } from 'node:child_process';
 import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -25,6 +25,7 @@ import { parseRecipe } from './recipe/parser.js';
 import { ocrFrames, ocrAvailable } from './recipe/ocr.js';
 import { ollamaModel, ollamaRecipe } from './recipe/ollama.js';
 import { INGREDIENTS } from '../lib/ingredients.js';
+import { db as sql, DATA_DIR } from './db.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const MODEL = process.env.CLAUDE_MODEL || 'claude-opus-5-5';
@@ -32,27 +33,78 @@ const CLAUDE_FRAMES = 10;
 const OCR_FRAMES = 24; // overlays can be brief, so OCR looks at more frames
 
 // ------------------------------------------------------------------ jobs
-// Imports take 20–90 s, so they run as background jobs the browser polls.
-const jobs = new Map();
+// Imports take 20–90 s and use a lot of memory (Whisper, OCR, the local AI), so they
+// wait in a queue stored in the database and run IMPORT_CONCURRENCY at a time.
+// The browser polls GET /api/tiktok/<id>. Each user can run IMPORTS_PER_DAY a day.
+const CONCURRENCY = Math.max(1, +process.env.IMPORT_CONCURRENCY || 1);
+export const IMPORTS_PER_DAY = Math.max(1, +process.env.IMPORTS_PER_DAY || 15);
+const UPLOADS = path.join(DATA_DIR, 'uploads');
+mkdirSync(UPLOADS, { recursive: true });
+const live = new Map(); // running jobs, with their steps as they happen
 
-export function getJob(id) {
-  return jobs.get(id);
+function save(job) {
+  sql.prepare('UPDATE jobs SET status = ?, steps = ?, recipe = ?, error = ?, updated_at = ? WHERE id = ?')
+    .run(job.status, JSON.stringify(job.steps), job.recipe ? JSON.stringify(job.recipe) : null, job.error, Date.now(), job.id);
 }
 
-export function startImport({ url, videoBuffer, extraText }) {
-  const id = randomUUID();
-  const job = { id, status: 'running', steps: [], recipe: null, error: null, startedAt: Date.now() };
-  jobs.set(id, job);
-  runImport(job, { url, videoBuffer, extraText })
-    .catch((e) => { job.status = 'error'; job.error = e.message; })
-    .finally(() => setTimeout(() => jobs.delete(id), 60 * 60 * 1000));
+export function getJob(id, userId) {
+  const row = sql.prepare('SELECT * FROM jobs WHERE id = ? AND user_id = ?').get(id, userId);
+  if (!row) return null;
+  const j = live.get(id);
+  const job = j ? { ...j } : { id, status: row.status, steps: JSON.parse(row.steps), recipe: row.recipe ? JSON.parse(row.recipe) : null, error: row.error };
+  if (row.status === 'queued') {
+    const ahead = sql.prepare("SELECT COUNT(*) AS n FROM jobs WHERE status IN ('queued','running') AND created_at < ?").get(row.created_at).n;
+    job.steps = [{ text: ahead ? `In line: ${ahead} import${ahead > 1 ? 's' : ''} ahead of yours` : 'Starting…', state: 'running' }];
+  }
   return job;
 }
+
+export function importsToday(userId) {
+  return sql.prepare('SELECT COUNT(*) AS n FROM jobs WHERE user_id = ? AND created_at > ?').get(userId, Date.now() - 864e5).n;
+}
+
+export async function startImport({ userId, url, videoBuffer, extraText }) {
+  const id = randomUUID();
+  let upload = null;
+  if (videoBuffer) { upload = path.join(UPLOADS, `${id}.mp4`); await writeFile(upload, videoBuffer); }
+  sql.prepare('INSERT INTO jobs (id, user_id, status, input, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(id, userId, 'queued', JSON.stringify({ url: url || null, extraText: extraText || null, upload }), Date.now(), Date.now());
+  pump();
+  return { id };
+}
+
+let running = 0;
+function pump() {
+  while (running < CONCURRENCY) {
+    const row = sql.prepare("SELECT * FROM jobs WHERE status = 'queued' ORDER BY created_at LIMIT 1").get();
+    if (!row) return;
+    const input = JSON.parse(row.input);
+    const job = { id: row.id, status: 'running', steps: [], recipe: null, error: null };
+    live.set(job.id, job);
+    save(job);
+    running++;
+    runImport(job, { url: input.url, videoPath: input.upload, extraText: input.extraText })
+      .catch((e) => { job.status = 'error'; job.error = e.message; })
+      .finally(() => {
+        save(job);
+        live.delete(job.id);
+        if (input.upload) rm(input.upload, { force: true }).catch(() => {});
+        running--;
+        pump();
+      });
+  }
+}
+
+// On start: imports cut off by a restart go back in line; old finished ones are cleared.
+sql.prepare("UPDATE jobs SET status = 'queued', steps = '[]' WHERE status = 'running'").run();
+sql.prepare("DELETE FROM jobs WHERE status IN ('done','error') AND updated_at < ?").run(Date.now() - 7 * 864e5);
+setTimeout(pump, 2000);
 
 function step(job, text, state = 'done') {
   const last = job.steps[job.steps.length - 1];
   if (last && last.state === 'running') last.state = 'done';
   job.steps.push({ text, state });
+  save(job);
 }
 
 export function isTikTokUrl(u) {
@@ -64,7 +116,7 @@ export function isTikTokUrl(u) {
 
 // ------------------------------------------------------------------ pipeline
 
-async function runImport(job, { url, videoBuffer, extraText }) {
+async function runImport(job, { url, videoPath, extraText }) {
   const dir = await mkdtemp(path.join(tmpdir(), 'mealplan-tt-'));
   try {
     let info = {};
@@ -80,10 +132,9 @@ async function runImport(job, { url, videoBuffer, extraText }) {
       const vid = files.find((f) => /^video\.(mp4|webm|mkv|mov)$/.test(f));
       video = vid ? path.join(dir, vid) : null;
       if (!video && !info.description) throw new Error('Could not download that video (it may be private, a photo slideshow, or TikTok blocked the request). Try uploading the saved video file instead.');
-    } else if (videoBuffer) {
+    } else if (videoPath) {
       step(job, 'Reading uploaded video', 'running');
-      video = path.join(dir, 'video.mp4');
-      await writeFile(video, videoBuffer);
+      video = videoPath;
     }
 
     const caption = [info.title, info.description].filter(Boolean)

@@ -8,7 +8,6 @@
 import http from 'node:http';
 import { readFile, writeFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir, networkInterfaces, hostname } from 'node:os';
-import { createHmac, timingSafeEqual } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -26,26 +25,31 @@ const { INGREDIENTS } = await import('../lib/ingredients.js');
 const { ocrAvailable, ocrImage } = await import('./recipe/ocr.js');
 const tiktok = await import('./tiktok.js');
 const QR = (await import('qrcode')).default;
+const db = await import('./db.js');
+const auth = await import('./auth.js');
 
 const PORT = +process.env.PORT || 3000;
 const HOST = process.env.HOST || '0.0.0.0'; // all interfaces, so your phone can connect over Wi-Fi
-const PASSWORD = process.env.APP_PASSWORD || '';
-const USER_RECIPES = path.join(ROOT, 'data', 'user-recipes.json');
 const MAX_JSON = 2 * 1024 * 1024;
 const MAX_VIDEO = 300 * 1024 * 1024;
 
+// ------------------------------------------------------------------ accounts bootstrap
+
+// First start with accounts: the owner (admin) account is created and takes over the
+// recipes and price book saved before accounts existed.
+if (!db.users.admin()) {
+  const owner = db.users.count() ? null : db.users.create({ name: process.env.OWNER_NAME || 'Me', email: process.env.OWNER_EMAIL || null, isAdmin: true });
+  if (owner) {
+    const moved = db.adoptLegacyFiles(owner.id);
+    if (moved.length) console.log(`  Moved your saved ${moved.join(' and ')} into the owner account.`);
+  }
+}
+
 // ------------------------------------------------------------------ recipes store
 
-async function loadUserRecipes() {
-  try { return JSON.parse(await readFile(USER_RECIPES, 'utf8')); } catch { return []; }
-}
-async function saveUserRecipes(list) {
-  await mkdir(path.dirname(USER_RECIPES), { recursive: true });
-  await writeFile(USER_RECIPES, JSON.stringify(list, null, 2));
-}
-async function allRecipes() {
-  // Fresh copies each time so computed fields never leak between requests.
-  return prepareRecipes([...structuredClone(RECIPES), ...(await loadUserRecipes())]);
+function allRecipes(userId) {
+  // Built-ins plus this user's own. Fresh copies each time so computed fields never leak between requests.
+  return prepareRecipes([...structuredClone(RECIPES), ...db.recipes.list(userId)]);
 }
 
 function validRecipe(r) {
@@ -116,60 +120,22 @@ function bonjourUrl() {
   return process.platform === 'darwin' ? `http://${h}.local:${PORT}` : null;
 }
 
-// Optional password (APP_PASSWORD) so others on your Wi-Fi can't use the app.
-const authToken = () => createHmac('sha256', PASSWORD).update('meal-planner-auth-v1').digest('hex');
-
-function isAuthed(req) {
-  if (!PASSWORD) return true;
-  const m = (req.headers.cookie || '').match(/(?:^|;\s*)mp_auth=([a-f0-9]{64})/);
-  if (!m) return false;
-  const a = Buffer.from(m[1]);
-  const b = Buffer.from(authToken());
-  return a.length === b.length && timingSafeEqual(a, b);
-}
-
-const LOGIN_PAGE = (error) => `<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Meal Planner</title>
-<meta name="theme-color" content="#ebe3d3"><link rel="apple-touch-icon" href="/icons/apple-touch-icon.png"><link rel="manifest" href="/manifest.webmanifest">
-<style>:root{color-scheme:light dark;--serif:"New York",ui-serif,"Iowan Old Style",Palatino,Georgia,serif}
-body{margin:0;min-height:100vh;display:grid;place-items:center;font:16px -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:#ebe3d3;color:#2e2820;-webkit-font-smoothing:antialiased;
-background-image:radial-gradient(900px 500px at 10% -10%,rgba(168,119,47,.16),transparent 60%),radial-gradient(800px 500px at 110% 110%,rgba(86,101,63,.16),transparent 60%)}
-form{background:#f6f0e4;border:1px solid #dbcfb8;border-radius:22px;padding:34px 30px 28px;width:min(360px,calc(100vw - 32px));display:grid;gap:14px;box-shadow:0 20px 50px -24px rgba(60,45,20,.35);text-align:center}
-.mark{width:52px;height:52px;margin:0 auto 6px;border-radius:50%;display:grid;place-items:center;background:radial-gradient(circle at 35% 30%,#75835a,#56653f);box-shadow:0 0 0 3px #f6f0e4,0 0 0 5px #a8772f;color:#f5efe2;font:italic 600 26px var(--serif)}
-h1{margin:0;font:600 26px/1.2 var(--serif);letter-spacing:-.01em}h1 em{font-weight:400;color:#7b6e5c}
-p{margin:0 0 6px;color:#7b6e5c;font:italic 15px var(--serif)}
-input,button{font:inherit;padding:13px 16px;border-radius:999px;border:1px solid #c6b596;background:#f6f0e4;color:inherit;text-align:center}
-input:focus{outline:none;border-color:#56653f;box-shadow:0 0 0 3px #dfe2cb}
-button{background:#56653f;color:#f5efe2;border:0;font-weight:600;cursor:pointer;box-shadow:0 8px 18px -8px rgba(86,101,63,.75)}
-.err{color:#983a28;font-size:14px}
-@media (prefers-color-scheme:dark){body{background:#1a1914;color:#ece3cf}form{background:#26241d;border-color:#37332a}input{background:#1a1914;border-color:#4b4538}
-.mark,button{background:#a8b886;color:#1b2112}h1 em,p{color:#a99d87}}</style></head><body>
-<form method="post" action="/login"><div class="mark">M</div><h1>Meal Planner <em>for Two</em></h1><p>Welcome back. What's cooking this week?</p>
-<input type="password" name="password" placeholder="Password" autofocus autocomplete="current-password">
-${error ? '<div class="err">Wrong password</div>' : ''}<button>Open</button></form></body></html>`;
-
-async function handleLogin(req, res) {
-  const body = new URLSearchParams((await readBody(req, 4096)).toString());
-  const given = Buffer.from(body.get('password') || '');
-  const want = Buffer.from(PASSWORD);
-  if (given.length === want.length && timingSafeEqual(given, want)) {
-    res.writeHead(303, { Location: '/', 'Set-Cookie': `mp_auth=${authToken()}; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000` });
-    return res.end();
-  }
-  send(res, 401, LOGIN_PAGE(true), 'text/html; charset=utf-8');
-}
-
 async function handle(req, res) {
   const url = new URL(req.url, `http://${req.headers.host}`);
   const p = url.pathname;
 
-  if (PASSWORD) {
-    if (p === '/login' && req.method === 'POST') return handleLogin(req, res);
-    const publicFile = p === '/manifest.webmanifest' || p.startsWith('/icons/');
-    if (!publicFile && !isAuthed(req)) {
-      return p.startsWith('/api/') ? send(res, 401, { error: 'Not signed in' }) : send(res, 200, LOGIN_PAGE(false), 'text/html; charset=utf-8');
-    }
+  if (!auth.sameOrigin(req)) return send(res, 403, { error: 'Cross-site request blocked' });
+  const publicFile = p === '/manifest.webmanifest' || p.startsWith('/icons/');
+  if (publicFile) return serveStatic(res, p);
+  if (await auth.handleAuth(req, res, url, { send, readBody })) return;
+
+  const me = auth.currentUser(req, res);
+  if (!me) {
+    if (p.startsWith('/api/')) return send(res, 401, { error: 'Not signed in' });
+    res.writeHead(303, { Location: '/login' });
+    return res.end();
   }
+  const uid = me.id;
 
   // Android share sheet / iPhone Shortcut: /share?url=… opens the app and imports it.
   if (p === '/share') {
@@ -182,39 +148,103 @@ async function handle(req, res) {
   if (!p.startsWith('/api/')) return serveStatic(res, p);
 
   if (p === '/api/phone' && req.method === 'GET') {
-    const best = bonjourUrl() || lanUrls()[0] || `http://localhost:${PORT}`;
-    return send(res, 200, { url: best, urls: [bonjourUrl(), ...lanUrls()].filter(Boolean), qr: await QR.toString(best, { type: 'svg', margin: 1 }), password: !!PASSWORD });
+    const best = process.env.PUBLIC_URL || bonjourUrl() || lanUrls()[0] || `http://localhost:${PORT}`;
+    return send(res, 200, { url: best, urls: [process.env.PUBLIC_URL, bonjourUrl(), ...lanUrls()].filter(Boolean), qr: await QR.toString(best, { type: 'svg', margin: 1 }), password: true });
   }
 
+
+  // ---- account
+  if (p === '/api/me' && req.method === 'GET') {
+    return send(res, 200, {
+      id: me.id, name: me.name, email: me.email, isAdmin: !!me.is_admin, google: !!me.google_sub,
+      importsLeft: Math.max(0, tiktok.IMPORTS_PER_DAY - tiktok.importsToday(uid)),
+      signIn: { google: auth.googleOn(), email: auth.emailOn() },
+      adsConsent: me.ads_consent === 1 ? true : me.ads_consent === 0 ? false : null,
+    });
+  }
+  // ---- privacy: consent, download, delete
+  if (p === '/api/consent' && req.method === 'POST') {
+    const { ads } = await readJson(req);
+    db.users.update(uid, { ads_consent: ads ? 1 : 0, ads_consent_at: Date.now() });
+    if (!ads) db.events.clear(uid); // saying no also erases anything recorded before
+    return send(res, 200, { ok: true });
+  }
+  if (p === '/api/me/export' && req.method === 'GET') {
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Disposition': 'attachment; filename="my-meal-planner-data.json"', 'Cache-Control': 'no-store' });
+    return res.end(JSON.stringify(db.exportUser(uid), null, 2));
+  }
+  if (p === '/api/me' && req.method === 'DELETE') {
+    if (me.is_admin) return send(res, 400, { error: 'The owner account cannot delete itself.' });
+    const { confirm } = await readJson(req);
+    if (confirm !== 'DELETE') return send(res, 400, { error: 'Type DELETE to confirm.' });
+    db.users.remove(uid); // cascades: sessions, plan, recipes, prices, imports, events
+    return send(res, 200, { ok: true });
+  }
+  if (p === '/api/me' && req.method === 'PATCH') {
+    const { name } = await readJson(req);
+    if (typeof name === 'string' && name.trim()) db.users.update(uid, { name: name.trim().slice(0, 60) });
+    return send(res, 200, { ok: true });
+  }
+  // Everything the browser keeps (targets, budget, plan, list…), so it follows you between devices.
+  if (p === '/api/state' && req.method === 'GET') return send(res, 200, db.state.get(uid));
+  if (p === '/api/state' && req.method === 'PUT') {
+    const { state } = await readJson(req);
+    if (!state || typeof state !== 'object') return send(res, 400, { error: 'state required' });
+    return send(res, 200, { updatedAt: db.state.put(uid, state) });
+  }
+  // One-time link that signs this account in on another phone or computer.
+  if (p === '/api/signin-link' && req.method === 'POST') {
+    return send(res, 200, { url: `${auth.publicOrigin(req)}/auth/link?t=${db.loginTokens.forUser(uid, 30)}`, minutes: 30 });
+  }
+  // Invite links: any member can invite (INVITES=admin limits it to the owner).
+  if (p === '/api/invites' && req.method === 'POST') {
+    if (process.env.INVITES === 'admin' && !me.is_admin) return send(res, 403, { error: 'Only the owner can invite people.' });
+    if (auth.limited('invite:' + uid, 20, 864e5)) return send(res, 429, { error: 'That is a lot of invites for one day. Try again tomorrow.' });
+    const { note = '', maxUses = 1 } = await readJson(req);
+    const code = db.invites.create({ createdBy: uid, note, maxUses, days: 14 });
+    return send(res, 200, { url: `${auth.publicOrigin(req)}/join/${code}`, days: 14, maxUses });
+  }
+  if (p === '/api/invites' && req.method === 'GET') return send(res, 200, db.invites.list(uid));
+  const inv = p.match(/^\/api\/invites\/([a-f0-9]{64})$/);
+  if (inv && req.method === 'DELETE') { db.invites.revoke(inv[1], uid); return send(res, 200, { ok: true }); }
+  if (p === '/api/users' && req.method === 'GET') {
+    if (!me.is_admin) return send(res, 403, { error: 'Owner only' });
+    return send(res, 200, db.users.list());
+  }
+  const usr = p.match(/^\/api\/users\/([\w-]{36})$/);
+  if (usr && req.method === 'DELETE') {
+    if (!me.is_admin || usr[1] === uid) return send(res, 403, { error: 'Not allowed' });
+    db.users.remove(usr[1]);
+    return send(res, 200, { ok: true });
+  }
 
   if (p === '/api/config' && req.method === 'GET') {
     const engine = await tiktok.pickEngine();
     return send(res, 200, { engine: engine.label, engineName: engine.name, ocr: await ocrAvailable(), providers: stores.providerList() });
   }
 
-  if (p === '/api/recipes' && req.method === 'GET') return send(res, 200, await allRecipes());
+  if (p === '/api/recipes' && req.method === 'GET') return send(res, 200, allRecipes(uid));
 
   if (p === '/api/recipes' && req.method === 'POST') {
     const { recipe } = await readJson(req);
     if (!validRecipe(recipe)) return send(res, 400, { error: 'Invalid recipe' });
-    const list = (await loadUserRecipes()).filter((r) => r.id !== recipe.id);
     delete recipe.nutrition;
-    list.push(recipe);
-    await saveUserRecipes(list);
+    db.recipes.put(uid, recipe);
+    db.events.track(me, 'recipe_saved', { name: recipe.name, meals: recipe.meals, tags: recipe.tags, source: recipe.source?.url ? 'tiktok' : 'manual', creator: recipe.source?.author });
     return send(res, 200, { ok: true });
   }
 
   const del = p.match(/^\/api\/recipes\/([\w-]+)$/);
   if (del && req.method === 'DELETE') {
-    const list = await loadUserRecipes();
-    await saveUserRecipes(list.filter((r) => r.id !== del[1]));
+    db.recipes.remove(uid, del[1]);
     return send(res, 200, { ok: true });
   }
 
   if (p === '/api/plan' && req.method === 'POST') {
     const body = await readJson(req);
     if (!Array.isArray(body.people) || !body.people.length) return send(res, 400, { error: 'people required' });
-    const plan = buildPlan({ ...body, recipes: await allRecipes() });
+    const plan = buildPlan({ ...body, recipes: allRecipes(uid) });
+    db.events.track(me, 'plan_built', { budget: body.budget, days: body.days, meals: body.meals, vegetarian: !!body.vegetarian, people: body.people.length });
     return send(res, 200, plan);
   }
 
@@ -232,38 +262,40 @@ async function handle(req, res) {
   if (p === '/api/shopping-list' && req.method === 'POST') {
     const { plan, store, mode } = await readJson(req);
     if (!plan?.days) return send(res, 400, { error: 'plan required' });
-    const list = buildShoppingList(plan, await allRecipes(), plan.people);
+    const list = buildShoppingList(plan, allRecipes(uid), plan.people);
     if (!store?.provider) return send(res, 200, { ...list, source: 'estimate' });
-    return send(res, 200, await stores.priceAtStore(list, store, mode));
+    db.events.track(me, 'store_used', { chain: store.provider, store: store.name, zip3: String(store.zip || '').slice(0, 3) || undefined });
+    return send(res, 200, await stores.priceAtStore(list, store, mode, uid));
   }
 
   if (p === '/api/compare' && req.method === 'POST') {
     const { plan, zip, lat, lon, mode } = await readJson(req);
     if (!plan?.days) return send(res, 400, { error: 'plan required' });
-    const list = buildShoppingList(plan, await allRecipes(), plan.people);
-    return send(res, 200, { estimate: list.total, stores: await stores.compareStores(list, { zip, lat, lon, mode }) });
+    const list = buildShoppingList(plan, allRecipes(uid), plan.people);
+    return send(res, 200, { estimate: list.total, stores: await stores.compareStores(list, { zip, lat, lon, mode }, uid) });
   }
 
-  if (p === '/api/pricebook' && req.method === 'GET') return send(res, 200, await pricebook.load());
+  if (p === '/api/pricebook' && req.method === 'GET') return send(res, 200, await pricebook.load(uid));
 
   if (p === '/api/pricebook' && req.method === 'POST') {
     const { store, entries } = await readJson(req);
     if (!store || !Array.isArray(entries)) return send(res, 400, { error: 'store and entries required' });
     const key = pricebook.storeKey(store.provider, store.id, store.name);
     const withGrams = entries.map((e) => ({ ...e, grams: +e.grams > 0 ? +e.grams : parseSize(e.label, INGREDIENTS[e.key]?.each) }));
-    return send(res, 200, { storeKey: key, store: await pricebook.setPrices(key, store.name || 'My prices', withGrams) });
+    return send(res, 200, { storeKey: key, store: await pricebook.setPrices(uid, key, store.name || 'My prices', withGrams) });
   }
 
   if (p === '/api/pricebook' && req.method === 'DELETE') {
     const key = url.searchParams.get('store');
     const item = url.searchParams.get('item');
     if (!key) return send(res, 400, { error: 'store required' });
-    if (item) await pricebook.removePrice(key, item); else await pricebook.removeStore(key);
+    if (item) await pricebook.removePrice(uid, key, item); else await pricebook.removeStore(uid, key);
     return send(res, 200, { ok: true });
   }
 
   if (p === '/api/receipt' && req.method === 'POST') {
     if (!(await ocrAvailable())) return send(res, 503, { error: 'Receipt scanning needs Tesseract OCR installed (see README).' });
+    if (auth.limited('receipt:' + uid, 30, 864e5)) return send(res, 429, { error: 'Receipt limit reached for today.' });
     const buf = await readBody(req, 25 * 1024 * 1024);
     const dir = await mkdtemp(path.join(tmpdir(), 'mealplan-rcpt-'));
     try {
@@ -280,20 +312,23 @@ async function handle(req, res) {
     const { url: videoUrl, text } = await readJson(req);
     if (!videoUrl && !text) return send(res, 400, { error: 'Paste a TikTok link or the caption text' });
     if (videoUrl && !tiktok.isTikTokUrl(videoUrl)) return send(res, 400, { error: 'That does not look like a TikTok link.' });
-    const job = tiktok.startImport({ url: videoUrl || null, extraText: text || null });
+    if (tiktok.importsToday(uid) >= tiktok.IMPORTS_PER_DAY) return send(res, 429, { error: `You've used today's ${tiktok.IMPORTS_PER_DAY} imports. Try again tomorrow.` });
+    const job = await tiktok.startImport({ userId: uid, url: videoUrl || null, extraText: text || null });
+    db.events.track(me, 'tiktok_import', { via: videoUrl ? 'link' : 'text' });
     return send(res, 202, { id: job.id });
   }
 
   if (p === '/api/tiktok/upload' && req.method === 'POST') {
+    if (tiktok.importsToday(uid) >= tiktok.IMPORTS_PER_DAY) return send(res, 429, { error: `You've used today's ${tiktok.IMPORTS_PER_DAY} imports. Try again tomorrow.` });
     const buf = await readBody(req, MAX_VIDEO);
     if (buf.length < 1000) return send(res, 400, { error: 'Empty upload' });
-    const job = tiktok.startImport({ videoBuffer: buf, extraText: url.searchParams.get('text') || null });
+    const job = await tiktok.startImport({ userId: uid, videoBuffer: buf, extraText: url.searchParams.get('text') || null });
     return send(res, 202, { id: job.id });
   }
 
   const job = p.match(/^\/api\/tiktok\/([\w-]+)$/);
   if (job && req.method === 'GET') {
-    const j = tiktok.getJob(job[1]);
+    const j = tiktok.getJob(job[1], uid);
     return j ? send(res, 200, j) : send(res, 404, { error: 'Unknown job' });
   }
 
@@ -307,6 +342,13 @@ const server = http.createServer((req, res) => {
   });
 });
 
+// Nightly-ish housekeeping: one database backup per day (kept 14 days), expired sessions removed.
+function housekeeping() {
+  try { db.backup(); db.sessions.prune(); } catch (e) { console.error('[backup]', e.message); }
+}
+housekeeping();
+setInterval(housekeeping, 60 * 60 * 1000).unref();
+
 server.listen(PORT, HOST, async () => {
   console.log(`\n  Meal planner running at http://localhost:${PORT}`);
   const urls = [bonjourUrl(), ...lanUrls()].filter(Boolean);
@@ -314,8 +356,11 @@ server.listen(PORT, HOST, async () => {
     console.log('\n  📱 On your phone (same Wi-Fi), open:');
     for (const u of urls) console.log(`     ${u}`);
     console.log('\n' + (await QR.toString(urls[0], { type: 'terminal', small: true })).replace(/^/gm, '     '));
-    if (!PASSWORD) console.log('  Tip: set APP_PASSWORD in .env so others on your Wi-Fi can\'t open it.\n');
   }
+  const owner = db.users.admin();
+  const origin = process.env.PUBLIC_URL || urls[0] || `http://localhost:${PORT}`;
+  console.log(`\n  Accounts: ${db.users.count()} · sign-in: invite links${auth.googleOn() ? ', Google' : ''}${auth.emailOn() ? ', email' : ''}${auth.passwordOn() ? ', owner password' : ''}`);
+  if (owner) console.log(`  Owner one-time sign-in link (30 min): ${origin}/auth/link?t=${db.loginTokens.forUser(owner.id, 30)}`);
   console.log(`  Recipe engine: ${(await tiktok.pickEngine()).label}`);
   console.log(`  On-screen text / receipts (OCR): ${(await ocrAvailable()) ? 'on' : 'off (install Tesseract)'}`);
   console.log(`  Stores: ${stores.providerList().map((x) => `${x.label}${x.available ? '' : ' (off)'}`).join(', ')} + your price book`);
