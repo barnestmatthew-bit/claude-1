@@ -130,13 +130,21 @@ function isAuthed(req) {
 
 const LOGIN_PAGE = (error) => `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Meal Planner</title>
-<meta name="theme-color" content="#2f7d5b"><link rel="apple-touch-icon" href="/icons/apple-touch-icon.png"><link rel="manifest" href="/manifest.webmanifest">
-<style>:root{color-scheme:light dark}body{margin:0;min-height:100vh;display:grid;place-items:center;font:16px system-ui,sans-serif;background:#f6f5f1;color:#1d2320}
-@media (prefers-color-scheme:dark){body{background:#141716;color:#e8ece9}form{background:#1d2220!important;border-color:#2e3532!important}}
-form{background:#fff;border:1px solid #e3e1da;border-radius:14px;padding:24px;width:min(340px,calc(100vw - 32px));display:grid;gap:12px}
-input,button{font:inherit;padding:12px;border-radius:10px;border:1px solid #ccc}button{background:#2f7d5b;color:#fff;border:0;font-weight:600}
-.err{color:#b23b3b;font-size:14px}</style></head><body>
-<form method="post" action="/login"><div style="font-size:22px;font-weight:700">🥗 Meal Planner</div>
+<meta name="theme-color" content="#f5f1e8"><link rel="apple-touch-icon" href="/icons/apple-touch-icon.png"><link rel="manifest" href="/manifest.webmanifest">
+<style>:root{color-scheme:light dark;--serif:"New York",ui-serif,"Iowan Old Style",Palatino,Georgia,serif}
+body{margin:0;min-height:100vh;display:grid;place-items:center;font:16px -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:#f5f1e8;color:#23201b;-webkit-font-smoothing:antialiased;
+background-image:radial-gradient(900px 500px at 10% -10%,rgba(168,132,58,.12),transparent 60%),radial-gradient(800px 500px at 110% 110%,rgba(63,90,60,.10),transparent 60%)}
+form{background:#fffdf8;border:1px solid #e4dccc;border-radius:22px;padding:34px 30px 28px;width:min(360px,calc(100vw - 32px));display:grid;gap:14px;box-shadow:0 20px 50px -24px rgba(60,45,20,.35);text-align:center}
+.mark{width:52px;height:52px;margin:0 auto 4px;border-radius:50%;display:grid;place-items:center;background:#3f5a3c;color:#fbf8f1;font:italic 600 26px var(--serif)}
+h1{margin:0;font:600 26px/1.2 var(--serif);letter-spacing:-.01em}h1 em{font-weight:400;color:#7a7266}
+p{margin:0 0 6px;color:#7a7266;font:italic 15px var(--serif)}
+input,button{font:inherit;padding:13px 16px;border-radius:999px;border:1px solid #d3c8b3;background:#fffdf8;color:inherit;text-align:center}
+input:focus{outline:none;border-color:#3f5a3c;box-shadow:0 0 0 3px #e6ebdc}
+button{background:#3f5a3c;color:#fbf8f1;border:0;font-weight:600;cursor:pointer;box-shadow:0 8px 18px -8px rgba(63,90,60,.7)}
+.err{color:#a83a32;font-size:14px}
+@media (prefers-color-scheme:dark){body{background:#171512;color:#efe8db}form{background:#211e19;border-color:#332e26}input{background:#171512;border-color:#463f34}
+.mark,button{background:#a9c28f;color:#172012}h1 em,p{color:#a59c8d}}</style></head><body>
+<form method="post" action="/login"><div class="mark">M</div><h1>Meal Planner <em>for Two</em></h1><p>Welcome back. What's cooking this week?</p>
 <input type="password" name="password" placeholder="Password" autofocus autocomplete="current-password">
 ${error ? '<div class="err">Wrong password</div>' : ''}<button>Open</button></form></body></html>`;
 

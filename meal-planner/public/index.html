@@ -4,7 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Meal Planner for Two</title>
-  <meta name="theme-color" content="#2f7d5b">
+  <meta name="theme-color" content="#f5f1e8" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#171512" media="(prefers-color-scheme: dark)">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Meals">
@@ -16,13 +17,13 @@
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">🥗 <span>Meal Planner for Two</span></div>
+    <div class="brand"><span class="mark">M</span><span>Meal Planner <em>for Two</em></span></div>
     <button id="phone" class="ghost phone-btn" title="Open on your phone">📱 Use on phone</button>
     <nav class="tabs" role="tablist">
-      <button role="tab" data-tab="plan" class="active">Week plan</button>
-      <button role="tab" data-tab="groceries">Groceries</button>
-      <button role="tab" data-tab="recipes">Recipes</button>
-      <button role="tab" data-tab="import">TikTok import</button>
+      <button role="tab" data-tab="plan" class="active"><span class="ti" aria-hidden="true">🗓️</span>Week plan</button>
+      <button role="tab" data-tab="groceries"><span class="ti" aria-hidden="true">🛒</span>Groceries</button>
+      <button role="tab" data-tab="recipes"><span class="ti" aria-hidden="true">📖</span>Recipes</button>
+      <button role="tab" data-tab="import"><span class="ti" aria-hidden="true">🎬</span>TikTok import</button>
     </nav>
   </header>
 
