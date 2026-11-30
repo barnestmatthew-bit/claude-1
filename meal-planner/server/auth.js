@@ -66,7 +66,9 @@ export function limited(key, max, windowMs) {
   if (hits.size > 5000) for (const [k, v] of hits) if (!v.length || t - v[v.length - 1] > windowMs) hits.delete(k);
   return list.length > max;
 }
-const ip = (req) => req.headers['x-forwarded-for']?.split(',')[0].trim() || req.socket.remoteAddress || '?';
+// Only trust X-Forwarded-For from a proxy on this computer (Tailscale Funnel/Serve); anyone else could fake it.
+const fromLocalProxy = (req) => /^(127\.0\.0\.1|::1|::ffff:127\.0\.0\.1)$/.test(req.socket.remoteAddress || '');
+const ip = (req) => (fromLocalProxy(req) && req.headers['x-forwarded-for']?.split(',')[0].trim()) || req.socket.remoteAddress || '?';
 
 // ------------------------------------------------------------------ who is this?
 const legacyToken = () => createHmac('sha256', PASSWORD).update('meal-planner-auth-v1').digest('hex');
