@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 
 process.env.KROGER_CLIENT_ID = 'id';
 process.env.KROGER_CLIENT_SECRET = 'secret';
-const { priceShoppingList, findStores } = await import('../server/kroger.js');
+const kroger = await import('../server/stores/kroger.js');
+const { priceList } = await import('../server/stores/pricing.js');
 
 const calls = [];
 globalThis.fetch = async (url, init) => {
@@ -38,15 +39,17 @@ const list = {
     { key: 'pesto', name: 'Pesto', grams: 100, search: 'basil pesto', price: 3.99, pantry: false },
   ],
 };
+const store = { id: '01400943' };
+const search = (term) => kroger.search(term, store);
 
 test('finds stores near a ZIP', async () => {
-  const stores = await findStores({ zip: '45202' });
+  const stores = await kroger.findStores({ zip: '45202' });
   assert.equal(stores[0].id, '01400943');
   assert.ok(calls.some((c) => c.includes('filter.zipCode.near=45202')));
 });
 
 test('value mode picks the cheapest relevant product and buys enough', async () => {
-  const out = await priceShoppingList(list, '01400943', 'value');
+  const out = await priceList(list, { search, mode: 'value' });
   const chicken = out.items[0];
   assert.equal(chicken.product.productId, 'B');   // 2 × 3 lb at $8.49 sale beats 3 × 2.5 lb at $12.99
   assert.equal(chicken.packages, 2);
@@ -55,14 +58,21 @@ test('value mode picks the cheapest relevant product and buys enough', async () 
   const banana = out.items[1];                  // sold by weight: 1000 g ≈ 2.25 lb
   assert.equal(banana.packages, 2.25);
   assert.ok(Math.abs(banana.price - 0.59 * 2.25) < 1e-9);
-  const pesto = out.items[2];                   // not found → keeps the estimate
-  assert.equal(pesto.priceSource, 'estimate');
+  assert.equal(out.items[2].priceSource, 'estimate'); // not found → keeps the estimate
   assert.equal(out.liveCount, 2);
   assert.ok(calls.some((c) => c.includes('filter.locationId=01400943')));
 });
 
 test('match mode takes the top search result', async () => {
-  const out = await priceShoppingList(list, '01400943', 'match');
+  const out = await priceList(list, { search, mode: 'match' });
   assert.equal(out.items[0].product.productId, 'A');
   assert.equal(out.items[0].packages, 3);
+});
+
+test('your price book beats live prices', async () => {
+  const book = { chicken_breast: { price: 7.5, grams: 1361, label: '3 lb', date: new Date().toISOString(), source: 'receipt' } };
+  const out = await priceList(list, { search, book, mode: 'value' });
+  assert.equal(out.items[0].priceSource, 'mine');
+  assert.equal(out.items[0].price, 15);
+  assert.equal(out.mineCount, 1);
 });

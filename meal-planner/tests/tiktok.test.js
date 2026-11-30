@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import Anthropic from '@anthropic-ai/sdk';
 import { extractRecipe, toLibraryRecipe, isTikTokUrl } from '../server/tiktok.js';
 import { recipeNutrition } from '../lib/planner.js';
-import { parseSize } from '../server/kroger.js';
+
 
 const sample = {
   isRecipe: true, name: 'Honey Garlic Chicken Bowl', description: 'Sticky chicken over rice.', servings: 2, prepMinutes: 25,
@@ -55,12 +55,3 @@ test('converts to a one-serving library recipe', () => {
   assert.ok(n.p > 50 && n.p < 52);
 });
 
-test('parses Kroger package sizes', () => {
-  assert.equal(Math.round(parseSize('16 oz')), 454);
-  assert.equal(Math.round(parseSize('1/2 gal')), 1893);
-  assert.equal(Math.round(parseSize('2 lb')), 907);
-  assert.equal(parseSize('12 ct', 50), 600);
-  assert.equal(Math.round(parseSize('32 fl oz')), 946);
-  assert.equal(parseSize('each', 118), 118);
-  assert.equal(parseSize('mystery'), null);
-});

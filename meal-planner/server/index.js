@@ -6,7 +6,8 @@
 // (see .env.example).
 
 import http from 'node:http';
-import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,7 +17,12 @@ if (existsSync(path.join(ROOT, '.env'))) process.loadEnvFile(path.join(ROOT, '.e
 
 const { RECIPES } = await import('../lib/recipes.js');
 const { buildPlan, buildShoppingList, prepareRecipes } = await import('../lib/planner.js');
-const kroger = await import('./kroger.js');
+const stores = await import('./stores/index.js');
+const pricebook = await import('./stores/pricebook.js');
+const { parseReceipt } = await import('./stores/receipt.js');
+const { parseSize } = await import('./stores/pricing.js');
+const { INGREDIENTS } = await import('../lib/ingredients.js');
+const { ocrAvailable, ocrImage } = await import('./recipe/ocr.js');
 const tiktok = await import('./tiktok.js');
 
 const PORT = +process.env.PORT || 3000;
@@ -93,10 +99,8 @@ async function handle(req, res) {
   if (!p.startsWith('/api/')) return serveStatic(res, p);
 
   if (p === '/api/config' && req.method === 'GET') {
-    return send(res, 200, {
-      kroger: kroger.krogerConfigured(),
-      claude: !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN || process.env.ANTHROPIC_PROFILE),
-    });
+    const engine = await tiktok.pickEngine();
+    return send(res, 200, { engine: engine.label, engineName: engine.name, ocr: await ocrAvailable(), providers: stores.providerList() });
   }
 
   if (p === '/api/recipes' && req.method === 'GET') return send(res, 200, await allRecipes());
@@ -126,22 +130,61 @@ async function handle(req, res) {
   }
 
   if (p === '/api/stores' && req.method === 'GET') {
-    if (!kroger.krogerConfigured()) return send(res, 503, { error: 'Live prices are off. Add KROGER_CLIENT_ID and KROGER_CLIENT_SECRET to .env (see README).' });
+    const provider = stores.PROVIDERS[url.searchParams.get('provider')];
+    if (!provider) return send(res, 400, { error: 'Unknown store chain' });
+    if (!provider.available()) return send(res, 503, { error: provider.unavailableReason || `${provider.label} is turned off.` });
     const zip = url.searchParams.get('zip');
     const lat = url.searchParams.get('lat');
     const lon = url.searchParams.get('lon');
     if (!(zip && /^\d{5}$/.test(zip)) && !(lat && lon)) return send(res, 400, { error: 'Enter a 5-digit ZIP code' });
-    return send(res, 200, await kroger.findStores({ zip, lat, lon }));
+    return send(res, 200, await provider.findStores({ zip, lat, lon }));
   }
 
   if (p === '/api/shopping-list' && req.method === 'POST') {
-    const { plan, locationId, mode } = await readJson(req);
+    const { plan, store, mode } = await readJson(req);
     if (!plan?.days) return send(res, 400, { error: 'plan required' });
     const list = buildShoppingList(plan, await allRecipes(), plan.people);
-    if (locationId && kroger.krogerConfigured()) {
-      return send(res, 200, { ...(await kroger.priceShoppingList(list, locationId, mode)), source: 'kroger' });
+    if (!store?.provider) return send(res, 200, { ...list, source: 'estimate' });
+    return send(res, 200, await stores.priceAtStore(list, store, mode));
+  }
+
+  if (p === '/api/compare' && req.method === 'POST') {
+    const { plan, zip, lat, lon, mode } = await readJson(req);
+    if (!plan?.days) return send(res, 400, { error: 'plan required' });
+    const list = buildShoppingList(plan, await allRecipes(), plan.people);
+    return send(res, 200, { estimate: list.total, stores: await stores.compareStores(list, { zip, lat, lon, mode }) });
+  }
+
+  if (p === '/api/pricebook' && req.method === 'GET') return send(res, 200, await pricebook.load());
+
+  if (p === '/api/pricebook' && req.method === 'POST') {
+    const { store, entries } = await readJson(req);
+    if (!store || !Array.isArray(entries)) return send(res, 400, { error: 'store and entries required' });
+    const key = pricebook.storeKey(store.provider, store.id, store.name);
+    const withGrams = entries.map((e) => ({ ...e, grams: +e.grams > 0 ? +e.grams : parseSize(e.label, INGREDIENTS[e.key]?.each) }));
+    return send(res, 200, { storeKey: key, store: await pricebook.setPrices(key, store.name || 'My prices', withGrams) });
+  }
+
+  if (p === '/api/pricebook' && req.method === 'DELETE') {
+    const key = url.searchParams.get('store');
+    const item = url.searchParams.get('item');
+    if (!key) return send(res, 400, { error: 'store required' });
+    if (item) await pricebook.removePrice(key, item); else await pricebook.removeStore(key);
+    return send(res, 200, { ok: true });
+  }
+
+  if (p === '/api/receipt' && req.method === 'POST') {
+    if (!(await ocrAvailable())) return send(res, 503, { error: 'Receipt scanning needs Tesseract OCR installed (see README).' });
+    const buf = await readBody(req, 25 * 1024 * 1024);
+    const dir = await mkdtemp(path.join(tmpdir(), 'mealplan-rcpt-'));
+    try {
+      const file = path.join(dir, 'receipt.img');
+      await writeFile(file, buf);
+      const text = await ocrImage(file, 4);
+      return send(res, 200, { lines: parseReceipt(text), rawText: text });
+    } finally {
+      rm(dir, { recursive: true, force: true }).catch(() => {});
     }
-    return send(res, 200, { ...list, source: 'estimate' });
   }
 
   if (p === '/api/tiktok' && req.method === 'POST') {
@@ -175,8 +218,9 @@ const server = http.createServer((req, res) => {
   });
 });
 
-server.listen(PORT, () => {
+server.listen(PORT, async () => {
   console.log(`Meal planner running at http://localhost:${PORT}`);
-  console.log(`  Live Kroger prices: ${kroger.krogerConfigured() ? 'on' : 'off (estimates only; see README)'}`);
-  console.log(`  TikTok import (Claude): ${process.env.ANTHROPIC_API_KEY ? 'on' : 'needs ANTHROPIC_API_KEY'}`);
+  console.log(`  Recipe engine: ${(await tiktok.pickEngine()).label}`);
+  console.log(`  On-screen text / receipts (OCR): ${(await ocrAvailable()) ? 'on' : 'off (install Tesseract)'}`);
+  console.log(`  Stores: ${stores.providerList().map((x) => `${x.label}${x.available ? '' : ' (off)'}`).join(', ')} + your price book`);
 });

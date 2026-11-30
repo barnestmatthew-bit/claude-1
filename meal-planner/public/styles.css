@@ -17,6 +17,7 @@
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
+  .badge.mine { background: #1f2d45 !important; }
   :root {
     --bg: #141716; --panel: #1d2220; --ink: #e8ece9; --muted: #9aa29d; --line: #2e3532;
     --accent: #5cc195; --accent-ink: #0d1f17; --accent-soft: #1e3a2d; --warn: #e2a15e; --warn-soft: #3a2c1c;
@@ -117,7 +118,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); padding: 0; border
 .chip.warn { background: var(--warn-soft); color: var(--warn); }
 
 /* ---- groceries ---- */
-.store-row select { flex: 1 1 240px; }
+.store-row select#store, .store-row #custom-store { flex: 1 1 240px; }
 .store-row input { width: 110px; }
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .seg button { border: 0; border-radius: 0; }
@@ -132,6 +133,9 @@ input[type=range] { width: 100%; accent-color: var(--accent); padding: 0; border
 .item .price { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
 .badge { font-size: 10px; padding: 1px 5px; border-radius: 4px; background: var(--line); color: var(--muted); font-weight: 500; margin-left: 4px; vertical-align: middle; }
 .badge.live { background: var(--accent-soft); color: var(--accent); }
+.badge.mine { background: #e5ecfb; color: var(--p1); }
+.price .edit { padding: 0 4px; border: 0; font-size: 13px; color: var(--muted); }
+.price .edit:hover { color: var(--accent); }
 .badge.sale { background: var(--warn-soft); color: var(--warn); }
 .total-bar { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px; align-items: center; }
 

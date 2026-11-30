@@ -3,10 +3,13 @@
 // 1. yt-dlp downloads the video, its caption/description and any subtitles.
 // 2. The speech is transcribed: TikTok's own captions if present, otherwise a
 //    local Whisper model (faster-whisper or openai-whisper, if installed).
-// 3. ffmpeg samples frames so Claude can read on-screen text (many recipe videos
-//    show the ingredient list as overlays and never say it out loud).
-// 4. Claude combines caption + transcript + frames into a structured recipe,
-//    with gram amounts and macros so it slots straight into the meal planner.
+// 3. ffmpeg samples frames; Tesseract OCR reads on-screen text from them (many
+//    recipe videos show the ingredient list as overlays and never say it).
+// 4. A recipe engine turns caption + transcript + on-screen text into a
+//    structured recipe with gram amounts and macros. The best available one is used:
+//      - Claude (if ANTHROPIC_API_KEY is set), which also looks at the frames
+//      - a local AI model through Ollama (free, offline)
+//      - the built-in parser (no setup at all)
 
 import { execFile } from 'node:child_process';
 import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -17,12 +20,16 @@ import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import Anthropic from '@anthropic-ai/sdk';
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
-import { z } from 'zod';
-import { INGREDIENTS, AISLE_ORDER } from '../lib/ingredients.js';
+import { RecipeSchema, SYSTEM, sourcesText, finalize } from './recipe/schema.js';
+import { parseRecipe } from './recipe/parser.js';
+import { ocrFrames, ocrAvailable } from './recipe/ocr.js';
+import { ollamaModel, ollamaRecipe } from './recipe/ollama.js';
+import { INGREDIENTS } from '../lib/ingredients.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const MODEL = process.env.CLAUDE_MODEL || 'claude-opus-5-5';
-const FRAME_COUNT = 10;
+const CLAUDE_FRAMES = 10;
+const OCR_FRAMES = 24; // overlays can be brief, so OCR looks at more frames
 
 // ------------------------------------------------------------------ jobs
 // Imports take 20–90 s, so they run as background jobs the browser polls.
@@ -97,24 +104,55 @@ async function runImport(job, { url, videoBuffer, extraText }) {
       transcript = r.text;
       transcriptSource = r.engine;
     }
-    step(job, transcript
-      ? `Transcript from ${transcriptSource}: ${transcript.split(/\s+/).length} words`
-      : 'No speech transcript. Install faster-whisper to transcribe voiceovers (see README).');
+    if (transcript) step(job, `Transcript from ${transcriptSource}: ${transcript.split(/\s+/).length} words`);
+    else if (video) step(job, 'No speech transcript. Install faster-whisper to transcribe voiceovers (see README).');
+
+    // ---- engine
+    const engine = await pickEngine();
+    step(job, `Recipe engine: ${engine.label}`);
 
     // ---- frames
     let frames = [];
+    let ocrText = '';
     if (video) {
       step(job, 'Sampling frames for on-screen text', 'running');
-      frames = await extractFrames(video, dir, info.duration);
-      step(job, `Captured ${frames.length} frames`);
+      const wantOcr = engine.name !== 'claude' && (await ocrAvailable());
+      const files = await extractFrames(video, dir, info.duration, wantOcr ? OCR_FRAMES : CLAUDE_FRAMES);
+      if (engine.name === 'claude') {
+        frames = await Promise.all(files.map(async (f) => (await readFile(f)).toString('base64')));
+        step(job, `Captured ${frames.length} frames for Claude to read`);
+      } else if (wantOcr) {
+        step(job, `Reading on-screen text from ${files.length} frames (OCR)`, 'running');
+        ocrText = await ocrFrames(files);
+        step(job, ocrText ? `On-screen text: ${ocrText.split('\n').length} lines` : 'No readable on-screen text');
+      } else {
+        step(job, 'Skipped on-screen text: install Tesseract OCR to read it (see README)');
+      }
     }
 
-    if (!caption && !transcript && !frames.length && !extraText) throw new Error('Nothing to read: no caption, speech or video frames.');
+    if (!caption && !transcript && !frames.length && !ocrText && !extraText) throw new Error('Nothing to read: no caption, speech or on-screen text.');
 
-    // ---- Claude
-    step(job, 'Writing the recipe with Claude', 'running');
-    const raw = await extractRecipe({ caption, transcript, frames, extraText, author: info.uploader || info.creator });
-    if (!raw.isRecipe) throw new Error(`That video doesn't seem to contain a recipe. ${raw.notes || ''}`.trim());
+    const sources = { caption, transcript, ocrText, frames, extraText, author: info.uploader || info.creator };
+    const draft = parseRecipe(sources);
+    let raw;
+    if (engine.name === 'claude') {
+      step(job, 'Writing the recipe with Claude', 'running');
+      raw = await extractRecipe(sources);
+    } else if (engine.name === 'ollama') {
+      step(job, `Writing the recipe with ${engine.model} (local AI, can take a minute or two)`, 'running');
+      try {
+        raw = await ollamaRecipe(engine.model, { ...sources, draft: draft.ingredients.map((i) => i.quantity) });
+      } catch (e) {
+        step(job, `Local AI failed (${e.message}); using the built-in parser instead`);
+        raw = draft;
+      }
+    } else {
+      step(job, 'Parsing the recipe (built-in parser)', 'running');
+      raw = draft;
+    }
+    raw = finalize(raw);
+    if (!raw.isRecipe) throw new Error(`Couldn't find a recipe in that video. ${raw.notes || ''} You can paste the recipe text under "Link not working?" and try again.`.trim());
+    raw.engine = engine.label;
     job.recipe = toLibraryRecipe(raw, { url: info.webpage_url || url, author: info.uploader || info.creator, thumbnail: info.thumbnail });
     step(job, 'Done');
     job.status = 'done';
@@ -189,74 +227,46 @@ async function transcribe(video, dir) {
   return { text: '', engine: null };
 }
 
-async function extractFrames(video, dir, duration) {
+async function extractFrames(video, dir, duration, count) {
   let dur = +duration;
   if (!dur) {
     try {
       dur = +(await run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', video])).trim();
     } catch { dur = 60; }
   }
-  const fps = Math.max(FRAME_COUNT / Math.max(dur, 1), 0.05);
+  const fps = Math.max(count / Math.max(dur, 1), 0.05);
   try {
-    await run('ffmpeg', ['-y', '-loglevel', 'error', '-i', video, '-vf', `fps=${fps.toFixed(4)},scale=720:-2`, '-frames:v', String(FRAME_COUNT), '-q:v', '4', path.join(dir, 'frame_%02d.jpg')]);
+    await run('ffmpeg', ['-y', '-loglevel', 'error', '-i', video, '-vf', `fps=${fps.toFixed(4)},scale=720:-2`, '-frames:v', String(count), '-q:v', '3', path.join(dir, 'frame_%02d.jpg')]);
   } catch (e) {
     console.warn('[frames]', e.stderr || e.message);
     return [];
   }
-  const names = (await readdir(dir)).filter((f) => /^frame_\d+\.jpg$/.test(f)).sort();
-  return Promise.all(names.map(async (n) => (await readFile(path.join(dir, n))).toString('base64')));
+  return (await readdir(dir)).filter((f) => /^frame_\d+\.jpg$/.test(f)).sort().map((f) => path.join(dir, f));
+}
+
+// ------------------------------------------------------------------ engines
+
+function hasClaudeKey() {
+  return !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN || process.env.ANTHROPIC_PROFILE);
+}
+
+/** Best available recipe engine. RECIPE_ENGINE=claude|ollama|parser forces one. */
+export async function pickEngine() {
+  const forced = (process.env.RECIPE_ENGINE || 'auto').toLowerCase();
+  if ((forced === 'auto' || forced === 'claude') && hasClaudeKey()) return { name: 'claude', label: 'Claude' };
+  if (forced === 'auto' || forced === 'ollama') {
+    const model = await ollamaModel();
+    if (model) return { name: 'ollama', model, label: `Local AI (${model})` };
+  }
+  return { name: 'parser', label: 'Built-in parser' };
 }
 
 // ------------------------------------------------------------------ Claude
 
-const ING_IDS = Object.keys(INGREDIENTS);
-const MEAL_ENUM = z.enum(['breakfast', 'lunch', 'dinner', 'snack']);
-
-const RecipeSchema = z.object({
-  isRecipe: z.boolean().describe('false if the video does not actually show a recipe'),
-  name: z.string(),
-  description: z.string().describe('One sentence describing the dish'),
-  servings: z.number().describe('How many servings the recipe as shown makes'),
-  prepMinutes: z.number(),
-  meals: z.array(MEAL_ENUM).describe('Which meals this suits'),
-  tags: z.array(z.string()).describe('Short lowercase tags, e.g. vegetarian, high-protein, meal-prep, air-fryer'),
-  ingredients: z.array(z.object({
-    name: z.string().describe('Plain grocery name, e.g. "boneless skinless chicken thighs"'),
-    quantity: z.string().describe('Amount as stated or shown, e.g. "2 tbsp", "1 lb"'),
-    grams: z.number().describe('Your best estimate of that amount in grams, for the WHOLE recipe'),
-    matchId: z.enum([...ING_IDS, 'none']).describe('Matching id from the ingredient database, or "none"'),
-    kcal: z.number().describe('Calories for this ingredient amount (whole recipe)'),
-    protein: z.number(),
-    carbs: z.number(),
-    fat: z.number(),
-    estimatedPriceUSD: z.number().describe('Typical US grocery cost of the amount used'),
-    aisle: z.enum(AISLE_ORDER),
-  })),
-  steps: z.array(z.string()),
-  notes: z.string().describe('Tips from the creator, substitutions, or anything ambiguous'),
-  sourcesUsed: z.array(z.enum(['caption', 'transcript', 'on-screen text', 'extra text'])),
-  uncertainties: z.array(z.string()).describe('Amounts or steps you had to estimate'),
-});
-
-const SYSTEM = `You turn short-form cooking videos into precise, cookable recipes for a macro-tracking meal planner.
-
-You get some or all of: the creator's caption, a transcript of the voiceover, and frames sampled across the video. Creators often show the ingredient list and amounts as on-screen text rather than saying them, so read the frames carefully. When sources disagree, prefer explicit amounts on screen or in the caption over the voiceover.
-
-Rules:
-- If an amount is never given, estimate a realistic one for the dish and list it under uncertainties.
-- Give grams for every ingredient for the whole recipe. Convert volumes with real densities (1 tbsp olive oil ≈ 13.5 g, 1 cup cooked rice ≈ 158 g, 1 large egg ≈ 50 g).
-- Macros per ingredient should follow USDA reference values for the amount used. For dry grains and pasta, use the dry weight.
-- Set matchId to a database id only when it is genuinely the same grocery item (e.g. "boneless chicken breast" → chicken_breast). Use "none" for anything else, including spices and salt.
-- Leave out water. Salt, pepper and spices can appear with grams ≈ 1–5 and 0 macros.
-- Steps should be short, imperative and in order, with temperatures and times when given.
-- If the video isn't a recipe, set isRecipe to false and explain in notes.
-
-Ingredient database ids:
-${ING_IDS.map((id) => `${id}: ${INGREDIENTS[id].name}`).join('\n')}`;
-
 let defaultClient = null;
 
-export async function extractRecipe({ caption, transcript, frames = [], extraText, author }, client) {
+export async function extractRecipe(sources, client) {
+  const { frames = [] } = sources;
   if (!client) {
     if (!process.env.ANTHROPIC_API_KEY && !process.env.ANTHROPIC_AUTH_TOKEN && !process.env.ANTHROPIC_PROFILE) {
       throw new Error('ANTHROPIC_API_KEY is not set. Add it to meal-planner/.env and restart the server.');
@@ -268,16 +278,7 @@ export async function extractRecipe({ caption, transcript, frames = [], extraTex
     content.push({ type: 'text', text: `Frame ${i + 1} of ${frames.length}` });
     content.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } });
   });
-  content.push({
-    type: 'text',
-    text: [
-      author && `Creator: @${author}`,
-      `<caption>\n${caption || '(none)'}\n</caption>`,
-      `<transcript>\n${transcript || '(none)'}\n</transcript>`,
-      extraText && `<extra_text>\n${extraText}\n</extra_text>`,
-      'Write the recipe.',
-    ].filter(Boolean).join('\n\n'),
-  });
+  content.push({ type: 'text', text: sourcesText(sources) });
 
   let response;
   try {
@@ -329,5 +330,6 @@ export function toLibraryRecipe(raw, source = {}) {
     uncertainties: raw.uncertainties,
     sourcesUsed: raw.sourcesUsed,
     source: { type: 'tiktok', ...source },
+    engine: raw.engine || null,
   };
 }

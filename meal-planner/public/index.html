@@ -56,10 +56,13 @@
       <div class="panel">
         <h2>Where are you shopping?</h2>
         <div class="row store-row">
+          <select id="chain" aria-label="Store chain"></select>
           <input id="zip" inputmode="numeric" maxlength="5" placeholder="ZIP code" aria-label="ZIP code">
           <button id="find-stores">Find stores</button>
-          <button id="geo" class="ghost" title="Use my location">📍 Use my location</button>
-          <select id="store" aria-label="Store"><option value="">Estimated prices (no store)</option></select>
+          <button id="geo" class="ghost" title="Use my location">📍 Near me</button>
+          <select id="store" aria-label="Store"></select>
+          <input id="custom-store" list="custom-stores" placeholder="Store name, e.g. Costco Eastgate" aria-label="Store name" class="hidden">
+          <datalist id="custom-stores"></datalist>
         </div>
         <div class="row">
           <div class="seg" id="price-mode">
@@ -67,10 +70,23 @@
             <button data-mode="match">Best match</button>
           </div>
           <button class="primary" id="get-prices">Build grocery list</button>
+          <button id="compare">Compare stores</button>
         </div>
         <p class="hint" id="store-hint"></p>
       </div>
+      <div id="compare-results"></div>
       <div id="groceries"></div>
+
+      <details class="panel" id="receipt-panel">
+        <summary><h2 style="display:inline">🧾 Your prices: scan a receipt</h2></summary>
+        <p class="muted small">Your price book holds what you actually paid, for any store, including ones with no website prices (Costco, Publix, H-E-B, Trader Joe’s…). Your prices override website prices and estimates. You can also tap ✎ next to any price on the list to type one in.</p>
+        <div class="row">
+          <label class="file">Receipt photo <input type="file" id="receipt-file" accept="image/*"></label>
+          <span class="muted small" id="receipt-store-label"></span>
+        </div>
+        <div id="receipt-lines"></div>
+        <div id="book-summary" class="small"></div>
+      </details>
     </section>
 
     <!-- ======================= RECIPES ======================= -->
@@ -86,7 +102,8 @@
     <section id="tab-import" class="tab">
       <div class="panel">
         <h2>Turn a TikTok into a recipe</h2>
-        <p class="muted">Paste a link. The app downloads the video, reads the caption, transcribes the voiceover, and reads any on-screen text. Claude then writes it up as a recipe with amounts and macros, which you can add to your meal plan.</p>
+        <p class="muted">Paste a link. The app downloads the video, reads the caption, transcribes the voiceover, and reads any on-screen text. It then writes it up as a recipe with amounts and macros, which you can add to your meal plan. Everything runs on your computer.</p>
+        <p class="small" id="engine-status"></p>
         <div class="row">
           <input id="tt-url" type="url" placeholder="https://www.tiktok.com/@creator/video/…" aria-label="TikTok link">
           <button class="primary" id="tt-go">Convert</button>

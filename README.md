@@ -138,4 +138,4 @@ a desktop browser without a headset, install Meta's
 
 ## Also in this repo
 
-- [`meal-planner/`](meal-planner/): weekly meal planner for two, with per-person macros, a budget slider, live Kroger prices, and TikTok-to-recipe import.
+- [`meal-planner/`](meal-planner/): weekly meal planner for two, with per-person macros, a budget slider, store price comparison, and an offline TikTok-to-recipe maker.

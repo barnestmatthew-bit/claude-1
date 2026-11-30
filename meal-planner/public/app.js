@@ -2,6 +2,7 @@ import {
   MEALS, DEFAULT_SPLIT, mealDetail, dayTotals, normalisePerson, macrosFromSplit,
   prepareRecipes, ingredientName, lineAmount, recipeNutrition, buildShoppingList,
 } from '/lib/planner.js';
+import { INGREDIENTS } from '/lib/ingredients.js';
 
 // ------------------------------------------------------------------ state
 
@@ -24,7 +25,10 @@ const DEFAULT_STATE = {
   plan: null,
   changed: {},          // "day:meal" -> true when picked by hand
   zip: '',
+  provider: '',
   store: '',
+  customStore: '',
+  listStore: null,
   stores: [],
   priceMode: 'value',
   have: {},             // ingredient key -> true when already in the kitchen
@@ -383,24 +387,68 @@ async function loadRecipes() {
 
 // ------------------------------------------------------------------ groceries
 
+const CHAIN_HINTS = {
+  kroger: 'Official Kroger API: exact shelf and sale prices at the store you pick (Kroger, Ralphs, Fred Meyer, King Soopers, Smith’s, Fry’s, Harris Teeter, QFC…).',
+  target: 'Reads target.com’s own product search, so prices are for the Target store you pick. Unofficial: if Target changes its site, the app falls back to your prices and estimates.',
+  walmart: 'Reads walmart.com search pages, so these are Walmart’s pickup prices for your ZIP. Walmart often blocks this. If it does, scan a Walmart receipt below instead.',
+  aldi: 'Reads aldi.us product search (experimental). Aldi prices are nearly identical across a region.',
+  custom: 'Uses only prices from your price book (receipts and prices you type in), plus estimates for anything missing. Works for any store.',
+};
+
+function currentStore() {
+  if (state.provider === 'custom') {
+    const name = state.customStore?.trim();
+    return name ? { provider: 'custom', id: null, name } : null;
+  }
+  const s = state.stores.find((x) => x.id === state.store && x.provider === state.provider);
+  return s || null;
+}
+
 function renderStores() {
+  const providers = config.providers || [];
+  $('#chain').innerHTML = `<option value="">Estimated prices only</option>` +
+    providers.map((p) => `<option value="${p.id}" ${p.id === state.provider ? 'selected' : ''} ${p.available ? '' : 'disabled'}>${esc(p.label)}${p.available ? '' : ' (needs setup)'}</option>`).join('') +
+    `<option value="custom" ${state.provider === 'custom' ? 'selected' : ''}>Another store (my prices)</option>`;
+  const custom = state.provider === 'custom';
   $('#zip').value = state.zip;
-  $('#store').innerHTML = `<option value="">Estimated prices (no store)</option>` +
-    state.stores.map((s) => `<option value="${esc(s.id)}" ${s.id === state.store ? 'selected' : ''}>${esc(s.name)} (${esc(s.address)})</option>`).join('');
+  $$('#find-stores, #geo, #store').forEach((el) => el.classList.toggle('hidden', custom || !state.provider));
+  $('#custom-store').classList.toggle('hidden', !custom);
+  $('#custom-store').value = state.customStore || '';
+  $('#custom-stores').innerHTML = Object.entries(book.stores || {}).filter(([k]) => k.startsWith('custom:')).map(([, s]) => `<option value="${esc(s.name)}">`).join('');
+  const stores = state.stores.filter((s) => s.provider === state.provider);
+  $('#store').innerHTML = stores.length
+    ? stores.map((s) => `<option value="${esc(s.id)}" ${s.id === state.store ? 'selected' : ''}>${esc(s.name)}${s.address ? ` (${esc(s.address)})` : ''}</option>`).join('')
+    : '<option value="">Find stores first</option>';
   $$('#price-mode button').forEach((b) => b.classList.toggle('active', b.dataset.mode === state.priceMode));
-  $('#store-hint').innerHTML = config.kroger
-    ? 'Live prices come from Kroger-family stores (Kroger, Ralphs, Fred Meyer, King Soopers, Smith’s, Fry’s, Harris Teeter, QFC, and others). <b>Cheapest option</b> picks the lowest-cost relevant product, usually the store brand. <b>Best match</b> takes the top search result.'
-    : 'Live store prices are off, so prices are typical US estimates. Add free Kroger API keys to <code>.env</code> to turn on real prices (see README).';
+  const p = providers.find((x) => x.id === state.provider);
+  $('#store-hint').innerHTML = !state.provider
+    ? 'Pick a store to get real prices. <b>Compare stores</b> prices your list at every chain near your ZIP, plus your saved stores.'
+    : `${esc(CHAIN_HINTS[state.provider] || p?.note || '')} <b>Cheapest option</b> picks the lowest-cost matching product (often the store brand). <b>Best match</b> takes the store’s top result.`;
+  const st = currentStore();
+  $('#receipt-store-label').textContent = st ? `Prices will be saved for: ${st.name}` : 'Pick a store above first (or choose “Another store” and type its name).';
+  renderBook();
 }
 
 async function findStores(params) {
+  if (!state.provider || state.provider === 'custom') return;
+  const btn = $('#find-stores');
+  btn.disabled = true;
   try {
-    state.stores = await api('/api/stores?' + new URLSearchParams(params));
-    state.store = state.stores[0]?.id || '';
-    if (!state.stores.length) toast('No Kroger-family stores found nearby');
+    const found = await api('/api/stores?' + new URLSearchParams({ provider: state.provider, ...params }));
+    state.stores = [...state.stores.filter((s) => s.provider !== state.provider), ...found.map((s) => ({ ...s, provider: state.provider, zip: s.zip || params.zip }))];
+    state.store = found[0]?.id ?? '';
+    if (!found.length) toast('No stores found nearby');
+    state.list = null;
     save(); renderStores();
-  } catch (e) { toast(e.message); }
+  } catch (e) { toast(e.message); } finally { btn.disabled = false; }
 }
+$('#chain').addEventListener('change', (e) => {
+  state.provider = e.target.value;
+  const first = state.stores.find((s) => s.provider === state.provider);
+  state.store = first?.id ?? '';
+  state.list = null; save(); renderStores();
+  if (state.provider && state.provider !== 'custom' && !first && /^\d{5}$/.test(state.zip)) findStores({ zip: state.zip });
+});
 $('#find-stores').addEventListener('click', () => {
   state.zip = $('#zip').value.trim();
   findStores({ zip: state.zip });
@@ -413,7 +461,8 @@ $('#geo').addEventListener('click', () => {
     () => toast('Could not get your location; enter a ZIP instead'),
   );
 });
-$('#store').addEventListener('change', (e) => { state.store = e.target.value; state.list = null; save(); });
+$('#store').addEventListener('change', (e) => { state.store = e.target.value; state.list = null; save(); renderStores(); });
+$('#custom-store').addEventListener('change', (e) => { state.customStore = e.target.value.trim(); state.list = null; save(); renderStores(); });
 $('#price-mode').addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
@@ -423,21 +472,164 @@ $('#get-prices').addEventListener('click', buildList);
 
 async function buildList() {
   if (!state.plan) { $('#groceries').innerHTML = '<p class="muted">Build a week plan first.</p>'; return; }
+  const store = currentStore();
+  if (state.provider && !store) toast(state.provider === 'custom' ? 'Type the store name first' : 'Find and pick a store first; showing estimates for now');
   const btn = $('#get-prices');
-  btn.disabled = true; btn.textContent = state.store ? 'Checking store prices…' : 'Building…';
+  btn.disabled = true; btn.textContent = store ? 'Checking prices… (can take ~30 s)' : 'Building…';
   try {
     state.list = await api('/api/shopping-list', {
       method: 'POST',
-      body: JSON.stringify({ plan: state.plan, locationId: state.store || null, mode: state.priceMode }),
+      body: JSON.stringify({ plan: state.plan, store, mode: state.priceMode }),
     });
+    state.listStore = store;
     // Pantry staples start ticked as "already have".
     for (const it of state.list.items) if (it.pantry && !(it.key in state.have)) state.have[it.key] = true;
     save();
     renderList();
     renderSummary();
+    if (state.list.error) toast(state.list.error);
   } catch (e) { toast(e.message); } finally {
     btn.disabled = false; btn.textContent = 'Build grocery list';
   }
+}
+
+// ---- compare stores
+$('#compare').addEventListener('click', async () => {
+  if (!state.plan) return toast('Build a week plan first');
+  const zip = $('#zip').value.trim() || state.zip;
+  if (!/^\d{5}$/.test(zip) && !Object.keys(book.stores || {}).length) {
+    state.provider = state.provider || 'target'; renderStores();
+    return toast('Enter your ZIP code first');
+  }
+  state.zip = zip; save();
+  const btn = $('#compare');
+  btn.disabled = true; btn.textContent = 'Comparing… (up to a minute)';
+  $('#compare-results').innerHTML = '';
+  try {
+    const r = await api('/api/compare', { method: 'POST', body: JSON.stringify({ plan: state.plan, zip, mode: state.priceMode }) });
+    const ok = r.stores.filter((x) => !x.error || x.mine).sort((a, b) => a.total - b.total);
+    const bad = r.stores.filter((x) => x.error && !x.mine);
+    $('#compare-results').innerHTML = `
+      <div class="panel">
+        <h3>Your list at stores near ${esc(zip)}</h3>
+        <table>
+          <thead><tr><th>Store</th><th class="num">Total</th><th class="num">Real prices</th><th></th></tr></thead>
+          <tbody>
+            ${ok.map((x, i) => `<tr>
+              <td>${i === 0 ? '🏆 ' : ''}<strong>${esc(x.label)}</strong><div class="small muted">${esc(x.store?.name || '')}${x.store?.address ? ` · ${esc(x.store.address)}` : ''}</div></td>
+              <td class="num"><strong>${money(x.total)}</strong></td>
+              <td class="num small">${x.live + x.mine}/${x.count}${x.mine ? ` <span class="muted">(${x.mine} yours)</span>` : ''}</td>
+              <td><button data-use="${i}">Use</button></td></tr>`).join('')}
+            <tr><td class="muted">App estimate (national averages)</td><td class="num muted">${money(r.estimate)}</td><td></td><td></td></tr>
+          </tbody>
+        </table>
+        ${bad.length ? `<p class="small muted">No prices from: ${bad.map((x) => `<b>${esc(x.label)}</b> (${esc(x.error)})`).join('; ')}</p>` : ''}
+        <p class="small muted">Items a store didn't have are counted at the estimate, so compare the “Real prices” column too.</p>
+      </div>`;
+    $$('#compare-results [data-use]').forEach((b) => b.addEventListener('click', () => {
+      const x = ok[+b.dataset.use];
+      state.provider = x.provider;
+      if (x.provider === 'custom') state.customStore = x.store.name;
+      else {
+        state.stores = [...state.stores.filter((s) => !(s.provider === x.provider && s.id === x.store.id)), { ...x.store, provider: x.provider }];
+        state.store = x.store.id;
+      }
+      save(); renderStores(); buildList();
+    }));
+  } catch (e) { toast(e.message); } finally {
+    btn.disabled = false; btn.textContent = 'Compare stores';
+  }
+});
+
+// ---- price book & receipts
+let book = { stores: {} };
+async function loadBook() {
+  try { book = await api('/api/pricebook'); } catch { /* server too old */ }
+}
+
+function renderBook() {
+  const entries = Object.entries(book.stores || {});
+  $('#book-summary').innerHTML = entries.length
+    ? `<strong>Your price book:</strong> ${entries.map(([k, s]) => `<span class="tag">${esc(s.name)} · ${Object.keys(s.items).length} prices <button class="ghost small" data-del-store="${esc(k)}" title="Delete" style="padding:0 4px">✕</button></span>`).join(' ')}`
+    : '<span class="muted">No saved prices yet.</span>';
+}
+$('#book-summary').addEventListener('click', async (e) => {
+  const k = e.target.dataset.delStore;
+  if (!k || !confirm(`Delete all saved prices for ${book.stores[k]?.name}?`)) return;
+  await api(`/api/pricebook?store=${encodeURIComponent(k)}`, { method: 'DELETE' });
+  await loadBook(); renderStores();
+});
+
+const ING_OPTIONS = () => Object.entries(INGREDIENTS).sort((a, b) => a[1].name.localeCompare(b[1].name));
+let receiptLines = [];
+
+$('#receipt-file').addEventListener('change', async (e) => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  if (!currentStore()) return toast('Pick the store first (or choose “Another store” and type its name)');
+  $('#receipt-lines').innerHTML = '<p class="muted">Reading receipt…</p>';
+  try {
+    const r = await api('/api/receipt', { method: 'POST', body: f, headers: { 'Content-Type': f.type || 'image/jpeg' } });
+    receiptLines = r.lines;
+    renderReceipt();
+  } catch (err) { $('#receipt-lines').innerHTML = `<p class="error">${esc(err.message)}</p>`; }
+});
+
+function renderReceipt() {
+  if (!receiptLines.length) { $('#receipt-lines').innerHTML = '<p class="muted">No priced items found. Try a flatter, brighter photo.</p>'; return; }
+  const opts = ING_OPTIONS();
+  $('#receipt-lines').innerHTML = `
+    <table class="edit-table">
+      <thead><tr><th>On receipt</th><th>Is this…</th><th>Package</th><th class="num">Price</th></tr></thead>
+      <tbody>${receiptLines.map((l, i) => `<tr>
+        <td class="small">${esc(l.text)}</td>
+        <td><select data-r="${i}" data-f="suggestion"><option value="">— skip —</option>${opts.map(([id, ing]) => `<option value="${id}" ${id === l.suggestion ? 'selected' : ''}>${esc(ing.name)}</option>`).join('')}</select></td>
+        <td><input data-r="${i}" data-f="label" placeholder="${esc(l.suggestion ? INGREDIENTS[l.suggestion].pkg.label : 'e.g. 16 oz')}" value="${esc(l.label || (l.grams ? sizeLabel(l.grams) : ''))}" style="width:90px"></td>
+        <td class="num"><input data-r="${i}" data-f="price" type="number" step="0.01" min="0" value="${l.price}" class="g"></td></tr>`).join('')}</tbody>
+    </table>
+    <div class="actions"><button class="primary" id="save-receipt">Save ${receiptLines.filter((l) => l.suggestion).length} prices</button>
+      <span class="small muted">Check each match. Unmatched lines are skipped.</span></div>`;
+  $('#save-receipt').onclick = saveReceipt;
+}
+$('#receipt-lines').addEventListener('change', (e) => {
+  const i = e.target.dataset.r;
+  if (i === undefined) return;
+  receiptLines[+i][e.target.dataset.f] = e.target.dataset.f === 'price' ? +e.target.value : e.target.value || null;
+  if (e.target.dataset.f === 'label') receiptLines[+i].grams = null;
+  if (e.target.dataset.f === 'suggestion') renderReceipt();
+});
+
+function sizeLabel(g) {
+  const oz = g / 28.35;
+  return oz >= 16 ? `${+(oz / 16).toFixed(2)} lb` : `${+oz.toFixed(1)} oz`;
+}
+
+async function saveReceipt() {
+  const store = currentStore();
+  const entries = receiptLines.filter((l) => l.suggestion && l.price > 0)
+    .map((l) => ({ key: l.suggestion, price: l.price, grams: l.grams, label: l.label || (l.grams ? sizeLabel(l.grams) : ''), source: 'receipt' }));
+  if (!entries.length) return toast('Nothing to save');
+  await api('/api/pricebook', { method: 'POST', body: JSON.stringify({ store, entries }) });
+  await loadBook();
+  receiptLines = [];
+  $('#receipt-lines').innerHTML = `<p>✓ Saved ${entries.length} prices for ${esc(store.name)}.</p>`;
+  renderStores();
+  if (state.plan) buildList();
+}
+
+// ---- type a price on the list
+async function editPrice(key) {
+  const it = state.list.items.find((x) => x.key === key);
+  const store = state.listStore || currentStore() || { provider: 'custom', name: 'My prices' };
+  const price = prompt(`What does ${it.name} cost at ${store.name}?\n(price for one package)`, it.unitPrice ? it.unitPrice.toFixed(2) : '');
+  if (price === null || !(+price > 0)) return;
+  const label = prompt('Package size (e.g. 16 oz, 2 lb, 12 ct, each):', it.packageLabel || INGREDIENTS[key]?.pkg.label || '');
+  if (label === null) return;
+  await api('/api/pricebook', { method: 'POST', body: JSON.stringify({ store, entries: [{ key, price: +price, label, source: 'manual' }] }) });
+  await loadBook();
+  toast(`Saved. ${it.name} is now ${money(+price)} at ${store.name}.`);
+  buildList();
 }
 
 function listTotal() {
@@ -453,11 +645,10 @@ function renderList() {
     groups.get(it.aisle).push(it);
   }
   const total = listTotal();
-  const store = state.stores.find((s) => s.id === state.store);
   $('#groceries').innerHTML = `
     <div class="panel total-bar">
       <div>
-        <div class="small muted">${list.source === 'kroger' ? `Live prices at ${esc(store?.name || 'your store')} · ${list.liveCount}/${list.items.length} items matched` : 'Estimated prices'}</div>
+        <div class="small muted">${list.storeName ? `${esc(list.storeName)} · ${list.liveCount || 0} live + ${list.mineCount || 0} yours out of ${list.items.length} items` : 'Estimated prices (pick a store for real ones)'}${list.error ? ` · <span style="color:var(--warn)">${esc(list.error)}</span>` : ''}</div>
         <span class="summary big ${total > state.budget ? 'over' : 'under'}" style="all:unset;font-size:24px;font-weight:700;color:${total > state.budget ? 'var(--bad)' : 'var(--accent)'}">${money(total)}</span>
         <span class="muted"> of $${state.budget} budget · ${list.items.filter((i) => !state.have[i.key]).length} items to buy</span>
       </div>
@@ -488,17 +679,22 @@ function itemHtml(it) {
         ${p ? `Buy ${p.soldBy === 'WEIGHT' ? esc(p.size) : `${it.packages} × ${esc(p.size || '')}`}: <a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.brand ? `${p.brand} · ` : '')}${esc(p.description)}</a>`
           : `Buy ${it.packages}${it.packageLabel ? ` × ${esc(it.packageLabel)}` : ''}`}
         ${it.pantry ? ' · pantry staple' : ''}
-        ${it.note ? ` · <span title="${esc(it.note)}">${esc(it.note.length > 60 ? 'price is an estimate' : it.note)}</span>` : ''}
+        ${it.note ? ` · <span title="${esc(it.note)}">${esc(it.priceSource === 'estimate' && it.note.length > 60 ? 'price is an estimate' : it.note)}</span>` : ''}
       </div>
       <div class="sub">For: ${esc(it.usedIn.slice(0, 4).join(', '))}${it.usedIn.length > 4 ? ` +${it.usedIn.length - 4} more` : ''}</div>
     </div>
     <div class="price">${money(it.price)}
-      <span class="badge ${it.priceSource === 'live' ? 'live' : ''}">${it.priceSource === 'live' ? 'live' : 'est.'}</span>
+      <span class="badge ${it.priceSource === 'live' ? 'live' : it.priceSource === 'mine' ? 'mine' : ''}">${{ live: 'live', mine: 'yours' }[it.priceSource] || 'est.'}</span>
+      <button class="ghost edit" data-edit="${esc(it.key)}" title="Enter the price you pay">✎</button>
       ${p?.onSale ? `<div><span class="badge sale">sale, reg ${money(p.regularPrice)}</span></div>` : ''}
     </div>
   </label>`;
 }
 
+$('#groceries').addEventListener('click', (e) => {
+  const k = e.target.dataset.edit;
+  if (k) { e.preventDefault(); editPrice(k); }
+});
 $('#groceries').addEventListener('change', (e) => {
   const k = e.target.dataset.have;
   if (k === undefined) return;
@@ -544,7 +740,6 @@ $('#tt-file').addEventListener('change', (e) => {
 let importedRecipe = null;
 
 async function startImport(promise) {
-  if (!config.claude) toast('Heads up: ANTHROPIC_API_KEY is not set on the server, so the import will fail at the Claude step.');
   $('#tt-result').innerHTML = '';
   $('#tt-progress').innerHTML = '<div class="panel"><ul class="steps-live"><li class="running">Starting…</li></ul></div>';
   $$('#tt-go, #tt-text-go').forEach((b) => (b.disabled = true));
@@ -576,7 +771,7 @@ function renderImported() {
       <div class="checks" id="tt-meals">${MEALS.map((m) => `<label class="inline"><input type="checkbox" value="${m}" ${r.meals.includes(m) ? 'checked' : ''}> ${cap(m)}</label>`).join('')}</div>
       <div class="macro-line"><strong>Per serving</strong> (video makes ${r.servingsInVideo}):
         <span class="chip">${r0(n.kcal)} kcal</span><span class="chip">${r0(n.p)}g P</span><span class="chip">${r0(n.c)}g C</span><span class="chip">${r0(n.f)}g F</span><span class="chip">≈ ${money(n.cost)}</span></div>
-      <p class="small muted">Read from: ${(r.sourcesUsed || []).join(', ') || 'n/a'}. Check the amounts, then edit any grams before saving. Ingredients marked ✓ use the app's nutrition and price data.</p>
+      <p class="small muted">Made with: ${esc(r.engine || 'n/a')} · Read from: ${(r.sourcesUsed || []).join(', ') || 'n/a'}. Check the amounts, then edit any grams before saving. Ingredients marked ✓ use the app's nutrition and price data.</p>
       <table class="edit-table">
         <thead><tr><th>Ingredient</th><th>In video</th><th class="num">g / serving</th></tr></thead>
         <tbody>${r.ingredients.map((l, i) => `<tr>
@@ -587,7 +782,7 @@ function renderImported() {
       <h3>Steps</h3>
       <ol class="steps">${r.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>
       ${r.notes ? `<p class="small"><strong>Notes:</strong> ${esc(r.notes)}</p>` : ''}
-      ${r.uncertainties?.length ? `<div class="note"><strong>Claude had to estimate:</strong> ${r.uncertainties.map(esc).join(' · ')}</div>` : ''}
+      ${r.uncertainties?.length ? `<div class="note"><strong>Had to estimate:</strong> ${r.uncertainties.map(esc).join(' · ')}</div>` : ''}
       <div class="actions"><button class="primary" id="tt-save">Save to my recipes</button>
         <span class="small muted">Saved recipes are used when you build your week, and you can pick them in any matching meal slot.</span></div>
     </div>`;
@@ -618,6 +813,15 @@ function renderImported() {
   };
 }
 
+function renderEngine() {
+  const tips = {
+    parser: 'Works offline, and works best when the caption or on-screen text lists amounts. For videos where amounts are only spoken loosely, install <a href="https://ollama.com" target="_blank" rel="noopener">Ollama</a> and run <code>ollama pull qwen2.5:7b</code>, and the app will use that free local AI automatically.',
+    ollama: 'Free AI running on your computer. Nothing leaves your machine.',
+    claude: 'Uses Claude, and also looks at the video frames directly.',
+  };
+  $('#engine-status').innerHTML = `<strong>Recipe engine:</strong> ${esc(config.engine || 'Built-in parser')} · On-screen text: ${config.ocr ? 'on' : 'off (install Tesseract)'}<br><span class="muted">${tips[config.engineName] || ''}</span>`;
+}
+
 // ------------------------------------------------------------------ boot
 
 (async function init() {
@@ -626,12 +830,13 @@ function renderImported() {
   renderOptions();
   renderStores();
   try {
-    [config] = await Promise.all([api('/api/config'), loadRecipes()]);
+    [config] = await Promise.all([api('/api/config'), loadRecipes(), loadBook()]);
   } catch (e) {
     toast('Could not reach the server: ' + e.message);
     return;
   }
   renderStores();
+  renderEngine();
   if (state.plan) {
     $('#setup').open = false;
     $('#build').textContent = 'Rebuild my week';
