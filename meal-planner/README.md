@@ -112,3 +112,30 @@ npm test
 - the Ollama and Claude request handling (stubbed)
 
 The live store websites and a real Ollama model weren't reachable from the environment this was built in. Test those on your machine; the first Groceries → Compare stores run shows which sources work in your area.
+
+
+## Accounts and sharing
+
+The app has real accounts. Everyone gets their own targets, plan, saved recipes and price book; plans sync between their devices.
+
+- **Invite a friend:** account menu (your initial, top right) → *Invite a friend* → share the link. It works once, for 14 days. Your friend picks a name and is in.
+- **Another device:** account menu → *Create sign-in link* (one-time, 30 minutes).
+- **Owner:** the first account. Signs in with `APP_PASSWORD`, sees *Members* and can remove people.
+- **Email links and Google sign-in** turn on when their keys are in `.env` (see `.env.example`).
+- **TikTok imports** wait in a queue (`IMPORT_CONCURRENCY` at a time) with a daily limit per person (`IMPORTS_PER_DAY`).
+- **Data:** `data/app.db` (SQLite). A copy is saved to `data/backups/` once a day; the last 14 are kept.
+
+## Privacy and ads
+
+- Personalized ads are **opt-in**: each person is asked once, and can change it in the account menu. Only people who said yes have activity recorded (`events` table: plans built, stores used, recipes saved, imports). Calorie, macro and other health details are filtered out and never recorded for ads. Saying no deletes what was recorded.
+- Everyone can **download their data** and **delete their account** from the account menu. The privacy notice is at `/privacy`; set `PRIVACY_CONTACT`.
+
+### Before adding an ad network (e.g. Google AdSense / Ad Manager)
+
+Ad networks only serve public websites, so this needs the app to be public first:
+
+1. Public hosting with your own domain and HTTPS (Tailscale Funnel or a cloud host), with `PUBLIC_URL` set.
+2. Apply to the network; add its script and an `ads.txt` file.
+3. A cookie/consent banner that meets Google's consent rules (a certified consent tool for EU/UK visitors).
+4. Pass only the opted-in, non-health interests from `events`. Never send calorie/macro targets, and keep "we do not sell your information" true, or add a "Do not sell or share" link and update `/privacy`.
+5. Have the privacy notice reviewed by a lawyer: diet and calorie data counts as consumer health data under several US state laws.
