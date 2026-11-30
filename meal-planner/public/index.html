@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Meal Planner for Two</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🥗</text></svg>">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">🥗 <span>Meal Planner for Two</span></div>
+    <nav class="tabs" role="tablist">
+      <button role="tab" data-tab="plan" class="active">Week plan</button>
+      <button role="tab" data-tab="groceries">Groceries</button>
+      <button role="tab" data-tab="recipes">Recipes</button>
+      <button role="tab" data-tab="import">TikTok import</button>
+    </nav>
+  </header>
+
+  <main>
+    <!-- ======================= PLAN ======================= -->
+    <section id="tab-plan" class="tab active">
+      <details class="panel setup" id="setup" open>
+        <summary><h2>Targets & budget</h2><span class="muted" id="setup-summary"></span></summary>
+        <div class="people" id="people"></div>
+
+        <div class="row budget-row">
+          <div class="budget">
+            <label for="budget">Weekly grocery budget</label>
+            <div class="budget-value"><strong id="budget-out">$150</strong> <span class="tier" id="budget-tier">Moderate</span></div>
+            <input type="range" id="budget" min="60" max="400" step="5" value="150">
+            <div class="scale"><span>$60 · Tight</span><span>Moderate</span><span>Comfortable</span><span>$400 · Premium</span></div>
+            <p class="hint" id="budget-hint">Lower budgets reuse ingredients and favor cheaper proteins. Higher budgets add variety and hit protein targets more closely.</p>
+          </div>
+          <div class="options">
+            <label>Meals each day</label>
+            <div class="checks" id="meal-checks"></div>
+            <label class="inline"><input type="checkbox" id="vegetarian"> Vegetarian only</label>
+            <label for="days">Days to plan</label>
+            <select id="days"><option>3</option><option>4</option><option>5</option><option selected>7</option></select>
+          </div>
+        </div>
+        <div class="actions">
+          <button class="primary" id="build">Build my week</button>
+          <span class="muted small">Meals you've changed by hand stay put when you rebuild.</span>
+        </div>
+      </details>
+
+      <div id="week-summary" class="summary hidden"></div>
+      <div id="plan" class="plan"></div>
+    </section>
+
+    <!-- ======================= GROCERIES ======================= -->
+    <section id="tab-groceries" class="tab">
+      <div class="panel">
+        <h2>Where are you shopping?</h2>
+        <div class="row store-row">
+          <input id="zip" inputmode="numeric" maxlength="5" placeholder="ZIP code" aria-label="ZIP code">
+          <button id="find-stores">Find stores</button>
+          <button id="geo" class="ghost" title="Use my location">📍 Use my location</button>
+          <select id="store" aria-label="Store"><option value="">Estimated prices (no store)</option></select>
+        </div>
+        <div class="row">
+          <div class="seg" id="price-mode">
+            <button data-mode="value" class="active">Cheapest option</button>
+            <button data-mode="match">Best match</button>
+          </div>
+          <button class="primary" id="get-prices">Build grocery list</button>
+        </div>
+        <p class="hint" id="store-hint"></p>
+      </div>
+      <div id="groceries"></div>
+    </section>
+
+    <!-- ======================= RECIPES ======================= -->
+    <section id="tab-recipes" class="tab">
+      <div class="row filters">
+        <input id="recipe-search" type="search" placeholder="Search recipes or ingredients">
+        <select id="recipe-meal"><option value="">All meals</option><option>breakfast</option><option>lunch</option><option>dinner</option><option>snack</option></select>
+      </div>
+      <div id="recipe-grid" class="grid"></div>
+    </section>
+
+    <!-- ======================= IMPORT ======================= -->
+    <section id="tab-import" class="tab">
+      <div class="panel">
+        <h2>Turn a TikTok into a recipe</h2>
+        <p class="muted">Paste a link. The app downloads the video, reads the caption, transcribes the voiceover, and reads any on-screen text. Claude then writes it up as a recipe with amounts and macros, which you can add to your meal plan.</p>
+        <div class="row">
+          <input id="tt-url" type="url" placeholder="https://www.tiktok.com/@creator/video/…" aria-label="TikTok link">
+          <button class="primary" id="tt-go">Convert</button>
+        </div>
+        <details class="more">
+          <summary>Link not working? Upload the video or paste the caption</summary>
+          <div class="row">
+            <label class="file">Upload a saved video <input type="file" id="tt-file" accept="video/*"></label>
+          </div>
+          <textarea id="tt-text" rows="4" placeholder="Optional: paste the caption, the recipe from the comments, or your own notes."></textarea>
+          <button id="tt-text-go">Convert text only</button>
+        </details>
+      </div>
+      <div id="tt-progress"></div>
+      <div id="tt-result"></div>
+    </section>
+  </main>
+
+  <dialog id="modal"><div id="modal-body"></div></dialog>
+  <div id="toast" role="status"></div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

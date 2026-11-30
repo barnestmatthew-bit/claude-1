@@ -135,3 +135,7 @@ a desktop browser without a headset, install Meta's
   would be easy to add.
 - Hand tracking only. Controllers aren't mapped yet.
 - Sessions aren't saved in the app; your exports are the save files.
+
+## Also in this repo
+
+- [`meal-planner/`](meal-planner/): weekly meal planner for two, with per-person macros, a budget slider, live Kroger prices, and TikTok-to-recipe import.

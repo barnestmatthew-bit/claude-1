@@ -1,0 +1,641 @@
+import {
+  MEALS, DEFAULT_SPLIT, mealDetail, dayTotals, normalisePerson, macrosFromSplit,
+  prepareRecipes, ingredientName, lineAmount, recipeNutrition, buildShoppingList,
+} from '/lib/planner.js';
+
+// ------------------------------------------------------------------ state
+
+const PRESETS = {
+  balanced: { label: 'Balanced', p: 30, c: 40, f: 30 },
+  highProtein: { label: 'High protein', p: 40, c: 35, f: 25 },
+  lowCarb: { label: 'Low carb', p: 35, c: 20, f: 45 },
+  endurance: { label: 'High carb', p: 25, c: 55, f: 20 },
+};
+
+const DEFAULT_STATE = {
+  people: [
+    { name: 'Me', kcal: 2500, ...macrosFromSplit(2500, 30, 40, 30), preset: 'balanced' },
+    { name: 'Her', kcal: 1700, ...macrosFromSplit(1700, 30, 40, 30), preset: 'balanced' },
+  ],
+  budget: 150,
+  meals: [...MEALS],
+  vegetarian: false,
+  days: 7,
+  plan: null,
+  changed: {},          // "day:meal" -> true when picked by hand
+  zip: '',
+  store: '',
+  stores: [],
+  priceMode: 'value',
+  have: {},             // ingredient key -> true when already in the kitchen
+  list: null,
+};
+
+let state = load();
+let recipes = [];
+let recipesById = new Map();
+let config = { kroger: false, claude: false };
+
+function load() {
+  try {
+    const s = JSON.parse(localStorage.getItem('mealplanner') || 'null');
+    return s ? { ...structuredClone(DEFAULT_STATE), ...s } : structuredClone(DEFAULT_STATE);
+  } catch { return structuredClone(DEFAULT_STATE); }
+}
+function save() {
+  try { localStorage.setItem('mealplanner', JSON.stringify(state)); } catch { /* private mode */ }
+}
+
+// ------------------------------------------------------------------ helpers
+
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const money = (n) => '$' + (n ?? 0).toFixed(2);
+const r0 = (n) => Math.round(n);
+const cap = (s) => s[0].toUpperCase() + s.slice(1);
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, {
+    ...opts,
+    headers: opts.body && typeof opts.body === 'string' ? { 'Content-Type': 'application/json' } : opts.headers,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  return data;
+}
+
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => t.classList.remove('show'), 3200);
+}
+
+function people() { return state.people.map(normalisePerson); }
+
+function split() {
+  const total = state.meals.reduce((s, m) => s + DEFAULT_SPLIT[m], 0);
+  return Object.fromEntries(state.meals.map((m) => [m, DEFAULT_SPLIT[m] / total]));
+}
+
+// ------------------------------------------------------------------ tabs
+
+$$('.tabs button').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
+function showTab(name) {
+  $$('.tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
+  $$('.tab').forEach((t) => t.classList.toggle('active', t.id === `tab-${name}`));
+  if (name === 'recipes') renderRecipes();
+  if (name === 'groceries' && state.plan && !state.list) buildList();
+}
+
+// ------------------------------------------------------------------ people
+
+function renderPeople() {
+  $('#people').innerHTML = state.people.map((p, i) => {
+    const fromMacros = p.p * 4 + p.c * 4 + p.f * 9;
+    const diff = fromMacros - p.kcal;
+    return `
+    <div class="person ${i ? 'p2' : ''}" data-i="${i}">
+      <input class="name" value="${esc(p.name)}" data-k="name" aria-label="Name">
+      <div class="kcal-row"><input type="number" min="1000" max="6000" step="50" value="${p.kcal}" data-k="kcal" aria-label="Calories"> <span class="muted">calories / day</span></div>
+      <div class="presets">${Object.entries(PRESETS).map(([k, v]) =>
+        `<button data-preset="${k}" class="${p.preset === k ? 'active' : ''}">${v.label} ${v.p}/${v.c}/${v.f}</button>`).join('')}</div>
+      <div class="macros">
+        <label>Protein (g)<input type="number" min="0" value="${p.p}" data-k="p"></label>
+        <label>Carbs (g)<input type="number" min="0" value="${p.c}" data-k="c"></label>
+        <label>Fat (g)<input type="number" min="0" value="${p.f}" data-k="f"></label>
+      </div>
+      <div class="macro-check ${Math.abs(diff) > 75 ? 'off' : ''}">
+        Macros add up to ${r0(fromMacros)} kcal${Math.abs(diff) > 75 ? ` (${diff > 0 ? '+' : ''}${r0(diff)} vs. your calorie target)` : ' ✓'} ·
+        ${r0((p.p * 400) / Math.max(fromMacros, 1))}% P / ${r0((p.c * 400) / Math.max(fromMacros, 1))}% C / ${r0((p.f * 900) / Math.max(fromMacros, 1))}% F
+      </div>
+    </div>`;
+  }).join('');
+  updateSetupSummary();
+}
+
+$('#people').addEventListener('change', (e) => {
+  const card = e.target.closest('.person');
+  if (!card) return;
+  const p = state.people[+card.dataset.i];
+  const k = e.target.dataset.k;
+  if (k === 'name') p.name = e.target.value.trim() || p.name;
+  else if (k === 'kcal') {
+    const newK = +e.target.value || p.kcal;
+    // Keep the same macro percentages when calories change.
+    const fromMacros = p.p * 4 + p.c * 4 + p.f * 9 || newK;
+    const pct = { p: (p.p * 400) / fromMacros, c: (p.c * 400) / fromMacros, f: (p.f * 900) / fromMacros };
+    Object.assign(p, macrosFromSplit(newK, pct.p, pct.c, pct.f));
+  } else if (k) { p[k] = +e.target.value || 0; p.preset = null; }
+  save(); renderPeople(); refreshPlanView();
+});
+$('#people').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-preset]');
+  if (!b) return;
+  const p = state.people[+b.closest('.person').dataset.i];
+  const pre = PRESETS[b.dataset.preset];
+  Object.assign(p, macrosFromSplit(p.kcal, pre.p, pre.c, pre.f), { preset: b.dataset.preset });
+  save(); renderPeople(); refreshPlanView();
+});
+
+function updateSetupSummary() {
+  $('#setup-summary').textContent = state.people.map((p) => `${p.name}: ${p.kcal} kcal, ${p.p}P/${p.c}C/${p.f}F`).join(' · ') + ` · ${money(state.budget).replace('.00', '')}/week`;
+}
+
+// ------------------------------------------------------------------ budget & options
+
+const TIERS = [[90, 'Tight'], [170, 'Moderate'], [260, 'Comfortable'], [Infinity, 'Premium']];
+function renderBudget() {
+  $('#budget').value = state.budget;
+  $('#budget-out').textContent = `$${state.budget}/week`;
+  $('#budget-tier').textContent = TIERS.find(([max]) => state.budget <= max)[1];
+  updateSetupSummary();
+}
+$('#budget').addEventListener('input', (e) => { state.budget = +e.target.value; renderBudget(); save(); });
+$('#budget').addEventListener('change', () => { if (state.plan) buildPlan(); });
+
+function renderOptions() {
+  $('#meal-checks').innerHTML = MEALS.map((m) =>
+    `<label class="inline"><input type="checkbox" value="${m}" ${state.meals.includes(m) ? 'checked' : ''}> ${cap(m)}</label>`).join('');
+  $('#vegetarian').checked = state.vegetarian;
+  $('#days').value = String(state.days);
+}
+$('#meal-checks').addEventListener('change', () => {
+  state.meals = $$('#meal-checks input:checked').map((i) => i.value);
+  if (!state.meals.length) { state.meals = ['dinner']; renderOptions(); }
+  save();
+});
+$('#vegetarian').addEventListener('change', (e) => { state.vegetarian = e.target.checked; save(); });
+$('#days').addEventListener('change', (e) => { state.days = +e.target.value; save(); });
+
+// ------------------------------------------------------------------ plan
+
+$('#build').addEventListener('click', () => buildPlan());
+
+async function buildPlan() {
+  const btn = $('#build');
+  btn.disabled = true; btn.textContent = 'Planning…';
+  try {
+    const locks = {};
+    if (state.plan) {
+      state.plan.days.forEach((d, i) => {
+        for (const [meal, slot] of Object.entries(d.meals)) if (state.changed[`${i}:${meal}`]) locks[`${i}:${meal}`] = slot.recipeId;
+      });
+    }
+    state.plan = await api('/api/plan', {
+      method: 'POST',
+      body: JSON.stringify({
+        people: people(), budget: state.budget, days: state.days, meals: state.meals,
+        prefs: { vegetarian: state.vegetarian }, locks, seed: Math.floor(Math.random() * 1e9),
+      }),
+    });
+    state.list = null;
+    save();
+    renderPlan();
+    $('#setup').open = false;
+  } catch (e) {
+    toast(e.message);
+  } finally {
+    btn.disabled = false; btn.textContent = 'Rebuild my week';
+  }
+}
+
+/** Recalculate portions/totals after targets change, without re-picking recipes. */
+function refreshPlanView() {
+  if (!state.plan) return;
+  state.plan.people = people();
+  state.list = null;
+  save();
+  renderPlan();
+}
+
+function renderPlan() {
+  const plan = state.plan;
+  if (!plan) { $('#plan').innerHTML = ''; $('#week-summary').classList.add('hidden'); return; }
+  const ppl = people();
+  const sp = plan.split || split();
+
+  $('#plan').innerHTML = plan.days.map((day, d) => {
+    const totals = dayTotals(day, recipesById, ppl, sp);
+    return `
+    <article class="day">
+      <div class="day-head">
+        <h3>${day.name}</h3>
+        <div class="totals">${ppl.map((p, i) => totalsChips(p, totals[i], i)).join('')}</div>
+      </div>
+      <div class="day-meals">
+        ${Object.entries(day.meals).map(([meal, slot]) => slotHtml(d, meal, slot, ppl, sp)).join('')}
+      </div>
+    </article>`;
+  }).join('');
+  renderSummary();
+}
+
+function totalsChips(p, t, i) {
+  const chip = (got, want, unit, label) => {
+    const off = want ? Math.abs(got - want) / want : 0;
+    return `<span class="chip ${off > 0.12 ? 'warn' : ''}" title="${label}: ${r0(got)} of ${r0(want)}${unit}">${label} ${r0(got)}${unit}</span>`;
+  };
+  return `<span class="t"><span class="dot ${i ? 'p2' : ''}"></span>${esc(p.name)}
+    ${chip(t.kcal, p.kcal, '', 'kcal')} ${chip(t.p, p.p, 'g', 'P')} ${chip(t.c, p.c, 'g', 'C')} ${chip(t.f, p.f, 'g', 'F')}</span>`;
+}
+
+function slotHtml(d, meal, slot, ppl, sp) {
+  const r = recipesById.get(slot.recipeId);
+  const key = `${d}:${meal}`;
+  const recommended = slot.options || [];
+  const all = recipes.filter((x) => x.meals.includes(meal) && (!state.vegetarian || x.tags?.includes('vegetarian')));
+  const opt = (id, prefix = '') => {
+    const x = recipesById.get(id);
+    return x ? `<option value="${esc(id)}" ${id === slot.recipeId ? 'selected' : ''}>${prefix}${esc(x.name)}</option>` : '';
+  };
+  const detail = r ? mealDetail(r, ppl, meal, sp) : [];
+  return `
+  <div class="slot ${state.changed[key] ? 'changed' : ''}" data-key="${key}">
+    <div class="meal"><span>${meal}</span>${state.changed[key] ? '<span title="Your pick: kept when you rebuild">📌 your pick</span>' : ''}</div>
+    <select data-key="${key}" aria-label="${meal} on day ${d + 1}">
+      <optgroup label="Picked for you">${opt(slot.recipeId, state.changed[key] ? '' : '★ ')}</optgroup>
+      <optgroup label="Other good fits">${recommended.filter((id) => id !== slot.recipeId).map((id) => opt(id)).join('')}</optgroup>
+      <optgroup label="All ${meal} recipes">${all.filter((x) => x.id !== slot.recipeId && !recommended.includes(x.id)).map((x) => opt(x.id)).join('')}</optgroup>
+    </select>
+    ${r ? `<div class="portions">${detail.map((m, i) => `<span><span class="dot ${i ? 'p2' : ''}"></span> ${m.mult}× · ${r0(m.kcal)} kcal · ${r0(m.p)}g P</span>`).join('')}</div>
+    <button class="view" data-recipe="${esc(r.id)}" data-meal="${meal}">View recipe →</button>` : '<span class="muted small">No recipe fits; add one from TikTok</span>'}
+  </div>`;
+}
+
+$('#plan').addEventListener('change', (e) => {
+  const sel = e.target.closest('select[data-key]');
+  if (!sel) return;
+  const [d, meal] = sel.dataset.key.split(':');
+  const slot = state.plan.days[+d].meals[meal];
+  const prev = slot.recipeId;
+  slot.recipeId = sel.value;
+  if (!slot.options.includes(prev)) slot.options.unshift(prev);
+  state.changed[sel.dataset.key] = true;
+  state.list = null;
+  save();
+  renderPlan();
+});
+$('#plan').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-recipe]');
+  if (b) openRecipe(b.dataset.recipe, b.dataset.meal);
+});
+
+function renderSummary() {
+  const el = $('#week-summary');
+  const plan = state.plan;
+  if (!plan) return el.classList.add('hidden');
+  el.classList.remove('hidden');
+  const ppl = people();
+  const sp = plan.split || split();
+  const avg = ppl.map(() => ({ kcal: 0, p: 0, c: 0, f: 0 }));
+  plan.days.forEach((d) => dayTotals(d, recipesById, ppl, sp).forEach((t, i) => {
+    for (const k of ['kcal', 'p', 'c', 'f']) avg[i][k] += t[k] / plan.days.length;
+  }));
+  const cost = state.list ? listTotal() : buildShoppingList(plan, recipesById, ppl).total;
+  const over = cost > state.budget;
+  el.innerHTML = `
+    <div><div class="small muted">Groceries${state.list?.source === 'kroger' ? ' (live prices)' : ' (estimate)'}</div>
+      <span class="big ${over ? 'over' : 'under'}">${money(cost)}</span> <span class="muted">of $${state.budget}</span></div>
+    ${ppl.map((p, i) => `<div class="small"><span class="who"><span class="dot ${i ? 'p2' : ''}"></span><strong>${esc(p.name)}</strong></span> averages
+      ${r0(avg[i].kcal)} kcal · ${r0(avg[i].p)}P / ${r0(avg[i].c)}C / ${r0(avg[i].f)}F a day</div>`).join('')}
+    ${over && !state.list && plan.overBudget ? `<div class="small" style="color:var(--bad)">This is the cheapest plan that still hits your calories. Raise the budget or drop a meal.</div>` : ''}
+    <button id="to-groceries">Grocery list →</button>`;
+  $('#to-groceries').onclick = () => showTab('groceries');
+}
+
+// ------------------------------------------------------------------ recipe modal
+
+function openRecipe(id, meal) {
+  const r = recipesById.get(id);
+  if (!r) return;
+  const ppl = people();
+  const n = r.nutrition;
+  const detail = meal ? mealDetail(r, ppl, meal, state.plan?.split || split()) : null;
+  const totalMult = detail ? detail.reduce((s, m) => s + m.mult, 0) : 1;
+  $('#modal-body').innerHTML = `
+    <div class="modal-head">
+      <div>
+        <h2>${esc(r.name)}</h2>
+        ${r.description ? `<p class="muted">${esc(r.description)}</p>` : ''}
+        <div class="tags">${(r.tags || []).map((t) => `<span class="tag ${t === 'tiktok' ? 'tiktok' : ''}">${esc(t)}</span>`).join('')}
+          ${r.prepMin ? `<span class="tag">⏱ ${r.prepMin} min</span>` : ''}</div>
+      </div>
+      <button onclick="this.closest('dialog').close()" aria-label="Close">✕</button>
+    </div>
+    <div class="macro-line"><strong>Per base serving:</strong>
+      <span class="chip">${r0(n.kcal)} kcal</span><span class="chip">${r0(n.p)}g protein</span><span class="chip">${r0(n.c)}g carbs</span><span class="chip">${r0(n.f)}g fat</span><span class="chip">≈ ${money(n.cost)}</span></div>
+    ${detail ? `<p class="small muted">Cook ${totalMult} servings' worth, then split: ${ppl.map((p, i) => `${esc(p.name)} gets ${detail[i].mult}× (${r0(detail[i].kcal)} kcal, ${r0(detail[i].p)}g P)`).join(', ')}.</p>` : ''}
+    <table>
+      <thead><tr><th>Ingredient</th>${detail ? ppl.map((p) => `<th class="num">${esc(p.name)}</th>`).join('') + '<th class="num">Cook total</th>' : '<th class="num">1 serving</th>'}</tr></thead>
+      <tbody>${r.ingredients.map((line) => `<tr>
+        <td>${esc(ingredientName(line))}${line.quantity ? ` <span class="muted small">(video: ${esc(line.quantity)})</span>` : ''}</td>
+        ${detail ? detail.map((m) => `<td class="num">${lineAmount(line, m.mult)}</td>`).join('') + `<td class="num"><strong>${lineAmount(line, totalMult)}</strong></td>` : `<td class="num">${lineAmount(line, 1)}</td>`}
+      </tr>`).join('')}</tbody>
+    </table>
+    <h3>Steps</h3>
+    <ol class="steps">${r.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>
+    ${r.notes ? `<p class="small"><strong>Notes:</strong> ${esc(r.notes)}</p>` : ''}
+    ${r.uncertainties?.length ? `<div class="note"><strong>Estimated:</strong> ${r.uncertainties.map(esc).join(' · ')}</div>` : ''}
+    ${r.source?.url ? `<p class="small"><a href="${esc(r.source.url)}" target="_blank" rel="noopener">Original TikTok${r.source.author ? ` by @${esc(r.source.author)}` : ''} ↗</a></p>` : ''}
+    ${r.id.startsWith('tt-') ? `<button class="ghost" id="delete-recipe" style="color:var(--bad)">Delete this recipe</button>` : ''}`;
+  const delBtn = $('#delete-recipe');
+  if (delBtn) delBtn.onclick = async () => {
+    if (!confirm(`Delete "${r.name}"?`)) return;
+    await api(`/api/recipes/${encodeURIComponent(r.id)}`, { method: 'DELETE' });
+    $('#modal').close();
+    await loadRecipes();
+    renderRecipes();
+    toast('Recipe deleted');
+  };
+  $('#modal').showModal();
+}
+$('#modal').addEventListener('click', (e) => { if (e.target.id === 'modal') e.target.close(); });
+
+// ------------------------------------------------------------------ recipes tab
+
+function renderRecipes() {
+  const q = $('#recipe-search').value.toLowerCase().trim();
+  const meal = $('#recipe-meal').value;
+  const list = recipes.filter((r) => (!meal || r.meals.includes(meal)) &&
+    (!q || r.name.toLowerCase().includes(q) || r.ingredients.some((i) => ingredientName(i).toLowerCase().includes(q)) || r.tags?.some((t) => t.includes(q))));
+  $('#recipe-grid').innerHTML = list.map((r) => `
+    <button class="card" data-recipe="${esc(r.id)}">
+      <span class="title">${esc(r.name)}</span>
+      <span class="small muted">${r.meals.map(cap).join(' · ')}${r.prepMin ? ` · ${r.prepMin} min` : ''}</span>
+      <span class="macro-line small"><span class="chip">${r0(r.nutrition.kcal)} kcal</span><span class="chip">${r0(r.nutrition.p)}P</span><span class="chip">${r0(r.nutrition.c)}C</span><span class="chip">${r0(r.nutrition.f)}F</span><span class="muted">${money(r.nutrition.cost)}/serving</span></span>
+      <span class="tags">${(r.tags || []).slice(0, 4).map((t) => `<span class="tag ${t === 'tiktok' ? 'tiktok' : ''}">${esc(t)}</span>`).join('')}</span>
+    </button>`).join('') || '<p class="muted">No recipes match.</p>';
+}
+$('#recipe-search').addEventListener('input', renderRecipes);
+$('#recipe-meal').addEventListener('change', renderRecipes);
+$('#recipe-grid').addEventListener('click', (e) => {
+  const c = e.target.closest('[data-recipe]');
+  if (c) openRecipe(c.dataset.recipe);
+});
+
+async function loadRecipes() {
+  recipes = prepareRecipes(await api('/api/recipes'));
+  recipesById = new Map(recipes.map((r) => [r.id, r]));
+}
+
+// ------------------------------------------------------------------ groceries
+
+function renderStores() {
+  $('#zip').value = state.zip;
+  $('#store').innerHTML = `<option value="">Estimated prices (no store)</option>` +
+    state.stores.map((s) => `<option value="${esc(s.id)}" ${s.id === state.store ? 'selected' : ''}>${esc(s.name)} (${esc(s.address)})</option>`).join('');
+  $$('#price-mode button').forEach((b) => b.classList.toggle('active', b.dataset.mode === state.priceMode));
+  $('#store-hint').innerHTML = config.kroger
+    ? 'Live prices come from Kroger-family stores (Kroger, Ralphs, Fred Meyer, King Soopers, Smith’s, Fry’s, Harris Teeter, QFC, and others). <b>Cheapest option</b> picks the lowest-cost relevant product, usually the store brand. <b>Best match</b> takes the top search result.'
+    : 'Live store prices are off, so prices are typical US estimates. Add free Kroger API keys to <code>.env</code> to turn on real prices (see README).';
+}
+
+async function findStores(params) {
+  try {
+    state.stores = await api('/api/stores?' + new URLSearchParams(params));
+    state.store = state.stores[0]?.id || '';
+    if (!state.stores.length) toast('No Kroger-family stores found nearby');
+    save(); renderStores();
+  } catch (e) { toast(e.message); }
+}
+$('#find-stores').addEventListener('click', () => {
+  state.zip = $('#zip').value.trim();
+  findStores({ zip: state.zip });
+});
+$('#zip').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#find-stores').click(); });
+$('#geo').addEventListener('click', () => {
+  if (!navigator.geolocation) return toast('Location not available in this browser');
+  navigator.geolocation.getCurrentPosition(
+    (pos) => findStores({ lat: pos.coords.latitude.toFixed(4), lon: pos.coords.longitude.toFixed(4) }),
+    () => toast('Could not get your location; enter a ZIP instead'),
+  );
+});
+$('#store').addEventListener('change', (e) => { state.store = e.target.value; state.list = null; save(); });
+$('#price-mode').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  state.priceMode = b.dataset.mode; state.list = null; save(); renderStores();
+});
+$('#get-prices').addEventListener('click', buildList);
+
+async function buildList() {
+  if (!state.plan) { $('#groceries').innerHTML = '<p class="muted">Build a week plan first.</p>'; return; }
+  const btn = $('#get-prices');
+  btn.disabled = true; btn.textContent = state.store ? 'Checking store prices…' : 'Building…';
+  try {
+    state.list = await api('/api/shopping-list', {
+      method: 'POST',
+      body: JSON.stringify({ plan: state.plan, locationId: state.store || null, mode: state.priceMode }),
+    });
+    // Pantry staples start ticked as "already have".
+    for (const it of state.list.items) if (it.pantry && !(it.key in state.have)) state.have[it.key] = true;
+    save();
+    renderList();
+    renderSummary();
+  } catch (e) { toast(e.message); } finally {
+    btn.disabled = false; btn.textContent = 'Build grocery list';
+  }
+}
+
+function listTotal() {
+  return state.list.items.reduce((s, i) => s + (state.have[i.key] ? 0 : i.price), 0);
+}
+
+function renderList() {
+  const list = state.list;
+  if (!list) return;
+  const groups = new Map();
+  for (const it of list.items) {
+    if (!groups.has(it.aisle)) groups.set(it.aisle, []);
+    groups.get(it.aisle).push(it);
+  }
+  const total = listTotal();
+  const store = state.stores.find((s) => s.id === state.store);
+  $('#groceries').innerHTML = `
+    <div class="panel total-bar">
+      <div>
+        <div class="small muted">${list.source === 'kroger' ? `Live prices at ${esc(store?.name || 'your store')} · ${list.liveCount}/${list.items.length} items matched` : 'Estimated prices'}</div>
+        <span class="summary big ${total > state.budget ? 'over' : 'under'}" style="all:unset;font-size:24px;font-weight:700;color:${total > state.budget ? 'var(--bad)' : 'var(--accent)'}">${money(total)}</span>
+        <span class="muted"> of $${state.budget} budget · ${list.items.filter((i) => !state.have[i.key]).length} items to buy</span>
+      </div>
+      <div class="row" style="margin:0">
+        <button id="copy-list">Copy list</button>
+        <button id="print-list">Print</button>
+      </div>
+    </div>
+    <div class="panel">
+      ${[...groups].map(([aisle, items]) => `
+        <div class="aisle"><h3>${esc(aisle)}</h3>
+          ${items.map((it) => itemHtml(it)).join('')}
+        </div>`).join('')}
+    </div>`;
+  $('#copy-list').onclick = copyList;
+  $('#print-list').onclick = () => window.print();
+}
+
+function itemHtml(it) {
+  const have = !!state.have[it.key];
+  const p = it.product;
+  return `
+  <label class="item ${have ? 'have' : ''}">
+    <input type="checkbox" data-have="${esc(it.key)}" ${have ? 'checked' : ''} title="Already have it">
+    <div>
+      <div class="iname">${esc(it.name)} <span class="muted small">need ${esc(it.amount)}</span></div>
+      <div class="sub">
+        ${p ? `Buy ${p.soldBy === 'WEIGHT' ? esc(p.size) : `${it.packages} × ${esc(p.size || '')}`}: <a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.brand ? `${p.brand} · ` : '')}${esc(p.description)}</a>`
+          : `Buy ${it.packages}${it.packageLabel ? ` × ${esc(it.packageLabel)}` : ''}`}
+        ${it.pantry ? ' · pantry staple' : ''}
+        ${it.note ? ` · <span title="${esc(it.note)}">${esc(it.note.length > 60 ? 'price is an estimate' : it.note)}</span>` : ''}
+      </div>
+      <div class="sub">For: ${esc(it.usedIn.slice(0, 4).join(', '))}${it.usedIn.length > 4 ? ` +${it.usedIn.length - 4} more` : ''}</div>
+    </div>
+    <div class="price">${money(it.price)}
+      <span class="badge ${it.priceSource === 'live' ? 'live' : ''}">${it.priceSource === 'live' ? 'live' : 'est.'}</span>
+      ${p?.onSale ? `<div><span class="badge sale">sale, reg ${money(p.regularPrice)}</span></div>` : ''}
+    </div>
+  </label>`;
+}
+
+$('#groceries').addEventListener('change', (e) => {
+  const k = e.target.dataset.have;
+  if (k === undefined) return;
+  state.have[k] = e.target.checked;
+  save();
+  renderList();
+});
+
+function copyList() {
+  const lines = [];
+  let aisle = '';
+  for (const it of state.list.items) {
+    if (state.have[it.key]) continue;
+    if (it.aisle !== aisle) { aisle = it.aisle; lines.push('', aisle.toUpperCase()); }
+    const what = it.product ? `${it.product.brand ? it.product.brand + ' ' : ''}${it.product.description} (${it.product.size})` : it.name;
+    lines.push(`☐ ${it.packages > 1 && !it.product?.soldBy?.includes('WEIGHT') ? it.packages + ' × ' : ''}${what} ${money(it.price)}`);
+  }
+  lines.push('', `TOTAL ≈ ${money(listTotal())}`);
+  navigator.clipboard.writeText(lines.join('\n').trim()).then(() => toast('Grocery list copied'), () => toast('Copy failed'));
+}
+
+// ------------------------------------------------------------------ TikTok import
+
+$('#tt-go').addEventListener('click', () => {
+  const url = $('#tt-url').value.trim();
+  if (!url) return toast('Paste a TikTok link first');
+  startImport(api('/api/tiktok', { method: 'POST', body: JSON.stringify({ url, text: $('#tt-text').value.trim() || undefined }) }));
+});
+$('#tt-url').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#tt-go').click(); });
+$('#tt-text-go').addEventListener('click', () => {
+  const text = $('#tt-text').value.trim();
+  if (!text) return toast('Paste some text first');
+  startImport(api('/api/tiktok', { method: 'POST', body: JSON.stringify({ text }) }));
+});
+$('#tt-file').addEventListener('change', (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  const text = $('#tt-text').value.trim();
+  startImport(api('/api/tiktok/upload' + (text ? `?text=${encodeURIComponent(text.slice(0, 1500))}` : ''), { method: 'POST', body: f, headers: { 'Content-Type': f.type || 'video/mp4' } }));
+  e.target.value = '';
+});
+
+let importedRecipe = null;
+
+async function startImport(promise) {
+  if (!config.claude) toast('Heads up: ANTHROPIC_API_KEY is not set on the server, so the import will fail at the Claude step.');
+  $('#tt-result').innerHTML = '';
+  $('#tt-progress').innerHTML = '<div class="panel"><ul class="steps-live"><li class="running">Starting…</li></ul></div>';
+  $$('#tt-go, #tt-text-go').forEach((b) => (b.disabled = true));
+  try {
+    const { id } = await promise;
+    for (;;) {
+      await new Promise((r) => setTimeout(r, 1200));
+      const job = await api(`/api/tiktok/${id}`);
+      $('#tt-progress').innerHTML = `<div class="panel"><ul class="steps-live">${job.steps.map((s) => `<li class="${s.state}">${esc(s.text)}</li>`).join('')}</ul>
+        ${job.error ? `<p class="error">${esc(job.error)}</p>` : ''}</div>`;
+      if (job.status === 'done') { importedRecipe = job.recipe; renderImported(); break; }
+      if (job.status === 'error') break;
+    }
+  } catch (e) {
+    $('#tt-progress').innerHTML = `<div class="panel"><p class="error">${esc(e.message)}</p></div>`;
+  } finally {
+    $$('#tt-go, #tt-text-go').forEach((b) => (b.disabled = false));
+  }
+}
+
+function renderImported() {
+  const r = importedRecipe;
+  r.nutrition = recipeNutrition(r);
+  const n = r.nutrition;
+  $('#tt-result').innerHTML = `
+    <div class="panel">
+      <div class="row" style="margin-top:0"><input id="tt-name" value="${esc(r.name)}" style="flex:1;font-size:18px;font-weight:600" aria-label="Recipe name"></div>
+      <p class="muted">${esc(r.description || '')}</p>
+      <div class="checks" id="tt-meals">${MEALS.map((m) => `<label class="inline"><input type="checkbox" value="${m}" ${r.meals.includes(m) ? 'checked' : ''}> ${cap(m)}</label>`).join('')}</div>
+      <div class="macro-line"><strong>Per serving</strong> (video makes ${r.servingsInVideo}):
+        <span class="chip">${r0(n.kcal)} kcal</span><span class="chip">${r0(n.p)}g P</span><span class="chip">${r0(n.c)}g C</span><span class="chip">${r0(n.f)}g F</span><span class="chip">≈ ${money(n.cost)}</span></div>
+      <p class="small muted">Read from: ${(r.sourcesUsed || []).join(', ') || 'n/a'}. Check the amounts, then edit any grams before saving. Ingredients marked ✓ use the app's nutrition and price data.</p>
+      <table class="edit-table">
+        <thead><tr><th>Ingredient</th><th>In video</th><th class="num">g / serving</th></tr></thead>
+        <tbody>${r.ingredients.map((l, i) => `<tr>
+          <td>${l.id ? '✓ ' : ''}${esc(ingredientName(l))}</td>
+          <td class="muted">${esc(l.quantity || '')}</td>
+          <td class="num"><input class="g" type="number" min="0" step="1" value="${r0(l.g)}" data-i="${i}"></td></tr>`).join('')}</tbody>
+      </table>
+      <h3>Steps</h3>
+      <ol class="steps">${r.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>
+      ${r.notes ? `<p class="small"><strong>Notes:</strong> ${esc(r.notes)}</p>` : ''}
+      ${r.uncertainties?.length ? `<div class="note"><strong>Claude had to estimate:</strong> ${r.uncertainties.map(esc).join(' · ')}</div>` : ''}
+      <div class="actions"><button class="primary" id="tt-save">Save to my recipes</button>
+        <span class="small muted">Saved recipes are used when you build your week, and you can pick them in any matching meal slot.</span></div>
+    </div>`;
+  $$('#tt-result input.g').forEach((inp) => inp.addEventListener('change', () => {
+    const line = r.ingredients[+inp.dataset.i];
+    const newG = Math.max(0, +inp.value || 0);
+    if (!line.id && line.g > 0) { // scale the per-line macros Claude estimated
+      const k = newG / line.g;
+      for (const f of ['kcal', 'p', 'c', 'f', 'estPrice']) line[f] = (line[f] || 0) * k;
+    }
+    line.g = newG;
+    renderImported();
+  }));
+  $('#tt-save').onclick = async () => {
+    r.name = $('#tt-name').value.trim() || r.name;
+    r.meals = $$('#tt-meals input:checked').map((i) => i.value);
+    if (!r.meals.length) return toast('Pick at least one meal type');
+    const { nutrition, ...clean } = r;
+    try {
+      await api('/api/recipes', { method: 'POST', body: JSON.stringify({ recipe: clean }) });
+      await loadRecipes();
+      if (state.plan) renderPlan();
+      toast(`Saved “${r.name}”. It's now in your recipe options.`);
+      $('#tt-result').innerHTML = '';
+      $('#tt-progress').innerHTML = '';
+      $('#tt-url').value = '';
+    } catch (e) { toast(e.message); }
+  };
+}
+
+// ------------------------------------------------------------------ boot
+
+(async function init() {
+  renderPeople();
+  renderBudget();
+  renderOptions();
+  renderStores();
+  try {
+    [config] = await Promise.all([api('/api/config'), loadRecipes()]);
+  } catch (e) {
+    toast('Could not reach the server: ' + e.message);
+    return;
+  }
+  renderStores();
+  if (state.plan) {
+    $('#setup').open = false;
+    $('#build').textContent = 'Rebuild my week';
+    renderPlan();
+    if (state.list) renderList();
+  }
+})();
