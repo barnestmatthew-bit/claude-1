@@ -2,14 +2,22 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Meal Planner for Two</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🥗</text></svg>">
+  <meta name="theme-color" content="#2f7d5b">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Meals">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" href="/icons/favicon.png">
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
   <header class="topbar">
     <div class="brand">🥗 <span>Meal Planner for Two</span></div>
+    <button id="phone" class="ghost phone-btn" title="Open on your phone">📱 Use on phone</button>
     <nav class="tabs" role="tablist">
       <button role="tab" data-tab="plan" class="active">Week plan</button>
       <button role="tab" data-tab="groceries">Groceries</button>
@@ -105,9 +113,11 @@
         <p class="muted">Paste a link. The app downloads the video, reads the caption, transcribes the voiceover, and reads any on-screen text. It then writes it up as a recipe with amounts and macros, which you can add to your meal plan. Everything runs on your computer.</p>
         <p class="small" id="engine-status"></p>
         <div class="row">
-          <input id="tt-url" type="url" placeholder="https://www.tiktok.com/@creator/video/…" aria-label="TikTok link">
+          <input id="tt-url" type="url" inputmode="url" placeholder="https://www.tiktok.com/@creator/video/…" aria-label="TikTok link">
+          <button id="tt-paste" class="hidden">Paste</button>
           <button class="primary" id="tt-go">Convert</button>
         </div>
+        <p class="small muted">On your phone: in TikTok tap <b>Share → Copy link</b>, then paste it here. Or set up one-tap sharing under <a href="#" id="share-help">📱 Use on phone</a>.</p>
         <details class="more">
           <summary>Link not working? Upload the video or paste the caption</summary>
           <div class="row">

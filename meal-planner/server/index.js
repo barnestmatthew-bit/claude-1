@@ -7,7 +7,8 @@
 
 import http from 'node:http';
 import { readFile, writeFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { tmpdir, networkInterfaces, hostname } from 'node:os';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,8 +25,11 @@ const { parseSize } = await import('./stores/pricing.js');
 const { INGREDIENTS } = await import('../lib/ingredients.js');
 const { ocrAvailable, ocrImage } = await import('./recipe/ocr.js');
 const tiktok = await import('./tiktok.js');
+const QR = (await import('qrcode')).default;
 
 const PORT = +process.env.PORT || 3000;
+const HOST = process.env.HOST || '0.0.0.0'; // all interfaces, so your phone can connect over Wi-Fi
+const PASSWORD = process.env.APP_PASSWORD || '';
 const USER_RECIPES = path.join(ROOT, 'data', 'user-recipes.json');
 const MAX_JSON = 2 * 1024 * 1024;
 const MAX_VIDEO = 300 * 1024 * 1024;
@@ -52,7 +56,7 @@ function validRecipe(r) {
 
 // ------------------------------------------------------------------ http helpers
 
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
 
 function send(res, status, body, type = 'application/json') {
   res.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store' });
@@ -92,11 +96,88 @@ async function serveStatic(res, urlPath) {
 
 // ------------------------------------------------------------------ routes
 
+// ------------------------------------------------------------------ phone access
+
+/** Addresses your phone can use to reach this computer on the same Wi-Fi. */
+function lanUrls() {
+  const urls = [];
+  for (const [name, addrs] of Object.entries(networkInterfaces())) {
+    for (const a of addrs || []) {
+      if (a.family !== 'IPv4' || a.internal) continue;
+      if (/^(docker|br-|veth|utun|awdl|llw|bridge)/.test(name)) continue;
+      urls.push(`http://${a.address}:${PORT}`);
+    }
+  }
+  return urls;
+}
+
+function bonjourUrl() {
+  const h = hostname().replace(/\.local$/, '');
+  return process.platform === 'darwin' ? `http://${h}.local:${PORT}` : null;
+}
+
+// Optional password (APP_PASSWORD) so others on your Wi-Fi can't use the app.
+const authToken = () => createHmac('sha256', PASSWORD).update('meal-planner-auth-v1').digest('hex');
+
+function isAuthed(req) {
+  if (!PASSWORD) return true;
+  const m = (req.headers.cookie || '').match(/(?:^|;\s*)mp_auth=([a-f0-9]{64})/);
+  if (!m) return false;
+  const a = Buffer.from(m[1]);
+  const b = Buffer.from(authToken());
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+const LOGIN_PAGE = (error) => `<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Meal Planner</title>
+<meta name="theme-color" content="#2f7d5b"><link rel="apple-touch-icon" href="/icons/apple-touch-icon.png"><link rel="manifest" href="/manifest.webmanifest">
+<style>:root{color-scheme:light dark}body{margin:0;min-height:100vh;display:grid;place-items:center;font:16px system-ui,sans-serif;background:#f6f5f1;color:#1d2320}
+@media (prefers-color-scheme:dark){body{background:#141716;color:#e8ece9}form{background:#1d2220!important;border-color:#2e3532!important}}
+form{background:#fff;border:1px solid #e3e1da;border-radius:14px;padding:24px;width:min(340px,calc(100vw - 32px));display:grid;gap:12px}
+input,button{font:inherit;padding:12px;border-radius:10px;border:1px solid #ccc}button{background:#2f7d5b;color:#fff;border:0;font-weight:600}
+.err{color:#b23b3b;font-size:14px}</style></head><body>
+<form method="post" action="/login"><div style="font-size:22px;font-weight:700">🥗 Meal Planner</div>
+<input type="password" name="password" placeholder="Password" autofocus autocomplete="current-password">
+${error ? '<div class="err">Wrong password</div>' : ''}<button>Open</button></form></body></html>`;
+
+async function handleLogin(req, res) {
+  const body = new URLSearchParams((await readBody(req, 4096)).toString());
+  const given = Buffer.from(body.get('password') || '');
+  const want = Buffer.from(PASSWORD);
+  if (given.length === want.length && timingSafeEqual(given, want)) {
+    res.writeHead(303, { Location: '/', 'Set-Cookie': `mp_auth=${authToken()}; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000` });
+    return res.end();
+  }
+  send(res, 401, LOGIN_PAGE(true), 'text/html; charset=utf-8');
+}
+
 async function handle(req, res) {
   const url = new URL(req.url, `http://${req.headers.host}`);
   const p = url.pathname;
 
+  if (PASSWORD) {
+    if (p === '/login' && req.method === 'POST') return handleLogin(req, res);
+    const publicFile = p === '/manifest.webmanifest' || p.startsWith('/icons/');
+    if (!publicFile && !isAuthed(req)) {
+      return p.startsWith('/api/') ? send(res, 401, { error: 'Not signed in' }) : send(res, 200, LOGIN_PAGE(false), 'text/html; charset=utf-8');
+    }
+  }
+
+  // Android share sheet / iPhone Shortcut: /share?url=… opens the app and imports it.
+  if (p === '/share') {
+    const shared = [url.searchParams.get('url'), url.searchParams.get('text'), url.searchParams.get('title')].filter(Boolean).join(' ');
+    const link = shared.match(/https?:\/\/\S*tiktok\.com\S*/i)?.[0] || '';
+    res.writeHead(303, { Location: '/?import=' + encodeURIComponent(link || shared) + '#import' });
+    return res.end();
+  }
+
   if (!p.startsWith('/api/')) return serveStatic(res, p);
+
+  if (p === '/api/phone' && req.method === 'GET') {
+    const best = bonjourUrl() || lanUrls()[0] || `http://localhost:${PORT}`;
+    return send(res, 200, { url: best, urls: [bonjourUrl(), ...lanUrls()].filter(Boolean), qr: await QR.toString(best, { type: 'svg', margin: 1 }), password: !!PASSWORD });
+  }
+
 
   if (p === '/api/config' && req.method === 'GET') {
     const engine = await tiktok.pickEngine();
@@ -218,8 +299,15 @@ const server = http.createServer((req, res) => {
   });
 });
 
-server.listen(PORT, async () => {
-  console.log(`Meal planner running at http://localhost:${PORT}`);
+server.listen(PORT, HOST, async () => {
+  console.log(`\n  Meal planner running at http://localhost:${PORT}`);
+  const urls = [bonjourUrl(), ...lanUrls()].filter(Boolean);
+  if (HOST === '0.0.0.0' && urls.length) {
+    console.log('\n  📱 On your phone (same Wi-Fi), open:');
+    for (const u of urls) console.log(`     ${u}`);
+    console.log('\n' + (await QR.toString(urls[0], { type: 'terminal', small: true })).replace(/^/gm, '     '));
+    if (!PASSWORD) console.log('  Tip: set APP_PASSWORD in .env so others on your Wi-Fi can\'t open it.\n');
+  }
   console.log(`  Recipe engine: ${(await tiktok.pickEngine()).label}`);
   console.log(`  On-screen text / receipts (OCR): ${(await ocrAvailable()) ? 'on' : 'off (install Tesseract)'}`);
   console.log(`  Stores: ${stores.providerList().map((x) => `${x.label}${x.available ? '' : ' (off)'}`).join(', ')} + your price book`);

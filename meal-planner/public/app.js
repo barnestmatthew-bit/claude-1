@@ -64,6 +64,7 @@ async function api(path, opts = {}) {
     ...opts,
     headers: opts.body && typeof opts.body === 'string' ? { 'Content-Type': 'application/json' } : opts.headers,
   });
+  if (res.status === 401) { location.reload(); throw new Error('Please sign in'); }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
   return data;
@@ -813,6 +814,74 @@ function renderImported() {
   };
 }
 
+// ------------------------------------------------------------------ phone
+
+async function openPhone() {
+  let info;
+  try { info = await api('/api/phone'); } catch (e) { return toast(e.message); }
+  const isIOS = /iPhone|iPad/.test(navigator.userAgent);
+  const shareUrl = `${info.url}/share?url=`;
+  $('#modal-body').innerHTML = `
+    <div class="modal-head"><h2>Use it on your phone</h2><button onclick="this.closest('dialog').close()" aria-label="Close">✕</button></div>
+    <div class="phone-box">
+      <div>${info.qr}</div>
+      <div>
+        <p><strong>1. Open it.</strong> With your phone on the same Wi-Fi as this computer, scan the code with the camera, or type:</p>
+        <p>${info.urls.map((u) => `<code>${esc(u)}</code>`).join('<br>')}</p>
+        <p class="small muted">If one address doesn't load, try the next. On a Mac, click <b>Allow</b> if macOS asks whether “node” may accept incoming connections.${info.password ? '' : ' Set <code>APP_PASSWORD</code> in <code>.env</code> to keep others on your Wi-Fi out.'}</p>
+      </div>
+    </div>
+    <h3>2. Add it to your home screen</h3>
+    <ul class="steps-plain">
+      <li><b>iPhone (Safari):</b> tap Share <span aria-hidden="true">⎙</span> → <b>Add to Home Screen</b>. It then opens full-screen like an app.</li>
+      <li><b>Android (Chrome):</b> tap ⋮ → <b>Add to Home screen</b> (or <b>Install app</b>).</li>
+    </ul>
+    <h3>3. Send TikToks straight to it</h3>
+    <ul class="steps-plain">
+      <li><b>Android:</b> once it's installed over HTTPS (see “Away from home”), “Meals” appears in TikTok's <b>Share → More</b> menu.</li>
+      <li><b>iPhone:</b> make a one-time Shortcut. In the Shortcuts app: <b>+</b> → <b>Add Action</b> → <b>URL</b> and enter <code>${esc(shareUrl)}</code>. Then add <b>Shortcut Input</b> right after it (tap the end of the URL → <b>Select Variable</b> → Shortcut Input). Add the action <b>Open URLs</b>. In the shortcut's settings (ⓘ) turn on <b>Show in Share Sheet</b> and name it “Add to Meals”. In TikTok: <b>Share → More → Add to Meals</b>.</li>
+    </ul>
+    <h3>Away from home</h3>
+    <p class="small">The app runs on this computer, so your phone needs to reach it. On your home Wi-Fi it just works. To reach it from anywhere, privately and for free, install <a href="https://tailscale.com/download" target="_blank" rel="noopener">Tailscale</a> on this computer and your phone (same account). Then run <code>tailscale serve --bg ${location.port || 3000}</code> on this computer and open the <code>https://…ts.net</code> address it prints. Over HTTPS, the app also keeps working offline in the store and can use your location to find stores.</p>
+    <p class="small muted">Keep this computer awake while you use it from your phone (for example, run <code>caffeinate -s npm start</code> on a Mac).</p>`;
+  $('#modal').showModal();
+}
+$('#phone').addEventListener('click', openPhone);
+$('#share-help').addEventListener('click', (e) => { e.preventDefault(); openPhone(); });
+
+// Links shared from TikTok (Android share sheet / iPhone Shortcut) arrive as /?import=…
+function handleSharedLink() {
+  const params = new URLSearchParams(location.search);
+  const shared = params.get('import');
+  if (location.hash === '#import' || shared !== null) showTab('import');
+  if (shared !== null) {
+    history.replaceState(null, '', '/');
+    const link = shared.match(/https?:\/\/\S+/)?.[0];
+    if (link) {
+      $('#tt-url').value = link;
+      $('#tt-go').click();
+    } else if (shared.trim()) {
+      $('#tt-text').value = shared;
+      $('.more').open = true;
+    }
+  }
+}
+
+if (navigator.clipboard?.readText) {
+  $('#tt-paste').classList.remove('hidden');
+  $('#tt-paste').addEventListener('click', async () => {
+    try {
+      const t = await navigator.clipboard.readText();
+      const link = t.match(/https?:\/\/\S+/)?.[0];
+      if (!link) return toast('No link on the clipboard');
+      $('#tt-url').value = link;
+      $('#tt-go').click();
+    } catch { toast('Paste the link into the box instead'); }
+  });
+}
+
+if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('/sw.js').catch(() => {});
+
 function renderEngine() {
   const tips = {
     parser: 'Works offline, and works best when the caption or on-screen text lists amounts. For videos where amounts are only spoken loosely, install <a href="https://ollama.com" target="_blank" rel="noopener">Ollama</a> and run <code>ollama pull qwen2.5:7b</code>, and the app will use that free local AI automatically.',
@@ -837,6 +906,7 @@ function renderEngine() {
   }
   renderStores();
   renderEngine();
+  handleSharedLink();
   if (state.plan) {
     $('#setup').open = false;
     $('#build').textContent = 'Rebuild my week';

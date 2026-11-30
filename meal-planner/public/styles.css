@@ -44,6 +44,7 @@ button:disabled { opacity: .55; cursor: progress; }
 
 .topbar { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: center; padding: 10px 20px; background: var(--panel); border-bottom: 1px solid var(--line); }
 .brand { font-weight: 700; font-size: 17px; }
+.phone-btn { margin-left: auto; }
 .tabs { display: flex; gap: 4px; overflow-x: auto; }
 .tabs button { border: 0; background: none; padding: 8px 12px; border-radius: 8px; color: var(--muted); white-space: nowrap; }
 .tabs button.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
@@ -178,11 +179,40 @@ ol.steps li { margin-bottom: 6px; }
 #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(20px); background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 10px; opacity: 0; transition: .2s; pointer-events: none; max-width: calc(100vw - 32px); }
 #toast.show { opacity: 1; transform: translateX(-50%); }
 
-@media (max-width: 600px) {
-  .topbar { padding: 8px 12px; }
-  main { padding: 14px 12px 60px; }
-  .summary { top: 96px; }
+/* ---- phone ---- */
+.phone-box { display: grid; grid-template-columns: 220px 1fr; gap: 20px; align-items: start; }
+.phone-box svg { width: 100%; height: auto; background: #fff; border-radius: 10px; padding: 8px; }
+.phone-box code { word-break: break-all; }
+.steps-plain { padding-left: 20px; margin: 6px 0 12px; }
+.steps-plain li { margin-bottom: 4px; }
+
+@media (max-width: 700px) {
+  body { font-size: 16px; }
+  .topbar { padding: calc(8px + env(safe-area-inset-top)) 14px 8px; }
+  .phone-btn { display: none; }
+  /* Tabs become a bottom bar, like a native app */
+  .tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; background: var(--panel); border-top: 1px solid var(--line);
+    padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); justify-content: space-around; gap: 0; }
+  .tabs button { flex: 1; padding: 8px 2px; font-size: 13px; border-radius: 10px; }
+  main { padding: 12px 12px calc(90px + env(safe-area-inset-bottom)); }
+  .summary { position: static; padding: 10px 12px; gap: 6px 16px; }
+  .summary .big { font-size: 18px; }
+  input, select, button { min-height: 44px; }
+  input, select, textarea { font-size: 16px; } /* stops iOS zooming into fields */
+  .presets button, .tabs button, .view, .price .edit, .badge { min-height: 0; }
+  .day { padding: 10px; }
+  .day-meals { grid-template-columns: 1fr; }
+  .slot select { font-size: 15px; }
+  .item { grid-template-columns: 28px 1fr auto; padding: 10px 2px; }
+  .item input[type=checkbox] { width: 22px; height: 22px; min-height: 0; }
+  .phone-box { grid-template-columns: 1fr; }
+  dialog { max-width: 100vw; margin: auto 0 0; border-radius: 16px 16px 0 0; }
+  #modal-body { max-height: 88vh; padding-bottom: calc(18px + env(safe-area-inset-bottom)); }
+  #toast { bottom: calc(80px + env(safe-area-inset-bottom)); }
+  table { font-size: 13px; }
+  th, td { padding: 6px 4px; }
 }
+@media (display-mode: standalone) { .phone-btn { display: none; } }
 @media print {
   .topbar, .panel, .tabs, #week-summary, input[type=checkbox] { display: none !important; }
   .tab { display: none !important; }

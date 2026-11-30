@@ -28,6 +28,17 @@ Also install **ffmpeg** and **Tesseract OCR**, which read video frames and recei
 
 Everything else is optional; see `.env.example`.
 
+## On your phone
+
+Start the app on your computer with `npm run start:mac`, which also keeps your Mac awake. The terminal prints a link and a QR code. With your phone on the **same Wi-Fi**, scan the QR code with the camera and the app opens. The **📱 Use on phone** button in the app shows the same code. On first launch, macOS may ask whether "node" can accept incoming connections: click **Allow**.
+
+- **Install it like an app.** iPhone: in Safari tap Share → **Add to Home Screen**. Android: Chrome ⋮ → **Add to Home screen**. It opens full-screen, with tabs along the bottom.
+- **Keep others out.** Set `APP_PASSWORD=…` in `.env`. Each phone asks for it once.
+- **Share TikToks straight to it.** On iPhone, make a one-time Shortcut ("Add to Meals") that opens `http://<your-mac>.local:3000/share?url=` + the shared link; step-by-step instructions are under 📱 Use on phone. On Android, the app shows up in the share menu once it's installed over HTTPS (next point).
+- **Away from home.** Install [Tailscale](https://tailscale.com/download) (free) on the Mac and the phone, signed in to the same account, then run `tailscale serve --bg 3000` on the Mac. Open the `https://<mac-name>.<tailnet>.ts.net` address it prints on your phone, from anywhere. Over HTTPS, the app also remembers your last plan and grocery list when you lose signal in the store, can use your location to find stores, and gets the Android share target.
+
+Your phone needs the Mac to be awake and running the app. Recipes, prices and plans are stored on the Mac.
+
 ## Recipe maker (no API key)
 
 The import screen tells you which engine it's using. It picks the best one available:
