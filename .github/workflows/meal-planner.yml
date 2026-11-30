@@ -1,0 +1,33 @@
+# Checks for the meal planner: runs on every push and pull request that touches it.
+name: Meal planner checks
+
+on:
+  push:
+    paths: ['meal-planner/**', '.github/workflows/meal-planner.yml']
+  pull_request:
+    paths: ['meal-planner/**', '.github/workflows/meal-planner.yml']
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: Tests (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['24', '26']
+    defaults:
+      run:
+        working-directory: meal-planner
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+          cache-dependency-path: meal-planner/package-lock.json
+      - run: npm ci
+      - name: Syntax check (server and browser code)
+        run: for f in server/*.js server/*/*.js lib/*.js public/*.js; do node --check "$f" || exit 1; done
+      - name: Tests (planner, remix, recipe book, chef checks, imports, stores)
+        run: npm test

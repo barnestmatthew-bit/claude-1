@@ -341,7 +341,9 @@ async function handle(req, res) {
       const id = Object.keys(INGREDIENTS).find((k) => INGREDIENTS[k].name === n) || null;
       return { id, name: String(n).slice(0, 60) };
     });
-    const job = tiktok.startInvent({ userId: uid, meal, items: clean, pantry: staples, people: Math.max(1, Math.min(8, +people || 2)), vegetarian: !!vegetarian, mealKcal: Math.max(0, Math.min(3000, +mealKcal || 0)) });
+    // Don't hand back the same book dish as the last couple of creations for this meal.
+    const avoid = db.recipes.list(uid).filter((r) => r.source?.bookDish && r.meals?.includes(meal)).slice(-2).map((r) => r.source.bookDish);
+    const job = tiktok.startInvent({ userId: uid, meal, items: clean, pantry: staples, people: Math.max(1, Math.min(8, +people || 2)), vegetarian: !!vegetarian, mealKcal: Math.max(0, Math.min(3000, +mealKcal || 0)), avoid });
     db.events.track(me, 'remix_create', { meal });
     return send(res, 202, { id: job.id });
   }

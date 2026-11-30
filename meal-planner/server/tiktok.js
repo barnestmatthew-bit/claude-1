@@ -23,7 +23,8 @@ import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import { RecipeSchema, SYSTEM, sourcesText, finalize } from './recipe/schema.js';
 import { parseRecipe } from './recipe/parser.js';
 import { ocrFrames, ocrAvailable } from './recipe/ocr.js';
-import { ollamaModel, ollamaRecipe, ollamaInvent } from './recipe/ollama.js';
+import { ollamaModel, ollamaRecipe, chat as ollamaChat } from './recipe/ollama.js';
+import { createMeal } from './recipe/chef.js';
 import { INGREDIENTS } from '../lib/ingredients.js';
 import { db as sql, DATA_DIR } from './db.js';
 
@@ -74,45 +75,35 @@ export async function startImport({ userId, url, videoBuffer, extraText }) {
 }
 
 /** Queue a brand-new recipe made from what's in the kitchen (remix). Same queue and limits as imports. */
-export function startInvent({ userId, meal, items, pantry, people, vegetarian, mealKcal }) {
+export function startInvent({ userId, meal, items, pantry, people, vegetarian, mealKcal, avoid = [] }) {
   const id = randomUUID();
-  const input = { kind: 'invent', meal, items, pantry, people, vegetarian, mealKcal };
+  const input = { kind: 'invent', meal, items, pantry, people, vegetarian, mealKcal, avoid };
   sql.prepare('INSERT INTO jobs (id, user_id, status, input, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
     .run(id, userId, 'queued', JSON.stringify(input), Date.now(), Date.now());
   pump();
   return { id };
 }
 
-async function runInvent(job, { meal, items, pantry, people, vegetarian, mealKcal }) {
+async function runInvent(job, { meal, items, pantry, people, vegetarian, mealKcal, avoid = [] }) {
   step(job, `Looking at ${items.length} things in your kitchen`);
-  const engine = await pickEngine();
-  if (engine.name !== 'ollama') throw new Error('Creating new recipes needs the local AI (Ollama) running on the computer.');
-  step(job, `Creating a ${meal} with ${engine.model} (local AI, can take a minute or two)`, 'running');
-  let raw = finalize(await ollamaInvent(engine.model, { meal, items, pantry, people, vegetarian }));
-  // Keep only what was actually in the kitchen (plus zero-calorie seasonings), whatever the model did.
-  const allowed = new Set(items.map((i) => i.id).filter(Boolean));
-  const allowedNames = items.filter((i) => !i.id).map((i) => i.name.toLowerCase());
-  const pantryIds = new Set(pantry.map((p) => p.id).filter(Boolean));
-  raw.ingredients = raw.ingredients.filter((i) =>
-    (i.matchId !== 'none' && (allowed.has(i.matchId) || pantryIds.has(i.matchId))) ||
-    (i.matchId === 'none' && (i.kcal < 15 || allowedNames.some((n) => n.includes(i.name.toLowerCase()) || i.name.toLowerCase().includes(n)))));
-  // Small local models sometimes toss fruit or sweets into savoury dishes; take them out of lunch and dinner.
-  if (meal === 'lunch' || meal === 'dinner') {
-    const SWEET = new Set(['banana', 'apple', 'berries', 'blueberries', 'granola', 'protein_powder', 'maple_syrup', 'dark_chocolate', 'chia_seeds', 'rice_cakes', 'oats', 'almond_milk']);
-    raw.ingredients = raw.ingredients.filter((i) => !SWEET.has(i.matchId) && !/\b(berr(y|ies)|apple|banana|jam|jelly|chocolate|granola|syrup)\b/i.test(i.name));
-    raw.name = raw.name.replace(/\s+(?:with|and|&)\s+(?:(?!\s(?:with|and|&)\s).)*\b(?:berr(?:y|ies)|apples?|bananas?|chocolate)\b.*$/i, '').trim() || raw.name;
-  }
-  if (raw.ingredients.filter((i) => i.kcal >= 15).length < 2) throw new Error("Couldn't make a sensible recipe from what's left. Try a swap or a library recipe instead.");
-  raw.engine = engine.label;
-  // One serving ≈ an average person's share of this meal, so the planner can portion it sensibly
-  // (models often write the whole pot as one serving).
+  // The chef works from the recipe book; the local AI (if running) picks, names and writes it up.
+  const model = await ollamaModel();
+  const ask = model ? (system, user, schema) => ollamaChat(model, system, user, 0.6, schema) : null;
+  const { recipe: raw, used, rejected, dish } = await createMeal({
+    meal, items, pantry, people, vegetarian, avoid, ask,
+    onStep: (text) => step(job, text),
+  });
+  step(job, model ? `The AI chef (${model}) wrote it up${used.length ? `: kept its ${used.join(', ')}` : ''}${rejected.length ? `; used the book for the rest (${rejected.join('; ')})` : ''}` : 'Cooked straight from the recipe book (local AI not running)');
+  raw.engine = model ? `Recipe book + ${model}` : 'Recipe book';
+  finalize(raw);
+  // One serving ≈ an average person's share of this meal, so the planner portions it sensibly.
   const total = raw.ingredients.reduce((s, i) => s + (i.kcal || 0), 0);
   if (mealKcal > 0 && total > 0) raw.servings = Math.max(1, Math.round(total / mealKcal));
   const r = toLibraryRecipe(raw, {});
   r.id = r.id.replace(/^tt-/, 'rx-');
   r.tags = [...new Set(['remix', ...r.tags.filter((t) => t !== 'tiktok'), ...(vegetarian ? ['vegetarian'] : [])])];
   r.meals = [...new Set([meal, ...r.meals])];
-  r.source = { type: 'remix', createdFrom: items.map((i) => i.name).slice(0, 20) };
+  r.source = { type: 'remix', bookDish: dish, createdFrom: items.map((i) => i.name).slice(0, 20) };
   job.recipe = r;
   step(job, `Created: ${r.name}`);
   job.status = 'done';
