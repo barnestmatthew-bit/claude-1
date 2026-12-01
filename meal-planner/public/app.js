@@ -1355,8 +1355,10 @@ function askConsent() {
   $('#modal-body').querySelectorAll('[data-consent]').forEach((b) => b.addEventListener('click', async () => {
     await setConsent(b.dataset.consent === '1');
     $('#modal').close();
+    if (pendingWelcome) { toast(pendingWelcome); pendingWelcome = null; } // shown after the question, not hidden behind it
   }));
 }
+let pendingWelcome = null;
 
 // Links shared from TikTok (Android share sheet / iPhone Shortcut) arrive as /?import=…
 function handleSharedLink() {
@@ -1423,11 +1425,12 @@ function renderEngine() {
     toast('Could not reach the server: ' + e.message);
     return;
   }
-  if (me.adsConsent === null) askConsent();
   if (new URLSearchParams(location.search).get('welcome')) {
     history.replaceState(null, '', '/');
-    toast(`Welcome, ${me.name}! Set your targets, then tap Build my week.`);
+    pendingWelcome = `Welcome, ${me.name}! Set your targets, then tap Build my week.`;
   }
+  if (me.adsConsent === null) askConsent();
+  else if (pendingWelcome) { toast(pendingWelcome); pendingWelcome = null; }
   renderStores();
   renderEngine();
   handleSharedLink();

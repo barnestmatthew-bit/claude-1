@@ -1126,8 +1126,10 @@ function askConsent() {
     if (!b) return;
     try { await setConsent(b.dataset.consent === '1'); } catch (err) { toast(err.message); }
     closeSheet();
+    if (pendingWelcome) { toast(pendingWelcome); pendingWelcome = null; }
   };
 }
+let pendingWelcome = null;
 
 async function openPhone() {
   let info;
@@ -1189,9 +1191,11 @@ if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWor
   drawMe();
   await loadState();
   try { [config] = await Promise.all([api('/api/config'), loadRecipes(), loadBook()]); } catch (e) { toast('Could not reach the kitchen: ' + e.message); return; }
-  if (me.adsConsent === null) askConsent();
-  // TikToks shared from the phone arrive as ?import=…
   const params = new URLSearchParams(location.search);
+  if (params.get('welcome')) pendingWelcome = `Welcome to the kitchen, ${me.name}! Set your targets at the desk, then fire the week.`;
+  if (me.adsConsent === null) askConsent();
+  else if (pendingWelcome) { toast(pendingWelcome); pendingWelcome = null; }
+  // TikToks shared from the phone arrive as ?import=…
   const shared = params.get('import');
   const start = (location.hash || '').slice(1);
   history.replaceState(null, '', '/pass' + location.hash);
