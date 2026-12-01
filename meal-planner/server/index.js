@@ -125,7 +125,7 @@ async function handle(req, res) {
   const p = url.pathname;
 
   if (!auth.sameOrigin(req)) return send(res, 403, { error: 'Cross-site request blocked' });
-  const publicFile = p === '/manifest.webmanifest' || p.startsWith('/icons/');
+  const publicFile = p === '/manifest.webmanifest' || p.startsWith('/icons/') || p.startsWith('/atlas/');
   if (publicFile) return serveStatic(res, p);
   if (await auth.handleAuth(req, res, url, { send, readBody })) return;
 

@@ -102,26 +102,27 @@ export function sameOrigin(req) {
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 
 export function page(title, body) {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8">
+  // Atlas design system, onboarding recipe: grainy sky with one glowing orb, then a flat panel with one primary pill.
+  return `<!doctype html><html lang="en" data-palette="almanac"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>${esc(title)} · ${esc(APP_NAME)}</title>
-<meta name="theme-color" content="#ebe3d3"><link rel="apple-touch-icon" href="/icons/apple-touch-icon.png"><link rel="manifest" href="/manifest.webmanifest">
-<style>:root{color-scheme:light dark;--serif:"New York",ui-serif,"Iowan Old Style",Palatino,Georgia,serif}
-*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;font:16px -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:#ebe3d3;color:#2e2820;-webkit-font-smoothing:antialiased;
-background-image:radial-gradient(900px 500px at 10% -10%,rgba(168,119,47,.16),transparent 60%),radial-gradient(800px 500px at 110% 110%,rgba(86,101,63,.16),transparent 60%)}
-.box{background:#f6f0e4;border:1px solid #dbcfb8;border-radius:22px;padding:34px 30px 28px;width:min(380px,calc(100vw - 32px));display:grid;gap:14px;box-shadow:0 20px 50px -24px rgba(60,45,20,.35);text-align:center;margin:24px 0}
-.mark{width:52px;height:52px;margin:0 auto 6px;border-radius:50%;display:grid;place-items:center;background:radial-gradient(circle at 35% 30%,#75835a,#56653f);box-shadow:0 0 0 3px #f6f0e4,0 0 0 5px #a8772f;color:#f5efe2;font:italic 600 26px var(--serif)}
-h1{margin:0;font:600 26px/1.2 var(--serif);letter-spacing:-.01em}h1 em{font-weight:400;color:#7b6e5c}
-p{margin:0;color:#7b6e5c;font:italic 15px/1.5 var(--serif)}form{display:grid;gap:10px;margin:0}
-input,button,.btn{font:inherit;padding:13px 16px;border-radius:999px;border:1px solid #c6b596;background:#f6f0e4;color:inherit;text-align:center;text-decoration:none;display:block}
-input:focus{outline:none;border-color:#56653f;box-shadow:0 0 0 3px #dfe2cb}
-button,.btn.primary{background:#56653f;color:#f5efe2;border:0;font-weight:600;cursor:pointer;box-shadow:0 8px 18px -8px rgba(86,101,63,.75)}
-.btn.google{background:#fff;color:#2e2820;border:1px solid #c6b596;font-weight:600;box-shadow:none}
-.or{display:flex;align-items:center;gap:10px;color:#9a8d78;font-size:12px;text-transform:uppercase;letter-spacing:.12em}.or::before,.or::after{content:"";flex:1;height:1px;background:#dbcfb8}
-details{font-size:14px;color:#7b6e5c}summary{cursor:pointer;margin-bottom:10px}
-.err{color:#983a28;font-size:14px}.ok{color:#56653f;font-size:15px}
-@media (prefers-color-scheme:dark){body{background:#1a1914;color:#ece3cf}.box{background:#26241d;border-color:#37332a}input{background:#1a1914;border-color:#4b4538}
-.mark,button,.btn.primary{background:#a8b886;color:#1b2112}.btn.google{background:#1a1914;color:#ece3cf;border-color:#4b4538}h1 em,p,details{color:#a99d87}.or::before,.or::after{background:#37332a}}</style></head>
-<body><div class="box"><div class="mark">M</div>${body}</div></body></html>`;
+<script>(function(){var m=matchMedia('(prefers-color-scheme: dark)');function s(){document.documentElement.dataset.palette=m.matches?'almanac-night':'almanac'}s();m.addEventListener('change',s)})()</script>
+<meta name="theme-color" content="#FDF4DA"><link rel="apple-touch-icon" href="/icons/apple-touch-icon.png"><link rel="manifest" href="/manifest.webmanifest">
+<link rel="stylesheet" href="/atlas/tokens.css"><link rel="stylesheet" href="/atlas/atlas-ui.css">
+<style>*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px 16px}
+.box{width:min(400px,100%);overflow:hidden;border-radius:var(--r-xl);background:var(--c-surface);box-shadow:var(--shadow-2);border:1px solid var(--c-border)}
+.sky{height:190px;position:relative;overflow:hidden}.sky .a-orb{position:absolute;width:190px;left:50%;top:34px;margin-left:-95px}
+.panel{padding:28px 24px 26px;display:grid;gap:14px;text-align:center}
+h1{margin:0;font:600 var(--fs-title1)/1.1 var(--font-sans);letter-spacing:var(--ls-title1)}h1 em{font-style:normal;font-weight:300;color:var(--c-muted)}
+p{margin:0;color:var(--c-muted);font-size:var(--fs-bodySm);line-height:1.5}form{display:grid;gap:10px;margin:0}
+input{font:inherit;font-size:16px;min-height:52px;padding:0 18px;border-radius:999px;border:1px solid transparent;background:var(--c-surface-2);color:var(--c-text);text-align:center}
+input:focus{outline:none;border-color:var(--c-accent);background:var(--c-surface)}
+button,.btn{font:600 16px/1 var(--font-sans);min-height:52px;padding:0 24px;border-radius:999px;border:0;cursor:pointer;text-decoration:none;display:flex;align-items:center;justify-content:center;background:var(--c-inverse);color:var(--c-on-inverse)}
+button:active,.btn:active{transform:scale(.97)}
+.btn.google{background:transparent;color:var(--c-text);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--c-text) 25%,transparent)}
+.or{display:flex;align-items:center;gap:10px}.or::before,.or::after{content:"";flex:1;height:1px;background:var(--c-border)}
+details{font-size:14px;color:var(--c-muted)}summary{cursor:pointer;margin-bottom:10px}
+.err{color:var(--c-danger);font-size:14px}.ok{color:var(--c-success);font-size:15px}a{color:inherit}</style></head>
+<body class="a-app"><div class="box"><div class="sky a-sky a-grain" aria-hidden="true"><div class="a-orb a-orb--blob"></div></div><div class="panel"><span class="a-label">Meal planner</span>${body}</div></div></body></html>`;
 }
 
 const g = (invite) => `<a class="btn google" href="/auth/google${invite ? `?invite=${encodeURIComponent(invite)}` : ''}">Continue with Google</a>`;
@@ -133,7 +134,7 @@ export function loginPage({ error = '', notice = '' } = {}) {
   const pw = passwordOn() ? `<form method="post" action="/login"><input type="password" name="password" placeholder="Owner password" autocomplete="current-password"><button>Open</button></form>` : '';
   return page('Sign in', `<h1>${esc(APP_NAME)} <em>at your table</em></h1><p>Welcome back. What's cooking this week?</p>
 ${notice ? `<div class="ok">${esc(notice)}</div>` : ''}${error ? `<div class="err">${esc(error)}</div>` : ''}
-${ways.join('<div class="or">or</div>')}
+${ways.join('<div class="or a-label">or</div>')}
 ${pw ? (ways.length ? `<details><summary>Owner sign-in</summary>${pw}</details>` : pw) : ''}
 ${!ways.length && !pw ? '<p>Ask a member for an invite link to get started.</p>' : '<p style="font-size:13px">New here? Ask a member for an invite link.</p>'}
 <p style="font-size:12px"><a href="/privacy" style="color:inherit">Privacy</a></p>`);
@@ -144,7 +145,7 @@ function joinPage(code, inv, error = '') {
   const from = inv.created_by ? users.get(inv.created_by)?.name : null;
   return page('Join', `<h1>You're invited</h1><p>${from ? `${esc(from)} invited you to` : 'Join'} ${esc(APP_NAME)}: weekly meal plans, grocery lists and TikTok recipes.</p>
 ${error ? `<div class="err">${esc(error)}</div>` : ''}
-${ways.join('<div class="or">or</div>')}${ways.length ? '<div class="or">or just</div>' : ''}
+${ways.join('<div class="or a-label">or</div>')}${ways.length ? '<div class="or a-label">or just</div>' : ''}
 <form method="post" action="/join/${encodeURIComponent(code)}"><input name="name" placeholder="Your first name" required maxlength="40" autocomplete="given-name"><button>Join</button></form>
 ${ways.length ? '<p style="font-size:13px">With just a name, you stay signed in on this device. Add an email later to use other devices.</p>' : ''}`);
 }

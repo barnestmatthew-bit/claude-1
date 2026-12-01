@@ -1,11 +1,22 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-palette="almanac">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Meal Planner</title>
-  <meta name="theme-color" content="#ebe3d3" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#1a1914" media="(prefers-color-scheme: dark)">
+  <script>
+    // Almanac by day, Almanac Night when the device is in dark mode (Atlas palette 7).
+    (function () {
+      var m = matchMedia('(prefers-color-scheme: dark)');
+      function set() {
+        document.documentElement.dataset.palette = m.matches ? 'almanac-night' : 'almanac';
+        var t = document.querySelector('meta[name=theme-color]');
+        if (t) t.content = m.matches ? '#1F2929' : '#FDF4DA';
+      }
+      set(); m.addEventListener('change', set); addEventListener('DOMContentLoaded', set);
+    })();
+  </script>
+  <meta name="theme-color" content="#FDF4DA">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Meals">
@@ -13,126 +24,177 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
   <link rel="icon" type="image/png" href="/icons/favicon.png">
+  <link rel="stylesheet" href="/atlas/tokens.css">
+  <link rel="stylesheet" href="/atlas/atlas-ui.css">
   <link rel="stylesheet" href="/styles.css">
+  <script src="/atlas/atlas-ui.js" defer></script>
 </head>
-<body>
-  <header class="topbar">
-    <div class="brand"><span class="mark">M</span><span>Meal Planner <em id="brand-for">for Two</em></span></div>
-    <button id="account" class="ghost account-btn" title="Your account, invites and sign-out"><span class="avatar" aria-hidden="true">·</span><span class="acct-name">Account</span></button>
-    <nav class="tabs" role="tablist">
-      <button role="tab" data-tab="plan" class="active"><span class="ti" aria-hidden="true">🗓️</span>Week plan</button>
-      <button role="tab" data-tab="groceries"><span class="ti" aria-hidden="true">🛒</span>Groceries</button>
-      <button role="tab" data-tab="recipes"><span class="ti" aria-hidden="true">📖</span>Recipes</button>
-      <button role="tab" data-tab="import"><span class="ti" aria-hidden="true">🎬</span>TikTok import</button>
-    </nav>
+<body class="a-app">
+  <header class="topbar a-topbar">
+    <div class="hello">
+      <span class="a-label" id="brand-for">Meal planner · for two</span>
+      <span class="a-title2" id="greeting">Hello</span>
+    </div>
+    <button id="account" class="account-btn" aria-label="Your account, invites and sign-out"><span class="avatar" aria-hidden="true">·</span></button>
   </header>
+
+  <nav class="tabbar a-tabbar" role="tablist" aria-label="Sections">
+    <button role="tab" class="a-tab" data-tab="plan" aria-current="page" aria-label="Week plan"><i data-icon="calendar"></i><span>Week</span></button>
+    <button role="tab" class="a-tab" data-tab="groceries" aria-label="Groceries"><i data-icon="bag"></i><span>Groceries</span></button>
+    <button role="tab" class="a-tab" data-tab="recipes" aria-label="Recipes"><i data-icon="book"></i><span>Recipes</span></button>
+    <button role="tab" class="a-tab" data-tab="import" aria-label="TikTok import"><i data-icon="video"></i><span>Import</span></button>
+  </nav>
 
   <main>
     <!-- ======================= PLAN ======================= -->
     <section id="tab-plan" class="tab active">
-      <details class="panel setup" id="setup" open>
-        <summary><h2>Targets & budget</h2><span class="muted" id="setup-summary"></span></summary>
-        <div class="headcount">
-          <label for="headcount">People to plan for</label>
-          <div class="budget-value"><strong id="headcount-out">2</strong> <span class="tier" id="headcount-word">people</span></div>
-          <input type="range" id="headcount" min="1" max="8" step="1" value="2" aria-label="Number of people">
-          <div class="scale"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span></div>
+      <div id="week-summary" class="hidden"></div>
+
+      <details class="a-card setup" id="setup" open>
+        <summary>
+          <span class="a-label">Targets and budget</span>
+          <span class="a-title2">Who's eating, and what it costs</span>
+          <span class="a-small a-muted" id="setup-summary"></span>
+          <i data-icon="chevron" class="chev"></i>
+        </summary>
+
+        <div class="setup-grid">
+          <div class="setup-col">
+            <div class="field">
+              <span class="a-label">People</span>
+              <div class="stepper" id="headcount">
+                <button type="button" data-step="-1" aria-label="One fewer person"><i data-icon="minus"></i></button>
+                <output id="headcount-out" aria-live="polite">2</output>
+                <span class="a-muted" id="headcount-word">people</span>
+                <button type="button" data-step="1" aria-label="One more person"><i data-icon="plus"></i></button>
+              </div>
+            </div>
+
+            <div class="field">
+              <span class="a-label">Weekly budget</span>
+              <div class="budget-dial a-dial" id="budget-dial">
+                <div class="a-dial__center">
+                  <span class="dial-value"><span id="budget-out">$150</span></span>
+                  <span class="tier" id="budget-tier">Moderate</span>
+                </div>
+              </div>
+              <input type="range" id="budget" min="60" max="400" step="5" value="150" aria-label="Weekly grocery budget">
+              <div class="scale"><span id="budget-min">$60</span><span id="budget-max">$400</span></div>
+              <p class="hint">Lower budgets reuse ingredients and pick cheaper proteins. Higher budgets add variety and hit protein targets more closely.</p>
+            </div>
+          </div>
+
+          <div class="setup-col">
+            <div class="field">
+              <span class="a-label">Meals each day</span>
+              <div class="a-chips wrap" id="meal-checks"></div>
+            </div>
+            <div class="field">
+              <span class="a-label">Days to plan</span>
+              <div class="a-seg" id="days" role="group" aria-label="Days to plan">
+                <button type="button" data-days="3">3</button><button type="button" data-days="4">4</button><button type="button" data-days="5">5</button><button type="button" data-days="7">7</button>
+              </div>
+            </div>
+            <label class="toggle-row">
+              <span><span class="a-title3">Vegetarian only</span><br><span class="a-small a-muted">No meat or fish in any meal</span></span>
+              <input type="checkbox" class="a-toggle" id="vegetarian">
+            </label>
+          </div>
         </div>
+
         <div class="people" id="people"></div>
 
-        <div class="row budget-row">
-          <div class="budget">
-            <label for="budget">Weekly grocery budget</label>
-            <div class="budget-value"><strong id="budget-out">$150</strong> <span class="tier" id="budget-tier">Moderate</span></div>
-            <input type="range" id="budget" min="60" max="400" step="5" value="150">
-            <div class="scale"><span id="budget-min">$60 · Tight</span><span>Moderate</span><span>Comfortable</span><span id="budget-max">$400 · Premium</span></div>
-            <p class="hint" id="budget-hint">Lower budgets reuse ingredients and favor cheaper proteins. Higher budgets add variety and hit protein targets more closely.</p>
-          </div>
-          <div class="options">
-            <label>Meals each day</label>
-            <div class="checks" id="meal-checks"></div>
-            <label class="inline"><input type="checkbox" id="vegetarian"> Vegetarian only</label>
-            <label for="days">Days to plan</label>
-            <select id="days"><option>3</option><option>4</option><option>5</option><option selected>7</option></select>
-          </div>
-        </div>
         <div class="actions">
-          <button class="primary" id="build">Build my week</button>
-          <span class="muted small">Meals you've changed by hand stay put when you rebuild.</span>
+          <button class="a-btn a-btn--primary" id="build">Build my week</button>
+          <span class="a-small a-muted">Meals you've changed by hand stay put when you rebuild.</span>
         </div>
       </details>
 
-      <div id="week-summary" class="summary hidden"></div>
+      <div class="a-chips day-chips hidden" id="day-chips" role="group" aria-label="Show day"></div>
       <div id="plan" class="plan"></div>
     </section>
 
     <!-- ======================= GROCERIES ======================= -->
     <section id="tab-groceries" class="tab">
-      <div class="panel">
-        <h2>Where are you shopping?</h2>
-        <div class="row store-row">
+      <div id="grocery-hero"></div>
+
+      <div class="a-card stack">
+        <span class="a-label">Where you shop</span>
+        <div class="fields store-row">
           <select id="chain" aria-label="Store chain"></select>
           <input id="zip" inputmode="numeric" maxlength="5" placeholder="ZIP code" aria-label="ZIP code">
-          <button id="find-stores">Find stores</button>
-          <button id="geo" class="ghost" title="Use my location">📍 Near me</button>
+          <button class="a-btn a-btn--soft" id="find-stores">Find stores</button>
+          <button class="a-btn a-btn--ghost" id="geo"><i data-icon="pin"></i>Near me</button>
           <select id="store" aria-label="Store"></select>
           <input id="custom-store" list="custom-stores" placeholder="Store name, e.g. Costco Eastgate" aria-label="Store name" class="hidden">
           <datalist id="custom-stores"></datalist>
         </div>
-        <div class="row">
-          <div class="seg" id="price-mode">
-            <button data-mode="value" class="active">Cheapest option</button>
-            <button data-mode="match">Best match</button>
+        <div class="fields">
+          <div class="a-seg" id="price-mode" role="group" aria-label="Which product to price">
+            <button type="button" data-mode="value">Cheapest</button>
+            <button type="button" data-mode="match">Best match</button>
           </div>
-          <button class="primary" id="get-prices">Build grocery list</button>
-          <button id="compare">Compare stores</button>
+          <button class="a-btn a-btn--primary" id="get-prices">Build grocery list</button>
+          <button class="a-btn a-btn--ghost" id="compare">Compare stores</button>
         </div>
         <p class="hint" id="store-hint"></p>
       </div>
+
       <div id="compare-results"></div>
       <div id="groceries"></div>
 
-      <details class="panel" id="receipt-panel">
-        <summary><h2 style="display:inline">🧾 Your prices: scan a receipt</h2></summary>
-        <p class="muted small">Your price book holds what you actually paid, for any store, including ones with no website prices (Costco, Publix, H-E-B, Trader Joe’s…). Your prices override website prices and estimates. You can also tap ✎ next to any price on the list to type one in.</p>
-        <div class="row">
-          <label class="file">Receipt photo <input type="file" id="receipt-file" accept="image/*"></label>
-          <span class="muted small" id="receipt-store-label"></span>
+      <details class="a-card stack" id="receipt-panel">
+        <summary class="sum-row"><i data-icon="receipt"></i><span><span class="a-title3">Your prices</span><br><span class="a-small a-muted">Scan a receipt to teach the app what you pay</span></span><i data-icon="chevron" class="chev"></i></summary>
+        <p class="a-small a-muted">Your price book holds what you actually paid, at any store, including ones with no website prices (Costco, Publix, H-E-B, Trader Joe's…). Your prices beat website prices and estimates. You can also tap the pencil next to any price on the list.</p>
+        <div class="fields">
+          <label class="a-btn a-btn--soft file"><i data-icon="upload"></i>Receipt photo<input type="file" id="receipt-file" accept="image/*"></label>
+          <span class="a-small a-muted" id="receipt-store-label"></span>
         </div>
         <div id="receipt-lines"></div>
-        <div id="book-summary" class="small"></div>
+        <div id="book-summary" class="a-small"></div>
       </details>
     </section>
 
     <!-- ======================= RECIPES ======================= -->
     <section id="tab-recipes" class="tab">
-      <div class="row filters">
-        <input id="recipe-search" type="search" placeholder="Search recipes or ingredients">
-        <select id="recipe-meal"><option value="">All meals</option><option>breakfast</option><option>lunch</option><option>dinner</option><option>snack</option></select>
+      <div class="recipes-head">
+        <div class="a-stat">
+          <span class="a-label">Recipe book</span>
+          <span class="a-hero"><span id="recipe-count">0</span><span class="a-unit">recipes</span></span>
+        </div>
       </div>
+      <label class="search">
+        <i data-icon="search"></i>
+        <input id="recipe-search" type="search" placeholder="Search recipes or ingredients" aria-label="Search recipes">
+      </label>
+      <div class="a-chips" id="recipe-meal" role="group" aria-label="Filter by meal"></div>
       <div id="recipe-grid" class="grid"></div>
     </section>
 
     <!-- ======================= IMPORT ======================= -->
     <section id="tab-import" class="tab">
-      <div class="panel">
-        <h2>Turn a TikTok into a recipe</h2>
-        <p class="muted">Paste a link. The app downloads the video, reads the caption, transcribes the voiceover, and reads any on-screen text. It then writes it up as a recipe with amounts and macros, which you can add to your meal plan. Everything runs on your computer.</p>
-        <p class="small" id="engine-status"></p>
-        <div class="row">
-          <input id="tt-url" type="url" inputmode="url" placeholder="https://www.tiktok.com/@creator/video/…" aria-label="TikTok link">
-          <button id="tt-paste" class="hidden">Paste</button>
-          <button class="primary" id="tt-go">Convert</button>
-        </div>
-        <p class="small muted">On your phone: in TikTok tap <b>Share → Copy link</b>, then paste it here. Or set up one-tap sharing under <a href="#" id="share-help">📱 Use on phone</a>.</p>
-        <details class="more">
-          <summary>Link not working? Upload the video or paste the caption</summary>
-          <div class="row">
-            <label class="file">Upload a saved video <input type="file" id="tt-file" accept="video/*"></label>
+      <div class="a-card import-hero">
+        <div class="sky a-sky a-grain" aria-hidden="true"><div class="a-orb a-orb--blob"></div></div>
+        <div class="import-body stack">
+          <span class="a-label">TikTok import</span>
+          <h1 class="a-title1">Turn a video into a recipe</h1>
+          <p class="a-muted">Paste a link. The app downloads the video, reads the caption, transcribes the voiceover and reads any on-screen text, then writes it up with amounts and macros. Everything runs on this computer.</p>
+          <div class="url-row">
+            <input id="tt-url" type="url" inputmode="url" placeholder="https://www.tiktok.com/@creator/video/…" aria-label="TikTok link">
+            <button id="tt-paste" class="icon-btn hidden" aria-label="Paste from clipboard"><i data-icon="paste"></i></button>
           </div>
-          <textarea id="tt-text" rows="4" placeholder="Optional: paste the caption, the recipe from the comments, or your own notes."></textarea>
-          <button id="tt-text-go">Convert text only</button>
-        </details>
+          <button class="a-btn a-btn--primary a-btn--block" id="tt-go">Convert</button>
+          <p class="a-small a-muted">On your phone: in TikTok tap <b>Share → Copy link</b>, then paste it here. Or set up one-tap sharing under <a href="#" id="share-help">Use on phone</a>.</p>
+          <p class="a-small engine" id="engine-status"></p>
+          <details class="more">
+            <summary>Link not working? Upload the video or paste the caption</summary>
+            <div class="stack">
+              <label class="a-btn a-btn--soft file"><i data-icon="upload"></i>Upload a saved video<input type="file" id="tt-file" accept="video/*"></label>
+              <textarea id="tt-text" rows="4" placeholder="Optional: paste the caption, the recipe from the comments, or your own notes."></textarea>
+              <button class="a-btn a-btn--ghost" id="tt-text-go">Convert text only</button>
+            </div>
+          </details>
+        </div>
       </div>
       <div id="tt-progress"></div>
       <div id="tt-result"></div>

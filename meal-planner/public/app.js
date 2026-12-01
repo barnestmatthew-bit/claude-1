@@ -3,6 +3,9 @@ import {
   prepareRecipes, ingredientName, lineAmount, recipeNutrition, buildShoppingList, remixOptions,
 } from '/lib/planner.js';
 import { INGREDIENTS } from '/lib/ingredients.js';
+import { icon, hydrateIcons } from '/icons.js';
+
+hydrateIcons();
 
 // ------------------------------------------------------------------ state
 
@@ -114,12 +117,13 @@ function split() {
 
 // ------------------------------------------------------------------ tabs
 
-$$('.tabs button').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
+$$('.tabbar .a-tab').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
 function showTab(name) {
-  $$('.tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
+  $$('.tabbar .a-tab').forEach((b) => (b.dataset.tab === name ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
+  scrollTo({ top: 0 });
   $$('.tab').forEach((t) => t.classList.toggle('active', t.id === `tab-${name}`));
   if (name === 'recipes') renderRecipes();
-  if (name === 'groceries' && state.plan && !state.list) buildList();
+  if (name === 'groceries' && !state.list) buildList();
 }
 
 // ------------------------------------------------------------------ people
@@ -132,10 +136,11 @@ const newPerson = (i) => ({ name: `Person ${i + 1}`, kcal: 2000, ...macrosFromSp
 
 function renderHeadcount() {
   const n = state.people.length;
-  $('#headcount').value = n;
   $('#headcount-out').textContent = n;
   $('#headcount-word').textContent = n === 1 ? 'person' : 'people';
-  $('#brand-for').textContent = `for ${NUM_WORDS[n - 1] || n}`;
+  $('#headcount [data-step="-1"]').disabled = n <= 1;
+  $('#headcount [data-step="1"]').disabled = n >= MAX_PEOPLE;
+  $('#brand-for').textContent = `Meal planner · for ${(NUM_WORDS[n - 1] || String(n)).toLowerCase()}`;
 }
 
 /** Grow or shrink the list. People you slide away are remembered, so sliding back brings them back. */
@@ -152,8 +157,14 @@ function setHeadcount(n) {
   state.budget = Math.max(min, Math.min(max, Math.round((state.budget * n) / old / 5) * 5));
   save(); renderHeadcount(); renderPeople(); renderBudget();
 }
-$('#headcount').addEventListener('input', (e) => setHeadcount(+e.target.value));
-$('#headcount').addEventListener('change', () => { if (state.plan) buildPlan(); });
+let headcountTimer = null;
+$('#headcount').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-step]');
+  if (!b) return;
+  setHeadcount(state.people.length + +b.dataset.step);
+  clearTimeout(headcountTimer);
+  if (state.plan) headcountTimer = setTimeout(() => buildPlan(), 700); // wait for a run of taps
+});
 
 function renderPeople() {
   $('#people').innerHTML = state.people.map((p, i) => {
@@ -161,18 +172,19 @@ function renderPeople() {
     const diff = fromMacros - p.kcal;
     return `
     <div class="person" data-i="${i}" ${pc(i)}>
-      <input class="name" value="${esc(p.name)}" data-k="name" aria-label="Name">
-      <div class="kcal-row"><input type="number" min="1000" max="6000" step="50" value="${p.kcal}" data-k="kcal" aria-label="Calories"> <span class="muted">calories / day</span></div>
-      <div class="presets">${Object.entries(PRESETS).map(([k, v]) =>
-        `<button data-preset="${k}" class="${p.preset === k ? 'active' : ''}">${v.label} ${v.p}/${v.c}/${v.f}</button>`).join('')}</div>
+      <div class="person-head"><span class="dot"></span><input class="name" value="${esc(p.name)}" data-k="name" aria-label="Name"></div>
+      <label class="field"><span class="a-label">Calories a day</span>
+        <span class="kcal-field"><input type="number" min="1000" max="6000" step="50" value="${p.kcal}" data-k="kcal" aria-label="Calories a day"><span class="a-muted">kcal</span></span></label>
+      <div class="presets" role="group" aria-label="Macro split">${Object.entries(PRESETS).map(([k, v]) =>
+        `<button type="button" class="a-chip" data-preset="${k}" aria-pressed="${p.preset === k}">${v.label} <small>${v.p}/${v.c}/${v.f}</small></button>`).join('')}</div>
       <div class="macros">
-        <label>Protein (g)<input type="number" min="0" value="${p.p}" data-k="p"></label>
-        <label>Carbs (g)<input type="number" min="0" value="${p.c}" data-k="c"></label>
-        <label>Fat (g)<input type="number" min="0" value="${p.f}" data-k="f"></label>
+        <label><span class="a-label">Protein g</span><input type="number" min="0" value="${p.p}" data-k="p"></label>
+        <label><span class="a-label">Carbs g</span><input type="number" min="0" value="${p.c}" data-k="c"></label>
+        <label><span class="a-label">Fat g</span><input type="number" min="0" value="${p.f}" data-k="f"></label>
       </div>
       <div class="macro-check ${Math.abs(diff) > 75 ? 'off' : ''}">
-        Macros add up to ${r0(fromMacros)} kcal${Math.abs(diff) > 75 ? ` (${diff > 0 ? '+' : ''}${r0(diff)} vs. your calorie target)` : ' ✓'} ·
-        ${r0((p.p * 400) / Math.max(fromMacros, 1))}% P / ${r0((p.c * 400) / Math.max(fromMacros, 1))}% C / ${r0((p.f * 900) / Math.max(fromMacros, 1))}% F
+        ${Math.abs(diff) > 75 ? `Macros add up to ${r0(fromMacros)} kcal, ${diff > 0 ? '+' : ''}${r0(diff)} vs. the target` : `${icon('check')} Macros add up to ${r0(fromMacros)} kcal`}
+        <span>· ${r0((p.p * 400) / Math.max(fromMacros, 1))}% P / ${r0((p.c * 400) / Math.max(fromMacros, 1))}% C / ${r0((p.f * 900) / Math.max(fromMacros, 1))}% F</span>
       </div>
     </div>`;
   }).join('');
@@ -204,7 +216,7 @@ $('#people').addEventListener('click', (e) => {
 });
 
 function updateSetupSummary() {
-  $('#setup-summary').textContent = state.people.map((p) => `${p.name}: ${p.kcal} kcal, ${p.p}P/${p.c}C/${p.f}F`).join(' · ') + ` · ${money(state.budget).replace('.00', '')}/week`;
+  $('#setup-summary').textContent = state.people.map((p) => `${p.name} ${p.kcal.toLocaleString()} kcal`).join(' · ') + ` · $${state.budget} a week`;
 }
 
 // ------------------------------------------------------------------ budget & options
@@ -221,9 +233,10 @@ function renderBudget() {
   Object.assign(el, { min, max, step });
   state.budget = Math.max(min, Math.min(max, state.budget));
   el.value = state.budget;
-  $('#budget-min').textContent = `$${min} · Tight`;
-  $('#budget-max').textContent = `$${max} · Premium`;
-  $('#budget-out').textContent = `$${state.budget}/week`;
+  $('#budget-min').textContent = `$${min}`;
+  $('#budget-max').textContent = `$${max}`;
+  $('#budget-out').innerHTML = `$${state.budget}<small> /wk</small>`;
+  window.AtlasUI?.dial($('#budget-dial'), { value: state.budget, min, max, ticks: 41 });
   $('#budget-tier').textContent = TIERS.find(([t]) => state.budget / state.people.length <= t)[1];
   updateSetupSummary();
 }
@@ -232,17 +245,24 @@ $('#budget').addEventListener('change', () => { if (state.plan) buildPlan(); });
 
 function renderOptions() {
   $('#meal-checks').innerHTML = MEALS.map((m) =>
-    `<label class="inline"><input type="checkbox" value="${m}" ${state.meals.includes(m) ? 'checked' : ''}> ${cap(m)}</label>`).join('');
+    `<button type="button" class="a-chip" data-meal="${m}" aria-pressed="${state.meals.includes(m)}">${cap(m)}</button>`).join('');
   $('#vegetarian').checked = state.vegetarian;
-  $('#days').value = String(state.days);
+  $$('#days button').forEach((b) => b.setAttribute('aria-pressed', String(+b.dataset.days === state.days)));
 }
-$('#meal-checks').addEventListener('change', () => {
-  state.meals = $$('#meal-checks input:checked').map((i) => i.value);
-  if (!state.meals.length) { state.meals = ['dinner']; renderOptions(); }
-  save();
+$('#meal-checks').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-meal]');
+  if (!b) return;
+  const m = b.dataset.meal;
+  state.meals = state.meals.includes(m) ? state.meals.filter((x) => x !== m) : MEALS.filter((x) => x === m || state.meals.includes(x));
+  if (!state.meals.length) state.meals = ['dinner'];
+  renderOptions(); save();
 });
 $('#vegetarian').addEventListener('change', (e) => { state.vegetarian = e.target.checked; save(); });
-$('#days').addEventListener('change', (e) => { state.days = +e.target.value; save(); });
+$('#days').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-days]');
+  if (!b) return;
+  state.days = +b.dataset.days; renderOptions(); save();
+});
 
 // ------------------------------------------------------------------ plan
 
@@ -269,6 +289,8 @@ async function buildPlan() {
     save();
     renderPlan();
     $('#setup').open = false;
+    dayFilter = 'all';
+    scrollTo({ top: 0, behavior: 'smooth' });
   } catch (e) {
     toast(e.message);
   } finally {
@@ -285,19 +307,39 @@ function refreshPlanView() {
   renderPlan();
 }
 
+let dayFilter = 'all'; // 'all' or a day index, from the chips above the plan
+
+function renderDayChips() {
+  const plan = state.plan;
+  const el = $('#day-chips');
+  el.classList.toggle('hidden', !plan);
+  if (!plan) return;
+  const chip = (v, label) => `<button type="button" class="a-chip" data-day="${v}" aria-pressed="${String(dayFilter) === String(v)}">${label}</button>`;
+  el.innerHTML = chip('all', 'Whole week') + plan.days.map((d, i) => chip(i, esc(d.name.slice(0, 3)))).join('');
+}
+$('#day-chips').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-day]');
+  if (!b) return;
+  dayFilter = b.dataset.day === 'all' ? 'all' : +b.dataset.day;
+  renderPlan();
+});
+
 function renderPlan() {
   const plan = state.plan;
+  renderDayChips();
   if (!plan) { $('#plan').innerHTML = ''; $('#week-summary').classList.add('hidden'); return; }
   const ppl = people();
   const sp = plan.split || split();
+  if (dayFilter !== 'all' && !plan.days[dayFilter]) dayFilter = 'all';
 
   $('#plan').innerHTML = plan.days.map((day, d) => {
+    if (dayFilter !== 'all' && d !== dayFilter) return '';
     const totals = dayTotals(day, recipesById, ppl, sp);
     return `
     <article class="day">
       <div class="day-head">
-        <h3>${day.name}</h3>
-        <div class="totals">${ppl.map((p, i) => totalsChips(p, totals[i], i)).join('')}</div>
+        <h2>${esc(day.name)}</h2>
+        <div class="totals">${ppl.map((p, i) => dayTotalHtml(p, totals[i], i)).join('')}</div>
       </div>
       <div class="day-meals">
         ${Object.entries(day.meals).map(([meal, slot]) => slotHtml(d, meal, slot, ppl, sp)).join('')}
@@ -307,13 +349,13 @@ function renderPlan() {
   renderSummary();
 }
 
-function totalsChips(p, t, i) {
-  const chip = (got, want, unit, label) => {
-    const off = want ? Math.abs(got - want) / want : 0;
-    return `<span class="chip ${off > 0.12 ? 'warn' : ''}" title="${label}: ${r0(got)} of ${r0(want)}${unit}">${label} ${r0(got)}${unit}</span>`;
-  };
-  return `<span class="t"><span class="dot" ${pc(i)}></span>${esc(p.name)}
-    ${chip(t.kcal, p.kcal, '', 'kcal')} ${chip(t.p, p.p, 'g', 'P')} ${chip(t.c, p.c, 'g', 'C')} ${chip(t.f, p.f, 'g', 'F')}</span>`;
+/** One person's day: calories and protein, with a word (not just colour) when it's well off target. */
+function dayTotalHtml(p, t, i) {
+  const off = (got, want) => (want ? (got - want) / want : 0);
+  const k = off(t.kcal, p.kcal), pr = off(t.p, p.p);
+  const flag = Math.abs(k) > 0.12 ? `<span class="off">${k > 0 ? 'high' : 'low'}</span>` : '';
+  return `<span class="pt" ${pc(i)} title="${esc(p.name)}: ${r0(t.kcal)} of ${r0(p.kcal)} kcal, ${r0(t.p)}g of ${r0(p.p)}g protein, ${r0(t.c)}g carbs, ${r0(t.f)}g fat">
+    <span class="dot"></span>${esc(p.name)} <b>${r0(t.kcal).toLocaleString()}</b> kcal ${flag} · <b>${r0(t.p)}</b>g P${Math.abs(pr) > 0.15 ? ` <span class="off">${pr > 0 ? 'high' : 'low'}</span>` : ''}</span>`;
 }
 
 function slotHtml(d, meal, slot, ppl, sp) {
@@ -327,16 +369,16 @@ function slotHtml(d, meal, slot, ppl, sp) {
   };
   const detail = r ? mealDetail(r, ppl, meal, sp) : [];
   return `
-  <div class="slot ${state.changed[key] ? 'changed' : ''}" data-key="${key}">
-    <div class="meal"><span>${meal}</span>${state.changed[key] ? '<span title="Your pick: kept when you rebuild">📌 your pick</span>' : ''}</div>
-    <select data-key="${key}" aria-label="${meal} on day ${d + 1}">
-      <optgroup label="Picked for you">${opt(slot.recipeId, state.changed[key] ? '' : '★ ')}</optgroup>
+  <div class="slot a-card ${state.changed[key] ? 'changed' : ''}" data-key="${key}">
+    <div class="slot-top"><span class="a-label">${meal}${r?.prepMin ? ` · ${r.prepMin} min` : ''}</span>${state.changed[key] ? `<span class="mine" title="Your pick: kept when you rebuild">${icon('lock')}Your pick</span>` : ''}</div>
+    <select data-key="${key}" aria-label="${meal} on ${esc(state.plan.days[d].name)}">
+      <optgroup label="Picked for you">${opt(slot.recipeId)}</optgroup>
       <optgroup label="Other good fits">${recommended.filter((id) => id !== slot.recipeId).map((id) => opt(id)).join('')}</optgroup>
       <optgroup label="All ${meal} recipes">${all.filter((x) => x.id !== slot.recipeId && !recommended.includes(x.id)).map((x) => opt(x.id)).join('')}</optgroup>
     </select>
-    ${r ? `<div class="portions">${detail.map((m, i) => `<span><span class="dot" ${pc(i)}></span> ${m.mult}× · ${r0(m.kcal)} kcal · ${r0(m.p)}g P</span>`).join('')}</div>
-    <div class="slot-actions"><button class="view" data-recipe="${esc(r.id)}" data-meal="${meal}">View recipe →</button>
-    <button class="remix-btn" data-remix="${key}" title="Swap this meal for something else">⟳ Remix</button></div>` : '<span class="muted small">No recipe fits; add one from TikTok</span>'}
+    ${r ? `<div class="portions">${detail.map((m, i) => `<div class="portion" ${pc(i)}><span class="dot"></span><span class="n">${esc(ppl[i].name)} · ${m.mult}×</span><span class="v"><b>${r0(m.kcal)}</b> kcal · <b>${r0(m.p)}</b>g P</span></div>`).join('')}</div>
+    <div class="slot-actions"><button class="a-btn a-btn--ghost" data-recipe="${esc(r.id)}" data-meal="${meal}">Recipe</button>
+    <button class="a-btn a-btn--soft" data-remix="${key}" title="Swap this meal for something else">${icon('shuffle')}Remix</button></div>` : '<span class="a-small a-muted">No recipe fits. Add one from TikTok.</span>'}
   </div>`;
 }
 
@@ -388,26 +430,29 @@ function openRemix(d, meal) {
   const leftoverText = rx.leftovers.slice(0, 14).map((l) => esc(l.name.split(',')[0])).join(', ');
 
   $('#modal-body').innerHTML = `
-    <div class="modal-head"><h2>Remix ${esc(day.name)}'s ${meal}</h2><button onclick="this.closest('dialog').close()" aria-label="Close">✕</button></div>
-    <p class="muted small">Instead of <strong>${esc(cur?.name || 'this meal')}</strong>:</p>
+    <div class="modal-head"><div class="titles"><span class="a-label">Remix · ${esc(day.name)} ${meal}</span><h2>Something else instead</h2>
+      <p class="a-small a-muted">Instead of <strong>${esc(cur?.name || 'this meal')}</strong></p></div>${closeBtn()}</div>
 
-    <h3>Shuffle with another day</h3>
-    <p class="small muted">Trade places with that day's ${meal}. Nothing new to buy.</p>
-    <div class="remix-list">${rx.swaps.length ? rx.swaps.map((s) => `
-      <button class="remix-opt" data-swap="${s.day}"><span><strong>${name(s.recipeId)}</strong><br><span class="small muted">from ${esc(s.name)} · ~${kcal(s.recipeId)} kcal each</span></span><span class="tag">swap</span></button>`).join('')
-      : '<p class="small muted">No other days to swap with.</p>'}</div>
+    <div class="modal-section">
+      <div><span class="a-title3">Shuffle with another day</span><p class="a-small a-muted">Trade places with that day's ${meal}. Nothing new to buy.</p></div>
+      <div class="opt-list">${rx.swaps.length ? rx.swaps.map((s) => `
+        <button class="opt" data-swap="${s.day}"><span><strong>${name(s.recipeId)}</strong><span class="sub">from ${esc(s.name)} · about ${kcal(s.recipeId)} kcal each</span></span><span class="pill">swap</span></button>`).join('')
+        : '<p class="a-small a-muted">No other days to swap with.</p>'}</div>
+    </div>
 
-    <h3>Use what you have</h3>
-    <p class="small muted">Ranked by how little you'd need to buy, then by how well it fits everyone's targets.</p>
-    <div class="remix-list">${rx.fromKitchen.map((f) => `
-      <button class="remix-opt" data-pick="${esc(f.recipeId)}" data-extra="${f.extraCost > 0 ? 1 : 0}"><span><strong>${name(f.recipeId)}</strong><br>
-        <span class="small muted">${f.missing.length ? `Buy: ${esc(f.missing.map((m) => m.split(',')[0]).join(', '))}` : 'Everything is in your kitchen'}${f.usesUp.length ? ` · uses your ${esc(f.usesUp.slice(0, 3).map((m) => m.split(',')[0].toLowerCase()).join(', '))}` : ''}</span></span>
-        <span class="tag ${f.extraCost ? '' : 'ok'}">${f.extraCost ? '+' + money(f.extraCost) : 'nothing new'}</span></button>`).join('')}</div>
+    <div class="modal-section">
+      <div><span class="a-title3">Use what you have</span><p class="a-small a-muted">Ranked by how little you'd need to buy, then by how well it fits everyone's targets.</p></div>
+      <div class="opt-list">${rx.fromKitchen.map((f) => `
+        <button class="opt" data-pick="${esc(f.recipeId)}" data-extra="${f.extraCost > 0 ? 1 : 0}"><span><strong>${name(f.recipeId)}</strong>
+          <span class="sub">${f.missing.length ? `Buy ${esc(f.missing.map((m) => m.split(',')[0].toLowerCase()).join(', '))}` : 'Everything is in your kitchen'}${f.usesUp.length ? ` · uses your ${esc(f.usesUp.slice(0, 3).map((m) => m.split(',')[0].toLowerCase()).join(', '))}` : ''}</span></span>
+          <span class="pill ${f.extraCost ? 'cost' : 'ok'}">${f.extraCost ? '+' + money(f.extraCost) : 'nothing new'}</span></button>`).join('')}</div>
+    </div>
 
-    <h3>Create something new</h3>
-    <p class="small muted">The local AI invents a ${meal} using only what's left this week${leftoverText ? `: ${leftoverText}${rx.leftovers.length > 14 ? '…' : ''}` : ''}. Takes a minute or two.</p>
-    <div class="row"><button class="primary" id="remix-create" ${rx.leftovers.length < 2 ? 'disabled' : ''}>Create a new ${meal}</button></div>
-    <div id="remix-progress"></div>`;
+    <div class="modal-section">
+      <div><span class="a-title3">Create something new</span><p class="a-small a-muted">The local AI chef cooks a ${meal} from the recipe book using what's left this week${leftoverText ? `: ${leftoverText}${rx.leftovers.length > 14 ? '…' : ''}` : ''}. Takes about half a minute.</p></div>
+      <button class="a-btn a-btn--primary a-btn--big" id="remix-create" ${rx.leftovers.length < 2 ? 'disabled' : ''}>${icon('spark')}Create a new ${meal}</button>
+      <div id="remix-progress"></div>
+    </div>`;
   $('#modal').showModal();
 
   $('#modal-body').onclick = (e) => {
@@ -475,15 +520,39 @@ function renderSummary() {
   }));
   const cost = state.list ? listTotal() : buildShoppingList(plan, recipesById, ppl).total;
   const over = cost > state.budget;
+  const pct = r0((cost / state.budget) * 100);
+  const live = state.list && (state.list.liveCount || state.list.mineCount);
+  el.className = 'a-card a-card--raised week-hero';
   el.innerHTML = `
-    <div><div class="small muted">Groceries${state.list?.source === 'kroger' ? ' (live prices)' : ' (estimate)'}</div>
-      <span class="big ${over ? 'over' : 'under'}">${money(cost)}</span> <span class="muted">of $${state.budget}</span></div>
-    ${ppl.map((p, i) => `<div class="small"><span class="who"><span class="dot" ${pc(i)}></span><strong>${esc(p.name)}</strong></span> averages
-      ${r0(avg[i].kcal)} kcal · ${r0(avg[i].p)}P / ${r0(avg[i].c)}C / ${r0(avg[i].f)}F a day</div>`).join('')}
-    ${over && !state.list && plan.overBudget ? `<div class="small" style="color:var(--bad)">This is the cheapest plan that still hits your calories. Raise the budget or drop a meal.</div>` : ''}
-    <button id="to-groceries">Grocery list →</button>`;
+    <div class="lead">
+      <span class="a-label">This week's groceries · ${live ? 'store prices' : 'estimate'}</span>
+      <span class="a-hero">$<span id="hero-cost">${r0(cost)}</span></span>
+      <div class="of"><span class="a-muted">of your $${state.budget} budget</span>
+        <span class="delta ${over ? 'over' : 'ok'}">${over ? `${money(cost - state.budget)} over` : `${money(state.budget - cost)} left`}</span></div>
+    </div>
+    <div class="gauge" id="week-gauge" role="img" aria-label="${pct}% of budget"><span class="a-label">${pct}% of budget</span></div>
+    <div class="people-stats">${ppl.map((p, i) => `
+      <div class="pstat" ${pc(i)}>
+        <span class="who"><span class="dot"></span> ${esc(p.name)} <span class="a-muted a-small">· daily average</span></span>
+        <div class="triplet">
+          <div class="a-stat"><span class="a-label">Kcal</span><span class="a-stat__value">${r0(avg[i].kcal).toLocaleString()}</span></div>
+          <div class="a-stat"><span class="a-label">Protein</span><span class="a-stat__value">${r0(avg[i].p)}<span class="a-unit">g</span></span></div>
+          <div class="a-stat"><span class="a-label">Carbs</span><span class="a-stat__value">${r0(avg[i].c)}<span class="a-unit">g</span></span></div>
+          <div class="a-stat"><span class="a-label">Fat</span><span class="a-stat__value">${r0(avg[i].f)}<span class="a-unit">g</span></span></div>
+        </div>
+      </div>`).join('')}</div>
+    ${over && !state.list && plan.overBudget ? `<p class="warn-line">This is the cheapest plan that still hits everyone's calories. Raise the budget or drop a meal.</p>` : ''}
+    <div class="hero-actions">
+      <button class="a-btn a-btn--primary" id="to-groceries">Grocery list ${icon('arrow')}</button>
+      <button class="a-btn a-btn--ghost" id="edit-targets">${icon('sliders')}Targets and budget</button>
+    </div>`;
+  window.AtlasUI?.petals($('#week-gauge'), { value: Math.min(cost, state.budget), max: state.budget, count: 11 });
+  if (!renderSummary.counted) { renderSummary.counted = true; window.AtlasUI?.countUp($('#hero-cost'), r0(cost)); }
   $('#to-groceries').onclick = () => showTab('groceries');
+  $('#edit-targets').onclick = () => { $('#setup').open = true; $('#setup').scrollIntoView({ behavior: 'smooth', block: 'start' }); };
 }
+
+const closeBtn = () => `<button class="icon-btn" onclick="this.closest('dialog').close()" aria-label="Close">${icon('x')}</button>`;
 
 // ------------------------------------------------------------------ recipe modal
 
@@ -494,32 +563,44 @@ function openRecipe(id, meal) {
   const n = r.nutrition;
   const detail = meal ? mealDetail(r, ppl, meal, state.plan?.split || split()) : null;
   const totalMult = detail ? detail.reduce((s, m) => s + m.mult, 0) : 1;
+  const tags = (r.tags || []).map((t) => `<span class="tag ${t === 'tiktok' ? 'dark' : ''}">${t === 'tiktok' ? 'TikTok' : esc(t)}</span>`).join('');
   $('#modal-body').innerHTML = `
     <div class="modal-head">
-      <div>
+      <div class="titles">
+        <span class="a-label">${r.meals.map(esc).join(' · ')}${r.prepMin ? ` · ${r.prepMin} min` : ''}</span>
         <h2>${esc(r.name)}</h2>
-        ${r.description ? `<p class="muted">${esc(r.description)}</p>` : ''}
-        <div class="tags">${(r.tags || []).map((t) => `<span class="tag ${t === 'tiktok' ? 'tiktok' : ''}">${esc(t)}</span>`).join('')}
-          ${r.prepMin ? `<span class="tag">⏱ ${r.prepMin} min</span>` : ''}</div>
+        ${r.description ? `<p class="a-muted">${esc(r.description)}</p>` : ''}
+        ${tags ? `<div class="tags">${tags}</div>` : ''}
       </div>
-      <button onclick="this.closest('dialog').close()" aria-label="Close">✕</button>
+      ${closeBtn()}
     </div>
-    <div class="macro-line"><strong>Per base serving:</strong>
-      <span class="chip">${r0(n.kcal)} kcal</span><span class="chip">${r0(n.p)}g protein</span><span class="chip">${r0(n.c)}g carbs</span><span class="chip">${r0(n.f)}g fat</span><span class="chip">≈ ${money(n.cost)}</span></div>
-    ${detail ? `<p class="small muted">Cook ${totalMult} servings' worth, then split: ${ppl.map((p, i) => `${esc(p.name)} gets ${detail[i].mult}× (${r0(detail[i].kcal)} kcal, ${r0(detail[i].p)}g P)`).join(', ')}.</p>` : ''}
-    <table>
-      <thead><tr><th>Ingredient</th>${detail ? ppl.map((p) => `<th class="num">${esc(p.name)}</th>`).join('') + '<th class="num">Cook total</th>' : '<th class="num">1 serving</th>'}</tr></thead>
-      <tbody>${r.ingredients.map((line) => `<tr>
-        <td>${esc(ingredientName(line))}${line.quantity ? ` <span class="muted small">(video: ${esc(line.quantity)})</span>` : ''}</td>
-        ${detail ? detail.map((m) => `<td class="num">${lineAmount(line, m.mult)}</td>`).join('') + `<td class="num"><strong>${lineAmount(line, totalMult)}</strong></td>` : `<td class="num">${lineAmount(line, 1)}</td>`}
-      </tr>`).join('')}</tbody>
-    </table>
-    <h3>Steps</h3>
-    <ol class="steps">${r.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>
-    ${r.notes ? `<p class="small"><strong>Notes:</strong> ${esc(r.notes)}</p>` : ''}
-    ${r.uncertainties?.length ? `<div class="note"><strong>Estimated:</strong> ${r.uncertainties.map(esc).join(' · ')}</div>` : ''}
-    ${r.source?.url ? `<p class="small"><a href="${esc(r.source.url)}" target="_blank" rel="noopener">Original TikTok${r.source.author ? ` by @${esc(r.source.author)}` : ''} ↗</a></p>` : ''}
-    ${/^(tt|rx)-/.test(r.id) ? `<button class="ghost" id="delete-recipe" style="color:var(--bad)">Delete this recipe</button>` : ''}`;
+    <div class="stat-row" aria-label="Per base serving">
+      <div class="a-stat"><span class="a-label">Kcal</span><span class="a-stat__value">${r0(n.kcal)}</span></div>
+      <div class="a-stat"><span class="a-label">Protein</span><span class="a-stat__value">${r0(n.p)}<span class="a-unit">g</span></span></div>
+      <div class="a-stat"><span class="a-label">Carbs</span><span class="a-stat__value">${r0(n.c)}<span class="a-unit">g</span></span></div>
+      <div class="a-stat"><span class="a-label">Fat</span><span class="a-stat__value">${r0(n.f)}<span class="a-unit">g</span></span></div>
+      <div class="a-stat"><span class="a-label">Cost</span><span class="a-stat__value">${money(n.cost)}</span></div>
+    </div>
+    ${detail ? `<p class="a-small a-muted">Per base serving above. Cook ${totalMult} servings' worth, then split: ${ppl.map((p, i) => `${esc(p.name)} gets ${detail[i].mult}× (${r0(detail[i].kcal)} kcal, ${r0(detail[i].p)}g protein)`).join(', ')}.</p>` : '<p class="a-small a-muted">Per base serving.</p>'}
+    <div class="modal-section">
+      <span class="a-title3">Ingredients</span>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Ingredient</th>${detail ? ppl.map((p) => `<th class="num">${esc(p.name)}</th>`).join('') + '<th class="num">Cook total</th>' : '<th class="num">1 serving</th>'}</tr></thead>
+        <tbody>${r.ingredients.map((line) => `<tr>
+          <td>${esc(ingredientName(line))}${line.quantity ? ` <span class="a-muted a-small">(video: ${esc(line.quantity)})</span>` : ''}</td>
+          ${detail ? detail.map((m) => `<td class="num">${lineAmount(line, m.mult)}</td>`).join('') + `<td class="num"><strong>${lineAmount(line, totalMult)}</strong></td>` : `<td class="num">${lineAmount(line, 1)}</td>`}
+        </tr>`).join('')}</tbody>
+      </table></div>
+    </div>
+    <div class="modal-section">
+      <span class="a-title3">Method</span>
+      <ol class="steps">${r.steps.map((s) => `<li><span>${esc(s)}</span></li>`).join('')}</ol>
+      ${r.notes ? `<p class="note"><b>Chef's note.</b> ${esc(r.notes)}</p>` : ''}
+      ${r.uncertainties?.length ? `<p class="note"><b>Estimated.</b> ${r.uncertainties.map(esc).join(' · ')}</p>` : ''}
+    </div>
+    ${r.source?.url || /^(tt|rx)-/.test(r.id) ? `<div class="fields">
+      ${r.source?.url ? `<a class="a-btn a-btn--ghost" href="${esc(r.source.url)}" target="_blank" rel="noopener">Original TikTok${r.source.author ? ` by @${esc(r.source.author)}` : ''} ${icon('out')}</a>` : ''}
+      ${/^(tt|rx)-/.test(r.id) ? `<button class="a-btn a-btn--ghost a-btn--danger" id="delete-recipe">${icon('trash')}Delete this recipe</button>` : ''}</div>` : ''}`;
   const delBtn = $('#delete-recipe');
   if (delBtn) delBtn.onclick = async () => {
     if (!confirm(`Delete "${r.name}"?`)) return;
@@ -535,21 +616,35 @@ $('#modal').addEventListener('click', (e) => { if (e.target.id === 'modal') e.ta
 
 // ------------------------------------------------------------------ recipes tab
 
+let recipeMeal = '';
+
 function renderRecipes() {
   const q = $('#recipe-search').value.toLowerCase().trim();
-  const meal = $('#recipe-meal').value;
+  const meal = recipeMeal;
+  $('#recipe-meal').innerHTML = ['', ...MEALS].map((m) =>
+    `<button type="button" class="a-chip" data-meal="${m}" aria-pressed="${m === meal}">${m ? cap(m) : 'All'}</button>`).join('');
   const list = recipes.filter((r) => (!meal || r.meals.includes(meal)) &&
     (!q || r.name.toLowerCase().includes(q) || r.ingredients.some((i) => ingredientName(i).toLowerCase().includes(q)) || r.tags?.some((t) => t.includes(q))));
+  $('#recipe-count').textContent = list.length;
   $('#recipe-grid').innerHTML = list.map((r) => `
-    <button class="card" data-recipe="${esc(r.id)}">
-      <span class="title">${esc(r.name)}</span>
-      <span class="small muted">${r.meals.map(cap).join(' · ')}${r.prepMin ? ` · ${r.prepMin} min` : ''}</span>
-      <span class="macro-line small"><span class="chip">${r0(r.nutrition.kcal)} kcal</span><span class="chip">${r0(r.nutrition.p)}P</span><span class="chip">${r0(r.nutrition.c)}C</span><span class="chip">${r0(r.nutrition.f)}F</span><span class="muted">${money(r.nutrition.cost)}/serving</span></span>
-      <span class="tags">${(r.tags || []).slice(0, 4).map((t) => `<span class="tag ${t === 'tiktok' ? 'tiktok' : ''}">${esc(t)}</span>`).join('')}</span>
-    </button>`).join('') || '<p class="muted">No recipes match.</p>';
+    <button class="rcard a-card" data-recipe="${esc(r.id)}">
+      <span class="a-label">${r.meals.map(esc).join(' · ')}${r.prepMin ? ` · ${r.prepMin} min` : ''}</span>
+      <span class="a-title3">${esc(r.name)}</span>
+      <span class="tags">${(r.tags || []).filter((t) => t !== 'book').slice(0, 3).map((t) => `<span class="tag ${t === 'tiktok' ? 'dark' : ''}">${t === 'tiktok' ? 'TikTok' : esc(t)}</span>`).join('')}</span>
+      <span class="stats">
+        <span class="a-stat"><span class="a-label">Kcal</span><span class="a-stat__value">${r0(r.nutrition.kcal)}</span></span>
+        <span class="a-stat"><span class="a-label">Protein</span><span class="a-stat__value">${r0(r.nutrition.p)}<span class="a-unit">g</span></span></span>
+        <span class="a-stat"><span class="a-label">Serving</span><span class="a-stat__value">${money(r.nutrition.cost)}</span></span>
+      </span>
+    </button>`).join('') || '<p class="empty">No recipes match. Try another word, or import one from TikTok.</p>';
 }
 $('#recipe-search').addEventListener('input', renderRecipes);
-$('#recipe-meal').addEventListener('change', renderRecipes);
+$('#recipe-meal').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-meal]');
+  if (!b) return;
+  recipeMeal = b.dataset.meal;
+  renderRecipes();
+});
 $('#recipe-grid').addEventListener('click', (e) => {
   const c = e.target.closest('[data-recipe]');
   if (c) openRecipe(c.dataset.recipe);
@@ -594,11 +689,11 @@ function renderStores() {
   $('#store').innerHTML = stores.length
     ? stores.map((s) => `<option value="${esc(s.id)}" ${s.id === state.store ? 'selected' : ''}>${esc(s.name)}${s.address ? ` (${esc(s.address)})` : ''}</option>`).join('')
     : '<option value="">Find stores first</option>';
-  $$('#price-mode button').forEach((b) => b.classList.toggle('active', b.dataset.mode === state.priceMode));
+  $$('#price-mode button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === state.priceMode)));
   const p = providers.find((x) => x.id === state.provider);
   $('#store-hint').innerHTML = !state.provider
     ? 'Pick a store to get real prices. <b>Compare stores</b> prices your list at every chain near your ZIP, plus your saved stores.'
-    : `${esc(CHAIN_HINTS[state.provider] || p?.note || '')} <b>Cheapest option</b> picks the lowest-cost matching product (often the store brand). <b>Best match</b> takes the store’s top result.`;
+    : `${esc(CHAIN_HINTS[state.provider] || p?.note || '')} <b>Cheapest</b> picks the lowest-cost matching product (often the store brand). <b>Best match</b> takes the store’s top result.`;
   const st = currentStore();
   $('#receipt-store-label').textContent = st ? `Prices will be saved for: ${st.name}` : 'Pick a store above first (or choose “Another store” and type its name).';
   renderBook();
@@ -646,7 +741,7 @@ $('#price-mode').addEventListener('click', (e) => {
 $('#get-prices').addEventListener('click', buildList);
 
 async function buildList() {
-  if (!state.plan) { $('#groceries').innerHTML = '<p class="muted">Build a week plan first.</p>'; return; }
+  if (!state.plan) { $('#grocery-hero').innerHTML = '<div class="a-card empty">Build a week plan first, and your grocery list shows up here.</div>'; return; }
   const store = currentStore();
   if (state.provider && !store) toast(state.provider === 'custom' ? 'Type the store name first' : 'Find and pick a store first; showing estimates for now');
   const btn = $('#get-prices');
@@ -685,21 +780,17 @@ $('#compare').addEventListener('click', async () => {
     const ok = r.stores.filter((x) => !x.error || x.mine).sort((a, b) => a.total - b.total);
     const bad = r.stores.filter((x) => x.error && !x.mine);
     $('#compare-results').innerHTML = `
-      <div class="panel">
-        <h3>Your list at stores near ${esc(zip)}</h3>
-        <table>
-          <thead><tr><th>Store</th><th class="num">Total</th><th class="num">Real prices</th><th></th></tr></thead>
-          <tbody>
-            ${ok.map((x, i) => `<tr>
-              <td>${i === 0 ? '🏆 ' : ''}<strong>${esc(x.label)}</strong><div class="small muted">${esc(x.store?.name || '')}${x.store?.address ? ` · ${esc(x.store.address)}` : ''}</div></td>
-              <td class="num"><strong>${money(x.total)}</strong></td>
-              <td class="num small">${x.live + x.mine}/${x.count}${x.mine ? ` <span class="muted">(${x.mine} yours)</span>` : ''}</td>
-              <td><button data-use="${i}">Use</button></td></tr>`).join('')}
-            <tr><td class="muted">App estimate (national averages)</td><td class="num muted">${money(r.estimate)}</td><td></td><td></td></tr>
-          </tbody>
-        </table>
-        ${bad.length ? `<p class="small muted">No prices from: ${bad.map((x) => `<b>${esc(x.label)}</b> (${esc(x.error)})`).join('; ')}</p>` : ''}
-        <p class="small muted">Items a store didn't have are counted at the estimate, so compare the “Real prices” column too.</p>
+      <div class="a-card stack">
+        <span class="a-label">Your list at stores near ${esc(zip)}</span>
+        <div>
+          ${ok.map((x, i) => `<div class="cmp-row">
+            <span><strong>${esc(x.label)}</strong>${i === 0 ? ' <span class="pill ok">cheapest</span>' : ''}<span class="a-small a-muted" style="display:block">${esc(x.store?.name || '')}${x.store?.address ? ` · ${esc(x.store.address)}` : ''} · ${x.live + x.mine} of ${x.count} real prices${x.mine ? ` (${x.mine} yours)` : ''}</span></span>
+            <span class="tot">${money(x.total)}</span>
+            <button class="a-btn a-btn--soft" data-use="${i}">Use</button></div>`).join('')}
+          <div class="cmp-row"><span class="a-muted">App estimate (national averages)</span><span class="tot a-muted">${money(r.estimate)}</span><span></span></div>
+        </div>
+        ${bad.length ? `<p class="a-small a-muted">No prices from: ${bad.map((x) => `<b>${esc(x.label)}</b> (${esc(x.error)})`).join('; ')}</p>` : ''}
+        <p class="a-small a-muted">Items a store didn't have are counted at the estimate, so check how many real prices each store had too.</p>
       </div>`;
     $$('#compare-results [data-use]').forEach((b) => b.addEventListener('click', () => {
       const x = ok[+b.dataset.use];
@@ -725,11 +816,11 @@ async function loadBook() {
 function renderBook() {
   const entries = Object.entries(book.stores || {});
   $('#book-summary').innerHTML = entries.length
-    ? `<strong>Your price book:</strong> ${entries.map(([k, s]) => `<span class="tag">${esc(s.name)} · ${Object.keys(s.items).length} prices <button class="ghost small" data-del-store="${esc(k)}" title="Delete" style="padding:0 4px">✕</button></span>`).join(' ')}`
-    : '<span class="muted">No saved prices yet.</span>';
+    ? `<span class="a-label">Your price book</span><div class="book-tags">${entries.map(([k, s]) => `<span class="book-tag">${esc(s.name)} · ${Object.keys(s.items).length} prices <button class="icon-btn icon-btn--sm icon-btn--clear" data-del-store="${esc(k)}" aria-label="Delete saved prices for ${esc(s.name)}">${icon('x')}</button></span>`).join('')}</div>`
+    : '<span class="a-muted">No saved prices yet.</span>';
 }
 $('#book-summary').addEventListener('click', async (e) => {
-  const k = e.target.dataset.delStore;
+  const k = e.target.closest('[data-del-store]')?.dataset.delStore;
   if (!k || !confirm(`Delete all saved prices for ${book.stores[k]?.name}?`)) return;
   await api(`/api/pricebook?store=${encodeURIComponent(k)}`, { method: 'DELETE' });
   await loadBook(); renderStores();
@@ -743,7 +834,7 @@ $('#receipt-file').addEventListener('change', async (e) => {
   e.target.value = '';
   if (!f) return;
   if (!currentStore()) return toast('Pick the store first (or choose “Another store” and type its name)');
-  $('#receipt-lines').innerHTML = '<p class="muted">Reading receipt…</p>';
+  $('#receipt-lines').innerHTML = '<p class="a-small a-muted">Reading receipt…</p>';
   try {
     const r = await api('/api/receipt', { method: 'POST', body: f, headers: { 'Content-Type': f.type || 'image/jpeg' } });
     receiptLines = r.lines;
@@ -752,19 +843,19 @@ $('#receipt-file').addEventListener('change', async (e) => {
 });
 
 function renderReceipt() {
-  if (!receiptLines.length) { $('#receipt-lines').innerHTML = '<p class="muted">No priced items found. Try a flatter, brighter photo.</p>'; return; }
+  if (!receiptLines.length) { $('#receipt-lines').innerHTML = '<p class="a-small a-muted">No priced items found. Try a flatter, brighter photo.</p>'; return; }
   const opts = ING_OPTIONS();
   $('#receipt-lines').innerHTML = `
-    <table class="edit-table">
+    <div class="table-wrap"><table class="edit-table">
       <thead><tr><th>On receipt</th><th>Is this…</th><th>Package</th><th class="num">Price</th></tr></thead>
       <tbody>${receiptLines.map((l, i) => `<tr>
-        <td class="small">${esc(l.text)}</td>
+        <td class="a-small">${esc(l.text)}</td>
         <td><select data-r="${i}" data-f="suggestion"><option value="">— skip —</option>${opts.map(([id, ing]) => `<option value="${id}" ${id === l.suggestion ? 'selected' : ''}>${esc(ing.name)}</option>`).join('')}</select></td>
         <td><input data-r="${i}" data-f="label" placeholder="${esc(l.suggestion ? INGREDIENTS[l.suggestion].pkg.label : 'e.g. 16 oz')}" value="${esc(l.label || (l.grams ? sizeLabel(l.grams) : ''))}" style="width:90px"></td>
         <td class="num"><input data-r="${i}" data-f="price" type="number" step="0.01" min="0" value="${l.price}" class="g"></td></tr>`).join('')}</tbody>
-    </table>
-    <div class="actions"><button class="primary" id="save-receipt">Save ${receiptLines.filter((l) => l.suggestion).length} prices</button>
-      <span class="small muted">Check each match. Unmatched lines are skipped.</span></div>`;
+    </table></div>
+    <div class="actions"><button class="a-btn a-btn--primary" id="save-receipt">Save ${receiptLines.filter((l) => l.suggestion).length} prices</button>
+      <span class="a-small a-muted">Check each match. Unmatched lines are skipped.</span></div>`;
   $('#save-receipt').onclick = saveReceipt;
 }
 $('#receipt-lines').addEventListener('change', (e) => {
@@ -788,7 +879,7 @@ async function saveReceipt() {
   await api('/api/pricebook', { method: 'POST', body: JSON.stringify({ store, entries }) });
   await loadBook();
   receiptLines = [];
-  $('#receipt-lines').innerHTML = `<p>✓ Saved ${entries.length} prices for ${esc(store.name)}.</p>`;
+  $('#receipt-lines').innerHTML = `<p class="a-small">Saved ${entries.length} prices for ${esc(store.name)}.</p>`;
   renderStores();
   if (state.plan) buildList();
 }
@@ -820,24 +911,32 @@ function renderList() {
     groups.get(it.aisle).push(it);
   }
   const total = listTotal();
-  $('#groceries').innerHTML = `
-    <div class="panel total-bar">
-      <div>
-        <div class="small muted">${list.storeName ? `${esc(list.storeName)} · ${list.liveCount || 0} live + ${list.mineCount || 0} yours out of ${list.items.length} items` : 'Estimated prices (pick a store for real ones)'}${list.error ? ` · <span style="color:var(--warn)">${esc(list.error)}</span>` : ''}</div>
-        <span class="summary big ${total > state.budget ? 'over' : 'under'}" style="all:unset;font-size:24px;font-weight:700;color:${total > state.budget ? 'var(--bad)' : 'var(--accent)'}">${money(total)}</span>
-        <span class="muted"> of $${state.budget} budget · ${list.items.filter((i) => !state.have[i.key]).length} items to buy</span>
+  const toBuy = list.items.filter((i) => !state.have[i.key]).length;
+  const pct = Math.min(100, (total / state.budget) * 100);
+  const over = total > state.budget;
+  const [dollars, cents] = total.toFixed(2).split('.');
+  $('#grocery-hero').innerHTML = `
+    <div class="a-card a-card--raised grocery-hero">
+      <div class="top">
+        <div class="a-stat">
+          <span class="a-label">${list.storeName ? esc(list.storeName) : 'Estimated total'}</span>
+          <span class="a-hero">$${Number(dollars).toLocaleString()}<span class="a-unit">.${cents}</span></span>
+        </div>
+        <div class="tools">
+          <button class="icon-btn" id="copy-list" aria-label="Copy list">${icon('copy')}</button>
+          <button class="icon-btn" id="print-list" aria-label="Print list">${icon('print')}</button>
+        </div>
       </div>
-      <div class="row" style="margin:0">
-        <button id="copy-list">Copy list</button>
-        <button id="print-list">Print</button>
+      <div class="a-meter ${over ? 'over' : ''}" style="--v:${pct.toFixed(1)}" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${r0(pct)}" aria-label="Share of budget">
+        <div class="a-meter__fill"></div>
+        <div class="meter-text"><b>${r0((total / state.budget) * 100)}%</b>of your $${state.budget} budget${over ? `, ${money(total - state.budget)} over` : ''}</div>
       </div>
-    </div>
-    <div class="panel">
-      ${[...groups].map(([aisle, items]) => `
-        <div class="aisle"><h3>${esc(aisle)}</h3>
-          ${items.map((it) => itemHtml(it)).join('')}
-        </div>`).join('')}
+      <p class="a-small a-muted">${toBuy} items to buy · ${list.storeName ? `${list.liveCount || 0} store prices and ${list.mineCount || 0} of yours, out of ${list.items.length}` : 'Pick a store below for real prices'}${list.error ? ` · <span class="error">${esc(list.error)}</span>` : ''}</p>
     </div>`;
+  $('#groceries').innerHTML = [...groups].map(([aisle, items]) => `
+    <section class="aisle"><span class="a-label">${esc(aisle)}</span>
+      ${items.map((it) => itemHtml(it)).join('')}
+    </section>`).join('');
   $('#copy-list').onclick = copyList;
   $('#print-list').onclick = () => window.print();
 }
@@ -847,9 +946,9 @@ function itemHtml(it) {
   const p = it.product;
   return `
   <label class="item ${have ? 'have' : ''}">
-    <input type="checkbox" data-have="${esc(it.key)}" ${have ? 'checked' : ''} title="Already have it">
+    <input type="checkbox" data-have="${esc(it.key)}" ${have ? 'checked' : ''} aria-label="Already have ${esc(it.name)}">
     <div>
-      <div class="iname">${esc(it.name)} <span class="muted small">need ${esc(it.amount)}</span></div>
+      <div class="iname">${esc(it.name)} <small>need ${esc(it.amount)}</small></div>
       <div class="sub">
         ${p ? `Buy ${p.soldBy === 'WEIGHT' ? esc(p.size) : `${it.packages} × ${esc(p.size || '')}`}: <a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.brand ? `${p.brand} · ` : '')}${esc(p.description)}</a>`
           : `Buy ${it.packages}${it.packageLabel ? ` × ${esc(it.packageLabel)}` : ''}`}
@@ -858,16 +957,16 @@ function itemHtml(it) {
       </div>
       <div class="sub">For: ${esc(it.usedIn.slice(0, 4).join(', '))}${it.usedIn.length > 4 ? ` +${it.usedIn.length - 4} more` : ''}</div>
     </div>
-    <div class="price">${money(it.price)}
-      <span class="badge ${it.priceSource === 'live' ? 'live' : it.priceSource === 'mine' ? 'mine' : ''}">${{ live: 'live', mine: 'yours' }[it.priceSource] || 'est.'}</span>
-      <button class="ghost edit" data-edit="${esc(it.key)}" title="Enter the price you pay">✎</button>
-      ${p?.onSale ? `<div><span class="badge sale">sale, reg ${money(p.regularPrice)}</span></div>` : ''}
+    <div class="price">
+      <span class="amt">${money(it.price)}<button class="edit" data-edit="${esc(it.key)}" aria-label="Enter the price you pay for ${esc(it.name)}">${icon('pencil')}</button></span>
+      <span class="src ${it.priceSource === 'live' ? 'live' : it.priceSource === 'mine' ? 'mine' : ''}">${{ live: 'store price', mine: 'your price' }[it.priceSource] || 'estimate'}</span>
+      ${p?.onSale ? `<span class="src sale">sale · was ${money(p.regularPrice)}</span>` : ''}
     </div>
   </label>`;
 }
 
 $('#groceries').addEventListener('click', (e) => {
-  const k = e.target.dataset.edit;
+  const k = e.target.closest('[data-edit]')?.dataset.edit;
   if (k) { e.preventDefault(); editPrice(k); }
 });
 $('#groceries').addEventListener('change', (e) => {
@@ -916,20 +1015,20 @@ let importedRecipe = null;
 
 async function startImport(promise) {
   $('#tt-result').innerHTML = '';
-  $('#tt-progress').innerHTML = '<div class="panel"><ul class="steps-live"><li class="running">Starting…</li></ul></div>';
+  $('#tt-progress').innerHTML = '<div class="a-card"><ul class="steps-live"><li class="running">Starting…</li></ul></div>';
   $$('#tt-go, #tt-text-go').forEach((b) => (b.disabled = true));
   try {
     const { id } = await promise;
     for (;;) {
       await new Promise((r) => setTimeout(r, 1200));
       const job = await api(`/api/tiktok/${id}`);
-      $('#tt-progress').innerHTML = `<div class="panel"><ul class="steps-live">${job.steps.map((s) => `<li class="${s.state}">${esc(s.text)}</li>`).join('')}</ul>
+      $('#tt-progress').innerHTML = `<div class="a-card stack"><ul class="steps-live">${job.steps.map((s) => `<li class="${s.state}">${esc(s.text)}</li>`).join('')}</ul>
         ${job.error ? `<p class="error">${esc(job.error)}</p>` : ''}</div>`;
       if (job.status === 'done') { importedRecipe = job.recipe; renderImported(); break; }
       if (job.status === 'error') break;
     }
   } catch (e) {
-    $('#tt-progress').innerHTML = `<div class="panel"><p class="error">${esc(e.message)}</p></div>`;
+    $('#tt-progress').innerHTML = `<div class="a-card"><p class="error">${esc(e.message)}</p></div>`;
   } finally {
     $$('#tt-go, #tt-text-go').forEach((b) => (b.disabled = false));
   }
@@ -940,27 +1039,38 @@ function renderImported() {
   r.nutrition = recipeNutrition(r);
   const n = r.nutrition;
   $('#tt-result').innerHTML = `
-    <div class="panel">
-      <div class="row" style="margin-top:0"><input id="tt-name" value="${esc(r.name)}" style="flex:1;font-size:18px;font-weight:600" aria-label="Recipe name"></div>
-      <p class="muted">${esc(r.description || '')}</p>
-      <div class="checks" id="tt-meals">${MEALS.map((m) => `<label class="inline"><input type="checkbox" value="${m}" ${r.meals.includes(m) ? 'checked' : ''}> ${cap(m)}</label>`).join('')}</div>
-      <div class="macro-line"><strong>Per serving</strong> (video makes ${r.servingsInVideo}):
-        <span class="chip">${r0(n.kcal)} kcal</span><span class="chip">${r0(n.p)}g P</span><span class="chip">${r0(n.c)}g C</span><span class="chip">${r0(n.f)}g F</span><span class="chip">≈ ${money(n.cost)}</span></div>
-      <p class="small muted">Made with: ${esc(r.engine || 'n/a')} · Read from: ${(r.sourcesUsed || []).join(', ') || 'n/a'}. Check the amounts, then edit any grams before saving. Ingredients marked ✓ use the app's nutrition and price data.</p>
-      <table class="edit-table">
+    <div class="a-card a-card--raised stack">
+      <span class="a-label">Your new recipe · check it, then save</span>
+      <input id="tt-name" class="name-input" value="${esc(r.name)}" aria-label="Recipe name">
+      ${r.description ? `<p class="a-muted">${esc(r.description)}</p>` : ''}
+      <div class="a-chips wrap" id="tt-meals" role="group" aria-label="Meals it suits">${MEALS.map((m) => `<button type="button" class="a-chip" data-meal="${m}" aria-pressed="${r.meals.includes(m)}">${cap(m)}</button>`).join('')}</div>
+      <span class="a-label">Per serving · the video makes ${r.servingsInVideo}</span>
+      <div class="stat-row">
+        <div class="a-stat"><span class="a-label">Kcal</span><span class="a-stat__value">${r0(n.kcal)}</span></div>
+        <div class="a-stat"><span class="a-label">Protein</span><span class="a-stat__value">${r0(n.p)}<span class="a-unit">g</span></span></div>
+        <div class="a-stat"><span class="a-label">Carbs</span><span class="a-stat__value">${r0(n.c)}<span class="a-unit">g</span></span></div>
+        <div class="a-stat"><span class="a-label">Fat</span><span class="a-stat__value">${r0(n.f)}<span class="a-unit">g</span></span></div>
+        <div class="a-stat"><span class="a-label">Cost</span><span class="a-stat__value">${money(n.cost)}</span></div>
+      </div>
+      <p class="a-small a-muted">Made with ${esc(r.engine || 'n/a')}, read from ${(r.sourcesUsed || []).join(', ') || 'n/a'}. Check the amounts and edit any grams before saving. Ingredients with a tick use the app's own nutrition and price data.</p>
+      <div class="table-wrap"><table class="edit-table">
         <thead><tr><th>Ingredient</th><th>In video</th><th class="num">g / serving</th></tr></thead>
         <tbody>${r.ingredients.map((l, i) => `<tr>
-          <td>${l.id ? '✓ ' : ''}${esc(ingredientName(l))}</td>
-          <td class="muted">${esc(l.quantity || '')}</td>
+          <td>${l.id ? `<span class="a-muted" title="Uses the app's nutrition and price data">${icon('check', 'tick')}</span> ` : ''}${esc(ingredientName(l))}</td>
+          <td class="a-muted">${esc(l.quantity || '')}</td>
           <td class="num"><input class="g" type="number" min="0" step="1" value="${r0(l.g)}" data-i="${i}"></td></tr>`).join('')}</tbody>
-      </table>
-      <h3>Steps</h3>
-      <ol class="steps">${r.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>
-      ${r.notes ? `<p class="small"><strong>Notes:</strong> ${esc(r.notes)}</p>` : ''}
-      ${r.uncertainties?.length ? `<div class="note"><strong>Had to estimate:</strong> ${r.uncertainties.map(esc).join(' · ')}</div>` : ''}
-      <div class="actions"><button class="primary" id="tt-save">Save to my recipes</button>
-        <span class="small muted">Saved recipes are used when you build your week, and you can pick them in any matching meal slot.</span></div>
+      </table></div>
+      <span class="a-title3">Method</span>
+      <ol class="steps">${r.steps.map((s) => `<li><span>${esc(s)}</span></li>`).join('')}</ol>
+      ${r.notes ? `<p class="note"><b>Notes.</b> ${esc(r.notes)}</p>` : ''}
+      ${r.uncertainties?.length ? `<p class="note"><b>Had to estimate.</b> ${r.uncertainties.map(esc).join(' · ')}</p>` : ''}
+      <div class="actions"><button class="a-btn a-btn--primary a-btn--big" id="tt-save">Save to my recipes</button>
+        <span class="a-small a-muted">Saved recipes are used when you build your week, and you can pick them in any matching meal slot.</span></div>
     </div>`;
+  $('#tt-meals').onclick = (e) => {
+    const b = e.target.closest('[data-meal]');
+    if (b) b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true'));
+  };
   $$('#tt-result input.g').forEach((inp) => inp.addEventListener('change', () => {
     const line = r.ingredients[+inp.dataset.i];
     const newG = Math.max(0, +inp.value || 0);
@@ -973,7 +1083,7 @@ function renderImported() {
   }));
   $('#tt-save').onclick = async () => {
     r.name = $('#tt-name').value.trim() || r.name;
-    r.meals = $$('#tt-meals input:checked').map((i) => i.value);
+    r.meals = $$('#tt-meals [aria-pressed="true"]').map((b) => b.dataset.meal);
     if (!r.meals.length) return toast('Pick at least one meal type');
     const { nutrition, ...clean } = r;
     try {
@@ -996,28 +1106,28 @@ async function openPhone() {
   const isIOS = /iPhone|iPad/.test(navigator.userAgent);
   const shareUrl = `${info.url}/share?url=`;
   $('#modal-body').innerHTML = `
-    <div class="modal-head"><h2>Use it on your phone</h2><button onclick="this.closest('dialog').close()" aria-label="Close">✕</button></div>
+    <div class="modal-head"><div class="titles"><span class="a-label">Phone setup</span><h2>Use it on your phone</h2></div>${closeBtn()}</div>
     <div class="phone-box">
       <div>${info.qr}</div>
       <div>
         <p><strong>1. Open it.</strong> With your phone on the same Wi-Fi as this computer, scan the code with the camera, or type:</p>
         <p>${info.urls.map((u) => `<code>${esc(u)}</code>`).join('<br>')}</p>
-        <p class="small muted">If one address doesn't load, try the next. On a Mac, click <b>Allow</b> if macOS asks whether “node” may accept incoming connections.${info.password ? '' : ' Set <code>APP_PASSWORD</code> in <code>.env</code> to keep others on your Wi-Fi out.'}</p>
+        <p class="a-small a-muted">If one address doesn't load, try the next. On a Mac, click <b>Allow</b> if macOS asks whether “node” may accept incoming connections.${info.password ? '' : ' Set <code>APP_PASSWORD</code> in <code>.env</code> to keep others on your Wi-Fi out.'}</p>
       </div>
     </div>
-    <h3>2. Add it to your home screen</h3>
+    <span class="a-title3">2. Add it to your home screen</span>
     <ul class="steps-plain">
       <li><b>iPhone (Safari):</b> tap Share <span aria-hidden="true">⎙</span> → <b>Add to Home Screen</b>. It then opens full-screen like an app.</li>
       <li><b>Android (Chrome):</b> tap ⋮ → <b>Add to Home screen</b> (or <b>Install app</b>).</li>
     </ul>
-    <h3>3. Send TikToks straight to it</h3>
+    <span class="a-title3">3. Send TikToks straight to it</span>
     <ul class="steps-plain">
       <li><b>Android:</b> once it's installed over HTTPS (see “Away from home”), “Meals” appears in TikTok's <b>Share → More</b> menu.</li>
       <li><b>iPhone:</b> make a one-time Shortcut. In the Shortcuts app: <b>+</b> → <b>Add Action</b> → <b>URL</b> and enter <code>${esc(shareUrl)}</code>. Then add <b>Shortcut Input</b> right after it (tap the end of the URL → <b>Select Variable</b> → Shortcut Input). Add the action <b>Open URLs</b>. In the shortcut's settings (ⓘ) turn on <b>Show in Share Sheet</b> and name it “Add to Meals”. In TikTok: <b>Share → More → Add to Meals</b>.</li>
     </ul>
-    <h3>Away from home</h3>
-    <p class="small">The app runs on this computer, so your phone needs to reach it. On your home Wi-Fi it just works. To reach it from anywhere, privately and for free, install <a href="https://tailscale.com/download" target="_blank" rel="noopener">Tailscale</a> on this computer and your phone (same account). Then run <code>tailscale serve --bg ${location.port || 3000}</code> on this computer and open the <code>https://…ts.net</code> address it prints. Over HTTPS, the app also keeps working offline in the store and can use your location to find stores.</p>
-    <p class="small muted">Keep this computer awake while you use it from your phone (for example, run <code>caffeinate -s npm start</code> on a Mac).</p>`;
+    <span class="a-title3">Away from home</span>
+    <p class="a-small">The app runs on this computer, so your phone needs to reach it. On your home Wi-Fi it just works. To reach it from anywhere, privately and for free, install <a href="https://tailscale.com/download" target="_blank" rel="noopener">Tailscale</a> on this computer and your phone (same account). Then run <code>tailscale serve --bg ${location.port || 3000}</code> on this computer and open the <code>https://…ts.net</code> address it prints. Over HTTPS, the app also keeps working offline in the store and can use your location to find stores.</p>
+    <p class="a-small a-muted">Keep this computer awake while you use it from your phone (for example, run <code>caffeinate -s npm start</code> on a Mac).</p>`;
   $('#modal').showModal();
 }
 $('#share-help').addEventListener('click', (e) => { e.preventDefault(); openPhone(); });
@@ -1027,7 +1137,8 @@ $('#share-help').addEventListener('click', (e) => { e.preventDefault(); openPhon
 function renderAccountButton() {
   if (!me) return;
   $('#account .avatar').textContent = (me.name || '?').trim()[0].toUpperCase();
-  $('#account .acct-name').textContent = me.name;
+  const h = new Date().getHours();
+  $('#greeting').textContent = `${h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'}, ${me.name.split(' ')[0]}`;
 }
 
 async function shareOrCopy(url, title) {
@@ -1037,34 +1148,43 @@ async function shareOrCopy(url, title) {
 
 async function openAccount() {
   $('#modal-body').innerHTML = `
-    <div class="modal-head"><h2>${esc(me.name)}</h2><button onclick="this.closest('dialog').close()" aria-label="Close">✕</button></div>
-    <p class="muted small">${me.email ? esc(me.email) + ' · ' : ''}${me.isAdmin ? 'Owner' : 'Member'} · ${me.importsLeft} TikTok imports left today</p>
+    <div class="modal-head"><div class="titles"><span class="a-label">${me.isAdmin ? 'Owner' : 'Member'}${me.email ? ' · ' + esc(me.email) : ''}</span><h2>${esc(me.name)}</h2></div>${closeBtn()}</div>
+    <div class="stat-row">
+      <div class="a-stat"><span class="a-label">Imports left today</span><span class="a-stat__value">${me.importsLeft}</span></div>
+      <div class="a-stat"><span class="a-label">Saved recipes</span><span class="a-stat__value">${recipes.filter((r) => /^(tt|rx)-/.test(r.id)).length}</span></div>
+    </div>
 
-    <h3>Invite a friend</h3>
-    <p class="small muted">Makes a link that lets one person create their own account, with their own plan, recipes and prices. It works for 14 days.</p>
-    <div class="row"><button class="primary" id="mk-invite">Create invite link</button></div>
-    <div id="invite-out"></div>
+    <div class="modal-section">
+      <div><span class="a-title3">Invite a friend</span><p class="a-small a-muted">A link that lets one person make their own account, with their own plan, recipes and prices. It works for 14 days.</p></div>
+      <div class="fields"><button class="a-btn a-btn--primary" id="mk-invite">Create invite link</button></div>
+      <div id="invite-out"></div>
+    </div>
 
-    <h3>Use on another device</h3>
-    <p class="small muted">A one-time link that signs this account in on another phone or computer (good for 30 minutes).</p>
-    <div class="row"><button id="mk-signin">Create sign-in link</button> <button class="ghost" id="phone-setup">Phone setup &amp; TikTok sharing</button></div>
-    <div id="signin-out"></div>
+    <div class="modal-section">
+      <div><span class="a-title3">Use on another device</span><p class="a-small a-muted">A one-time link that signs this account in on another phone or computer, good for 30 minutes.</p></div>
+      <div class="fields"><button class="a-btn a-btn--soft" id="mk-signin">Create sign-in link</button> <button class="a-btn a-btn--ghost" id="phone-setup">${icon('phone')}Phone setup and TikTok sharing</button></div>
+      <div id="signin-out"></div>
+    </div>
 
-    <h3>Your name</h3>
-    <div class="row"><input id="my-name" value="${esc(me.name)}" maxlength="60" aria-label="Your name"> <button id="save-name">Save</button></div>
+    <div class="modal-section">
+      <span class="a-label">Your name</span>
+      <div class="link-box"><input id="my-name" value="${esc(me.name)}" maxlength="60" aria-label="Your name"> <button class="a-btn a-btn--soft" id="save-name">Save</button></div>
+    </div>
 
-    <h3>Privacy</h3>
-    <label class="inline"><input type="checkbox" id="ads-consent" ${me.adsConsent ? 'checked' : ''}> Personalized ads and offers</label>
-    <p class="small muted">Uses what you do in the app (budgets, stores, kinds of recipes), never your calorie or health targets. Turning it off deletes what was recorded. <a href="/privacy" target="_blank">Privacy details</a></p>
-    <div class="row"><a href="/api/me/export" download><button class="ghost" type="button" tabindex="-1">Download my data</button></a>
-    ${me.isAdmin ? '' : '<button class="ghost" id="delete-me" style="color:var(--bad)">Delete my account</button>'}</div>
+    <div class="modal-section">
+      <label class="toggle-row"><span><span class="a-title3">Personalized ads and offers</span><br><span class="a-small a-muted">Uses what you do in the app (budgets, stores, kinds of recipes), never your calorie or health targets. Turning it off deletes what was recorded.</span></span>
+        <input type="checkbox" class="a-toggle" id="ads-consent" ${me.adsConsent ? 'checked' : ''}></label>
+      <div class="fields"><a class="a-btn a-btn--ghost" href="/api/me/export" download>Download my data</a>
+        <a class="a-btn a-btn--ghost" href="/privacy" target="_blank">Privacy details</a>
+        ${me.isAdmin ? '' : '<button class="a-btn a-btn--ghost a-btn--danger" id="delete-me">Delete my account</button>'}</div>
+    </div>
 
-    ${me.isAdmin ? '<h3>Members</h3><div id="members" class="small muted">Loading…</div>' : ''}
+    ${me.isAdmin ? '<div class="modal-section"><span class="a-title3">Members</span><div id="members" class="a-small a-muted">Loading…</div></div>' : ''}
 
-    <form method="post" action="/logout" class="row" style="margin-top:22px"><button class="ghost" style="color:var(--bad)">Sign out</button></form>`;
+    <form method="post" action="/logout" class="modal-section"><button class="a-btn a-btn--ghost a-btn--danger">Sign out</button></form>`;
   $('#modal').showModal();
 
-  const linkBox = (url, note) => `<div class="row"><input readonly value="${esc(url)}" style="flex:1 1 220px" onclick="this.select()"> <button class="primary" data-share="${esc(url)}">Share</button></div><p class="small muted">${note}</p>`;
+  const linkBox = (url, note) => `<div class="link-box"><input readonly value="${esc(url)}" onclick="this.select()" aria-label="Link"> <button class="a-btn a-btn--primary" data-share="${esc(url)}">Share</button></div><p class="a-small a-muted">${note}</p>`;
   $('#mk-invite').onclick = async () => {
     try {
       const r = await api('/api/invites', { method: 'POST', body: JSON.stringify({}) });
@@ -1103,14 +1223,14 @@ async function openAccount() {
   if (me.isAdmin) {
     try {
       const list = await api('/api/users');
-      $('#members').innerHTML = list.map((u) => `<div class="row" style="margin:6px 0;justify-content:space-between">
-        <span><strong>${esc(u.name)}</strong>${u.email ? ' · ' + esc(u.email) : ''}${u.is_admin ? ' · owner' : ''}<br><span class="muted">joined ${new Date(u.created_at).toLocaleDateString()}${u.last_seen ? ' · last seen ' + new Date(u.last_seen).toLocaleDateString() : ''}</span></span>
-        ${u.is_admin ? '' : `<button class="ghost small" data-remove="${u.id}" style="color:var(--bad)">Remove</button>`}</div>`).join('');
+      $('#members').innerHTML = list.map((u) => `<div class="member">
+        <span><strong style="color:var(--c-text)">${esc(u.name)}</strong>${u.email ? ' · ' + esc(u.email) : ''}${u.is_admin ? ' · owner' : ''}<br>joined ${new Date(u.created_at).toLocaleDateString()}${u.last_seen ? ' · last seen ' + new Date(u.last_seen).toLocaleDateString() : ''}</span>
+        ${u.is_admin ? '' : `<button class="a-btn a-btn--ghost a-btn--danger" data-remove="${u.id}">Remove</button>`}</div>`).join('');
       $('#members').onclick = async (e) => {
         const b = e.target.closest('[data-remove]');
         if (!b || !confirm('Remove this member and all their data? This cannot be undone.')) return;
         await api(`/api/users/${b.dataset.remove}`, { method: 'DELETE' });
-        b.closest('.row').remove();
+        b.closest('.member').remove();
         toast('Member removed');
       };
     } catch (e) { $('#members').textContent = e.message; }
@@ -1129,12 +1249,12 @@ async function setConsent(ads) {
 // Asked once per account. Both answers get the same weight; it can be changed later.
 function askConsent() {
   $('#modal-body').innerHTML = `
-    <div class="modal-head"><h2>Personalized ads?</h2></div>
+    <div class="modal-head"><div class="titles"><span class="a-label">One question</span><h2>Personalized ads?</h2></div></div>
     <p>This app is free. To keep it that way it may show ads and offers, for example grocery deals at stores you use.</p>
     <p>If you allow it, we'll use what you do in the app (your budget, the stores you pick, the kinds of recipes you save) to make those ads more relevant.
     We never use your calorie, macro or other health targets for ads, and we don't sell your information.</p>
-    <p class="small muted">You can change this any time in your account menu. <a href="/privacy" target="_blank">Privacy details</a></p>
-    <div class="row" style="gap:12px"><button class="primary" data-consent="1" style="flex:1">Allow</button><button data-consent="0" style="flex:1">No thanks</button></div>`;
+    <p class="a-small a-muted">You can change this any time in your account menu. <a href="/privacy" target="_blank">Privacy details</a></p>
+    <div class="fields"><button class="a-btn a-btn--primary a-btn--big" data-consent="1" style="flex:1">Allow</button><button class="a-btn a-btn--ghost a-btn--big" data-consent="0" style="flex:1">No thanks</button></div>`;
   $('#modal').showModal();
   $('#modal-body').querySelectorAll('[data-consent]').forEach((b) => b.addEventListener('click', async () => {
     await setConsent(b.dataset.consent === '1');
@@ -1181,7 +1301,7 @@ function renderEngine() {
     ollama: 'Free AI running on your computer. Nothing leaves your machine.',
     claude: 'Uses Claude, and also looks at the video frames directly.',
   };
-  $('#engine-status').innerHTML = `<strong>Recipe engine:</strong> ${esc(config.engine || 'Built-in parser')} · On-screen text: ${config.ocr ? 'on' : 'off (install Tesseract)'}<br><span class="muted">${tips[config.engineName] || ''}</span>`;
+  $('#engine-status').innerHTML = `<span class="a-label">Engine</span><br><b>${esc(config.engine || 'Built-in parser')}</b> · on-screen text ${config.ocr ? 'on' : 'off (install Tesseract)'}. ${tips[config.engineName] || ''}`;
 }
 
 // ------------------------------------------------------------------ boot

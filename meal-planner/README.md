@@ -108,6 +108,10 @@ Creating goes through the chef's recipe book (`server/recipe/cookbook.js` and `b
 
 To teach the chef a new dish, add a page to `MORE` in `book-more.js`; the tests check that every dish is cookable and its steps read cleanly.
 
+## Design
+
+The look comes from the Atlas design system. `public/atlas/` holds copies of its tokens, components and helpers (from the `atlas-design` skill's `dist/` and `components/`). Re-copy them there after changing the skill. The app uses the **Almanac** palette by day and **Almanac Night** in dark mode. `public/styles.css` only adds layout, built from those tokens. Each screen has one hero number: the week's grocery cost, the list total, or the recipe count. Copper (mustard at night) is kept for what's live or tappable. Icons are line icons from `public/icons.js`, not emoji.
+
 ## Tests
 
 ```bash
