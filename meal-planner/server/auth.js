@@ -1,7 +1,7 @@
 // Accounts and sign-in.
 //
 //   Invite links   /join/<code>         always on; a member shares the link, the friend picks a name (or uses Google/email)
-//   Email links    POST /auth/email     on when RESEND_API_KEY + EMAIL_FROM are set
+//   Email links    POST /auth/email     on when Gmail (GMAIL_USER + GMAIL_APP_PASSWORD) or Resend (RESEND_API_KEY + EMAIL_FROM) is set
 //   Google         /auth/google         on when GOOGLE_CLIENT_ID + GOOGLE_CLIENT_SECRET are set (needs PUBLIC_URL over https)
 //   Owner password POST /login          on when APP_PASSWORD is set; signs into the owner (admin) account
 //
@@ -9,7 +9,8 @@
 // HttpOnly cookie, stored hashed in the database, valid 90 days.
 
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { users, sessions, invites, loginTokens, token } from './db.js';
+import { users, sessions, invites, loginTokens, token, activity, settings, SETTING_KEYS } from './db.js';
+import { gmailOn, sendGmail } from './mail.js';
 
 const COOKIE = 'mp_sess';
 const PASSWORD = process.env.APP_PASSWORD || '';
@@ -17,7 +18,9 @@ const SIGNUP_OPEN = process.env.SIGNUP === 'open';
 const APP_NAME = process.env.APP_NAME || 'Meal Planner';
 
 export const googleOn = () => !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
-export const emailOn = () => !!(process.env.RESEND_API_KEY && process.env.EMAIL_FROM);
+export const emailOn = () => gmailOn() || !!(process.env.RESEND_API_KEY && process.env.EMAIL_FROM);
+/** Bump this when the Terms change; everyone is asked to accept the new version once. */
+export const TERMS_VERSION = '2026-12-01';
 export const passwordOn = () => !!PASSWORD;
 
 // ------------------------------------------------------------------ helpers
@@ -50,6 +53,7 @@ function redirect(res, to) { res.writeHead(303, { Location: to }); res.end(); }
 
 function startSession(req, res, user, to = '/') {
   const s = sessions.create(user.id, req.headers['user-agent']);
+  activity.add(user.id, 'sign_in');
   setCookie(res, req, COOKIE, s.token, s.maxAge);
   setCookie(res, req, 'mp_auth', '', 0); // drop the old single-password cookie
   users.update(user.id, { last_seen: Date.now() });
@@ -116,7 +120,7 @@ h1{margin:0;font:600 var(--fs-title1)/1.1 var(--font-sans);letter-spacing:var(--
 p{margin:0;color:var(--c-muted);font-size:var(--fs-bodySm);line-height:1.5}form{display:grid;gap:10px;margin:0}
 input{font:inherit;font-size:16px;min-height:52px;padding:0 18px;border-radius:999px;border:1px solid transparent;background:var(--c-surface-2);color:var(--c-text);text-align:center}
 input:focus{outline:none;border-color:var(--c-accent);background:var(--c-surface)}
-button,.btn{font:600 16px/1 var(--font-sans);min-height:52px;padding:0 24px;border-radius:999px;border:0;cursor:pointer;text-decoration:none;display:flex;align-items:center;justify-content:center;background:var(--c-inverse);color:var(--c-on-inverse)}
+button,.btn{font:600 16px/1 var(--font-sans);gap:10px;min-height:52px;padding:0 24px;border-radius:999px;border:0;cursor:pointer;text-decoration:none;display:flex;align-items:center;justify-content:center;background:var(--c-inverse);color:var(--c-on-inverse)}
 button:active,.btn:active{transform:scale(.97)}
 .btn.google{background:transparent;color:var(--c-text);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--c-text) 25%,transparent)}
 .or{display:flex;align-items:center;gap:10px}.or::before,.or::after{content:"";flex:1;height:1px;background:var(--c-border)}
@@ -125,7 +129,9 @@ details{font-size:14px;color:var(--c-muted)}summary{cursor:pointer;margin-bottom
 <body class="a-app"><div class="box"><div class="sky a-sky a-grain" aria-hidden="true"><div class="a-orb a-orb--blob"></div></div><div class="panel"><span class="a-label">Meal planner</span>${body}</div></div></body></html>`;
 }
 
-const g = (invite) => `<a class="btn google" href="/auth/google${invite ? `?invite=${encodeURIComponent(invite)}` : ''}">Continue with Google</a>`;
+const G_MARK = '<svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>';
+const g = (invite) => `<a class="btn google" href="/auth/google${invite ? `?invite=${encodeURIComponent(invite)}` : ''}">${G_MARK}<span>Continue with Google</span></a>`;
+const agree = '<p style="font-size:12px">By continuing you agree to the <a href="/terms">Terms</a> and <a href="/privacy">Privacy notice</a>. This app is not health advice.</p>';
 const emailForm = (invite) => `<form method="post" action="/auth/email"><input type="email" name="email" placeholder="you@example.com" required autocomplete="email">
 ${invite ? `<input type="hidden" name="invite" value="${esc(invite)}">` : ''}<button>Email me a sign-in link</button></form>`;
 
@@ -137,7 +143,7 @@ ${notice ? `<div class="ok">${esc(notice)}</div>` : ''}${error ? `<div class="er
 ${ways.join('<div class="or a-label">or</div>')}
 ${pw ? (ways.length ? `<details><summary>Owner sign-in</summary>${pw}</details>` : pw) : ''}
 ${!ways.length && !pw ? '<p>Ask a member for an invite link to get started.</p>' : '<p style="font-size:13px">New here? Ask a member for an invite link.</p>'}
-<p style="font-size:12px"><a href="/privacy" style="color:inherit">Privacy</a></p>`);
+${agree}`);
 }
 
 function joinPage(code, inv, error = '') {
@@ -147,7 +153,8 @@ function joinPage(code, inv, error = '') {
 ${error ? `<div class="err">${esc(error)}</div>` : ''}
 ${ways.join('<div class="or a-label">or</div>')}${ways.length ? '<div class="or a-label">or just</div>' : ''}
 <form method="post" action="/join/${encodeURIComponent(code)}"><input name="name" placeholder="Your first name" required maxlength="40" autocomplete="given-name"><button>Join</button></form>
-${ways.length ? '<p style="font-size:13px">With just a name, you stay signed in on this device. Add an email later to use other devices.</p>' : ''}`);
+${ways.length ? '<p style="font-size:13px">With just a name, you stay signed in on this device. Add an email or Google from your account later to use other devices.</p>' : ''}
+${agree}`);
 }
 
 // Plain-language privacy notice. Set PRIVACY_CONTACT (an email) and review it with a lawyer before advertising.
@@ -156,21 +163,73 @@ function privacyPage() {
   return page('Privacy', `<h1>Privacy</h1><div style="text-align:left;font-size:14.5px;line-height:1.6;display:grid;gap:10px">
 <p style="font-style:normal">Last updated ${new Date().toISOString().slice(0, 10)}.</p>
 <div><b>What we keep.</b> Your name and, if you use them, your email or Google account; the targets, budget and meal plan you set; recipes you save or import; prices you enter or scan; and the TikTok links or videos you import (videos are deleted once the recipe is made).</div>
-<div><b>Health details stay out of advertising.</b> Calorie and macro targets and anything else about your health are used only to build your plan. They are never used for ads or shared.</div>
-<div><b>Personalized ads are opt-in.</b> Only if you say yes, we record what you do in the app (for example: budgets, store chains, kinds of recipes you save, recipe creators you import from) to choose ads and offers that fit. You can change your answer any time in your account menu; saying no deletes what was recorded. We do not sell your personal information.</div>
+<div><b>If you track your progress.</b> Meals you mark as eaten, your weight, and what you spent on groceries are kept only so you can see your own progress. The app owner's dashboard shows counts (for example, how many members log meals), never your meals, weight or spending on their own.</div>
+<div><b>How the app is used.</b> To keep it working well, we note which features each account uses and when (for example "built a plan" or "imported a recipe"). This never includes health details or what you eat, and it is not used for ads unless you turn on personalized offers.</div>
+<div><b>Health details stay out of advertising.</b> Calorie and macro targets, meals you log, your weight and anything else about your health are used only for your plan and progress. They are never used for ads or shared.</div>
+<div><b>Personalized offers are opt-in.</b> Only if you turn them on, we record what you do in the app (for example: budgets, store chains, kinds of recipes you save, recipe creators you import from) to choose ads and offers that fit. You can change your answer any time in your account menu; saying no deletes what was recorded. We do not sell your personal information.</div>
 <div><b>Your choices.</b> Download everything we have about you, or delete your account and all its data, from the account menu. Questions: ${contact}.</div>
 <div><b>Where it lives.</b> On the app owner's own computer, with daily backups kept for 14 days.</div></div>
 <a class="btn" href="/">Back to the app</a>`);
 }
 
+// Plain-language Terms of use with the health disclaimer. Review with a lawyer before advertising or charging.
+function termsPage() {
+  const contact = process.env.PRIVACY_CONTACT ? `<a href="mailto:${esc(process.env.PRIVACY_CONTACT)}">${esc(process.env.PRIVACY_CONTACT)}</a>` : 'the person who invited you';
+  return page('Terms', `<h1>Terms of use</h1><div style="text-align:left;font-size:14.5px;line-height:1.6;display:grid;gap:10px">
+<p style="font-style:normal">Version ${TERMS_VERSION}.</p>
+<div><b>Not health advice.</b> ${esc(APP_NAME)} is a planning tool, not medical, nutrition or dietary advice, and it does not replace a doctor or registered dietitian. Calorie and macro targets, portions and meal plans are general estimates, not a prescription. Talk to a qualified professional before changing how you eat, especially if you are pregnant or breastfeeding, under 18, have a medical condition or a history of disordered eating, or take medication.</div>
+<div><b>Numbers can be wrong.</b> Nutrition, portion sizes, prices and store availability are estimates from public data, stores' websites, receipts and AI, and can be inaccurate or out of date. Recipes imported from videos or written by the AI chef are summaries that may miss steps or ingredients.</div>
+<div><b>Food safety and allergies.</b> Always check ingredient labels for allergens, cook food to safe temperatures, and use your own judgement. The app cannot know about every allergy or intolerance.</div>
+<div><b>Your account.</b> Keep your sign-in links to yourself. You are responsible for what you add, such as recipes and links, and for having the right to share them. Don't misuse the app, try to break it, or use it to harm others.</div>
+<div><b>Offers.</b> Personalized offers are optional and off unless you turn them on. See the <a href="/privacy">Privacy notice</a> for what that uses.</div>
+<div><b>No warranty.</b> The app is provided free and as is, without guarantees. It may change, have downtime or be shut down. To the extent the law allows, the app's owner isn't liable for losses from using it.</div>
+<div><b>Changes.</b> If these terms change, you'll be asked to accept the new version. Questions: ${contact}.</div></div>
+<a class="btn" href="/">Back to the app</a>`);
+}
+
+// Owner-only page to turn on Gmail email links and Google sign-in by pasting keys (saved in the database).
+function setupPage(req, { notice = '', error = '' } = {}) {
+  const on = (k) => !!process.env[k];
+  const fromEnvFile = (k) => on(k) && !settings.get(k);
+  const status = (ok) => `<span style="font:600 11px var(--font-mono);letter-spacing:.1em;padding:4px 8px;border-radius:99px;border:1px solid currentColor;color:${ok ? 'var(--c-success)' : 'var(--c-muted)'}">${ok ? 'ON' : 'OFF'}</span>`;
+  const redirectUri = `${publicOrigin(req)}/auth/google/callback`;
+  const field = (k, label, type = 'text', placeholder = '') => `<label style="display:grid;gap:6px;text-align:left"><span class="a-label">${label}${on(k) ? ' · saved' : ''}</span>
+    <input name="${k}" type="${type}" autocomplete="off" placeholder="${on(k) ? (type === 'password' ? '•••••••• (leave blank to keep)' : esc(process.env[k])) : esc(placeholder)}" ${fromEnvFile(k) ? 'disabled title="Set in .env"' : ''}></label>`;
+  return page('Sign-in setup', `<h1>Sign-in setup</h1><p>Only you, the owner, can see this page.</p>
+${notice ? `<div class="ok">${esc(notice)}</div>` : ''}${error ? `<div class="err">${esc(error)}</div>` : ''}
+<form method="post" action="/setup" style="text-align:left;gap:14px">
+  <div style="display:flex;justify-content:space-between;align-items:center"><b>Email sign-in links (Gmail)</b>${status(gmailOn())}</div>
+  <p style="font-size:13px;text-align:left">Turn on 2-Step Verification for your Google account, then make an app password at <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener">myaccount.google.com/apppasswords</a> (name it "Meal Planner") and paste the 16 letters here.</p>
+  ${field('GMAIL_USER', 'Gmail address', 'email', 'you@gmail.com')}
+  ${field('GMAIL_APP_PASSWORD', 'App password', 'password', 'abcd efgh ijkl mnop')}
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px"><b>Continue with Google</b>${status(googleOn())}</div>
+  <p style="font-size:13px;text-align:left">In <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Google Cloud → Credentials</a>, create an OAuth client ID (Web application) with this authorized redirect URI, then paste its ID and secret here:</p>
+  <input readonly value="${esc(redirectUri)}" onclick="this.select()" aria-label="Redirect URI to paste into Google Cloud" style="font:12px var(--font-mono)">
+  ${field('GOOGLE_CLIENT_ID', 'Client ID', 'text', '1234-abc.apps.googleusercontent.com')}
+  ${field('GOOGLE_CLIENT_SECRET', 'Client secret', 'password', 'GOCSPX-…')}
+  <button>Save</button>
+</form>
+${gmailOn() ? `<form method="post" action="/setup/test-email"><button class="btn google">Send me a test email</button></form>` : ''}
+<form method="post" action="/setup" onsubmit="return confirm('Turn off email links and Google sign-in and forget the saved keys?')"><input type="hidden" name="clear" value="1"><button class="btn google">Forget saved keys</button></form>
+<a class="btn" href="/">Back to the app</a>`);
+}
+
 // ------------------------------------------------------------------ email
 async function sendEmail(to, subject, html) {
+  if (gmailOn()) return sendGmail({ to, subject, html, fromName: APP_NAME });
   const r = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ from: process.env.EMAIL_FROM, to: [to], subject, html }),
   });
   if (!r.ok) throw new Error(`Email failed (${r.status}): ${(await r.text()).slice(0, 200)}`);
+}
+
+/** Emails a link that adds this address to the signed-in account (proving they own it). */
+export async function sendAddEmailLink(req, user, email) {
+  const link = `${publicOrigin(req)}/auth/link?t=${loginTokens.forUserEmail(user.id, email, 60)}`;
+  await sendEmail(email, `Add this email to ${APP_NAME}`,
+    `<p>Hi ${esc(user.name)}, tap to add this email to your ${esc(APP_NAME)} account. After that you can sign in on any phone or computer by asking for a link at the sign-in page.</p><p><a href="${link}">Add my email</a></p><p style="color:#777">This link works once, for an hour. If you didn't ask for it, ignore this email.</p>`);
 }
 
 // ------------------------------------------------------------------ routes
@@ -183,6 +242,32 @@ export async function handleAuth(req, res, url, { send, readBody }) {
 
   if (p === '/login' && req.method === 'GET') { send(res, 200, loginPage(), HTML); return true; }
   if (p === '/privacy' && req.method === 'GET') { send(res, 200, privacyPage(), HTML); return true; }
+  if (p === '/terms' && req.method === 'GET') { send(res, 200, termsPage(), HTML); return true; }
+
+  if (p === '/setup' || p === '/setup/test-email') {
+    const me = currentUser(req, res);
+    if (!me) { redirect(res, '/login'); return true; }
+    if (!me.is_admin) { send(res, 403, page('Setup', '<h1>Owner only</h1><p>Only the app owner can change sign-in settings.</p><a class="btn" href="/">Back to the app</a>'), HTML); return true; }
+    if (req.method === 'GET') { send(res, 200, setupPage(req), HTML); return true; }
+    if (p === '/setup/test-email' && req.method === 'POST') {
+      try {
+        await sendEmail(process.env.GMAIL_USER, `${APP_NAME}: test email`, `<p>Email sign-in links are working. Friends can now add their email and sign in on any device.</p>`);
+        send(res, 200, setupPage(req, { notice: `Sent a test email to ${process.env.GMAIL_USER}. Check your inbox.` }), HTML);
+      } catch (e) { send(res, 200, setupPage(req, { error: e.message }), HTML); }
+      return true;
+    }
+    if (p === '/setup' && req.method === 'POST') {
+      const f = await form(req, readBody);
+      if (f.get('clear') === '1') { for (const k of SETTING_KEYS) if (settings.get(k)) settings.set(k, ''); send(res, 200, setupPage(req, { notice: 'Saved keys removed.' }), HTML); return true; }
+      for (const k of SETTING_KEYS) {
+        const v = (f.get(k) || '').trim();
+        if (v && !(process.env[k] && !settings.get(k))) settings.set(k, v); // blank = keep; values from .env stay put
+      }
+      if (process.env.GMAIL_USER && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(process.env.GMAIL_USER)) { settings.set('GMAIL_USER', ''); send(res, 200, setupPage(req, { error: 'That Gmail address does not look right.' }), HTML); return true; }
+      activity.add(me.id, 'setup_saved');
+      send(res, 200, setupPage(req, { notice: `Saved. Email links are ${gmailOn() ? 'on' : 'off'}, Google sign-in is ${googleOn() ? 'on' : 'off'}.` }), HTML); return true;
+    }
+  }
 
   if (p === '/login' && req.method === 'POST') {
     if (limited('pw:' + ip(req), 10, 15 * 60e3)) { send(res, 429, loginPage({ error: 'Too many tries. Wait 15 minutes.' }), HTML); return true; }
@@ -215,6 +300,7 @@ export async function handleAuth(req, res, url, { send, readBody }) {
       const name = ((await form(req, readBody)).get('name') || '').trim();
       if (!name) { send(res, 400, joinPage(code, inv, 'Enter your name'), HTML); return true; }
       const user = users.create({ name, invitedBy: inv.created_by });
+      activity.add(user.id, 'signup');
       invites.use(inv.code_hash);
       startSession(req, res, user, '/?welcome=1'); return true;
     }
@@ -224,12 +310,19 @@ export async function handleAuth(req, res, url, { send, readBody }) {
   if (p === '/auth/link' && req.method === 'GET') {
     const row = loginTokens.consume(url.searchParams.get('t') || '');
     if (!row) { send(res, 410, loginPage({ error: 'That sign-in link has expired or was already used. Request a new one.' }), HTML); return true; }
+    if (row.user_id && row.email) { // "add my email" link: proves the address, then attaches it to that account
+      const u = users.get(row.user_id);
+      const taken = users.byEmail(row.email);
+      if (u && (!taken || taken.id === u.id)) { users.update(u.id, { email: row.email }); activity.add(u.id, 'email_added'); startSession(req, res, u, '/?email=added'); return true; }
+      send(res, 409, loginPage({ error: 'That email is already used by another account.' }), HTML); return true;
+    }
     if (row.user_id) { const u = users.get(row.user_id); if (u) { startSession(req, res, u); return true; } }
     let user = users.byEmail(row.email);
     if (!user) {
       const inv = row.invite_code_hash ? invites.validByHash(row.invite_code_hash) : null;
       if (!inv && !SIGNUP_OPEN) { send(res, 403, loginPage({ error: 'No account for that email. Ask a member for an invite link.' }), HTML); return true; }
       user = users.create({ name: row.email.split('@')[0], email: row.email, invitedBy: inv?.created_by || null });
+      activity.add(user.id, 'signup');
       if (inv) invites.use(inv.code_hash);
     }
     startSession(req, res, user); return true;
@@ -257,7 +350,8 @@ export async function handleAuth(req, res, url, { send, readBody }) {
   if (p === '/auth/google' && req.method === 'GET') {
     if (!googleOn()) { send(res, 404, loginPage({ error: 'Google sign-in is not set up.' }), HTML); return true; }
     const st = token(16);
-    setCookie(res, req, 'mp_oauth', JSON.stringify({ st, invite: url.searchParams.get('invite') || '' }), 600);
+    const linking = url.searchParams.get('link') === '1' ? currentUser(req, res)?.id || '' : '';
+    setCookie(res, req, 'mp_oauth', JSON.stringify({ st, invite: url.searchParams.get('invite') || '', link: linking }), 600);
     const q = new URLSearchParams({
       client_id: process.env.GOOGLE_CLIENT_ID, redirect_uri: `${publicOrigin(req)}/auth/google/callback`,
       response_type: 'code', scope: 'openid email profile', state: st, prompt: 'select_account',
@@ -282,6 +376,16 @@ export async function handleAuth(req, res, url, { send, readBody }) {
     if (!tok.access_token) { send(res, 400, loginPage({ error: 'Google sign-in failed. Try again.' }), HTML); return true; }
     const info = await fetch('https://openidconnect.googleapis.com/v1/userinfo', { headers: { Authorization: `Bearer ${tok.access_token}` } }).then((r) => r.json());
     if (!info.sub) { send(res, 400, loginPage({ error: 'Google sign-in failed. Try again.' }), HTML); return true; }
+    if (saved.link) { // "Connect Google" from the account menu: attach it to the account that asked
+      const me = currentUser(req, res);
+      const other = users.byGoogle(info.sub);
+      if (!me || me.id !== saved.link) { send(res, 400, loginPage({ error: 'Sign in first, then connect Google from your account.' }), HTML); return true; }
+      if (other && other.id !== me.id) { redirect(res, '/?google=taken'); return true; }
+      users.update(me.id, { google_sub: info.sub });
+      if (!me.email && info.email_verified && !users.byEmail(info.email)) users.update(me.id, { email: info.email });
+      activity.add(me.id, 'google_linked');
+      redirect(res, '/?google=linked'); return true;
+    }
     let user = users.byGoogle(info.sub);
     if (!user && info.email && info.email_verified) {
       user = users.byEmail(info.email);
@@ -291,6 +395,7 @@ export async function handleAuth(req, res, url, { send, readBody }) {
       const inv = invites.valid(saved.invite);
       if (!inv && !SIGNUP_OPEN) { send(res, 403, loginPage({ error: 'No account for that Google login. Ask a member for an invite link.' }), HTML); return true; }
       user = users.create({ name: info.given_name || info.name || 'Friend', email: info.email_verified ? info.email : null, googleSub: info.sub, invitedBy: inv?.created_by || null });
+      activity.add(user.id, 'signup');
       if (inv) invites.use(inv.code_hash);
     }
     startSession(req, res, user); return true;

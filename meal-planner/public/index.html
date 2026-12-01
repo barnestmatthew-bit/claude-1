@@ -52,6 +52,7 @@
   <link rel="stylesheet" href="/atlas/tokens.css">
   <link rel="stylesheet" href="/atlas/atlas-ui.css">
   <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/progress.css">
   <script>
     // The chosen layout's own stylesheet goes after styles.css so it wins.
     var mpLayout = document.documentElement.dataset.layout;
@@ -75,6 +76,7 @@
     <button role="tab" class="a-tab" data-tab="plan" aria-current="page" aria-label="Week plan"><i data-icon="calendar"></i><span>Week</span></button>
     <button role="tab" class="a-tab" data-tab="groceries" aria-label="Groceries"><i data-icon="bag"></i><span>Groceries</span></button>
     <button role="tab" class="a-tab" data-tab="recipes" aria-label="Recipes"><i data-icon="book"></i><span>Recipes</span></button>
+    <button role="tab" class="a-tab" data-tab="progress" aria-label="Progress"><i data-icon="chart"></i><span>Progress</span></button>
     <button role="tab" class="a-tab" data-tab="import" aria-label="TikTok import"><i data-icon="video"></i><span>Import</span></button>
   </nav>
 
@@ -203,6 +205,9 @@
       <div class="a-chips" id="recipe-meal" role="group" aria-label="Filter by meal"></div>
       <div id="recipe-grid" class="grid"></div>
     </section>
+
+    <!-- ======================= PROGRESS ======================= -->
+    <section id="tab-progress" class="tab"><div id="progress-root"></div></section>
 
     <!-- ======================= IMPORT ======================= -->
     <section id="tab-import" class="tab">

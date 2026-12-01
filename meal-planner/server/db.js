@@ -95,12 +95,63 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS events_user ON events(user_id, created_at);
   CREATE INDEX IF NOT EXISTS jobs_user ON jobs(user_id, created_at);
+
+  CREATE TABLE IF NOT EXISTS activity (           -- first-party usage for the owner's dashboard: what was done, never health values
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS activity_time ON activity(created_at);
+  CREATE TABLE IF NOT EXISTS food_log (           -- what a member actually ate. Health data: only for their own progress, never ads
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    day TEXT NOT NULL,                            -- YYYY-MM-DD
+    meal TEXT NOT NULL,
+    person TEXT NOT NULL,                         -- the name in their plan (one account can plan for several people)
+    status TEXT NOT NULL,                         -- ate | skipped | other
+    recipe_id TEXT, name TEXT,
+    kcal REAL, p REAL, c REAL, f REAL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, day, meal, person)
+  );
+  CREATE TABLE IF NOT EXISTS weights (            -- health data, same rules as food_log
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    person TEXT NOT NULL,
+    day TEXT NOT NULL,
+    value REAL NOT NULL,
+    unit TEXT NOT NULL DEFAULT 'lb',
+    PRIMARY KEY (user_id, person, day)
+  );
+  CREATE TABLE IF NOT EXISTS spending (           -- what each week's groceries really cost
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    week TEXT NOT NULL,                           -- the Monday, YYYY-MM-DD
+    budget REAL, planned REAL, spent REAL,
+    store TEXT, note TEXT,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, week)
+  );
+  CREATE TABLE IF NOT EXISTS price_history (      -- every time a price you see or save changes
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_key TEXT NOT NULL, store TEXT,
+    item TEXT NOT NULL, name TEXT,
+    price REAL NOT NULL, source TEXT,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS price_history_item ON price_history(user_id, store_key, item, created_at);
+  CREATE TABLE IF NOT EXISTS settings (           -- server settings saved from the owner's setup page (sign-in keys)
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
 `);
 
 // Columns added after the first version.
 const userCols = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
 if (!userCols.includes('ads_consent')) db.exec('ALTER TABLE users ADD COLUMN ads_consent INTEGER');      // null = not asked, 1 = yes, 0 = no
 if (!userCols.includes('ads_consent_at')) db.exec('ALTER TABLE users ADD COLUMN ads_consent_at INTEGER');
+if (!userCols.includes('terms_version')) db.exec('ALTER TABLE users ADD COLUMN terms_version TEXT');       // which Terms they accepted
+if (!userCols.includes('terms_at')) db.exec('ALTER TABLE users ADD COLUMN terms_at INTEGER');
 
 export const now = () => Date.now();
 export const hash = (s) => createHash('sha256').update(String(s)).digest('hex');
@@ -123,7 +174,7 @@ export const users = {
   },
   update(id, fields) {
     for (const [k, v] of Object.entries(fields)) {
-      if (!['name', 'email', 'google_sub', 'last_seen', 'ads_consent', 'ads_consent_at'].includes(k)) continue;
+      if (!['name', 'email', 'google_sub', 'last_seen', 'ads_consent', 'ads_consent_at', 'terms_version', 'terms_at'].includes(k)) continue;
       db.prepare(`UPDATE users SET ${k} = ? WHERE id = ?`).run(v, id);
     }
     return users.get(id);
@@ -179,6 +230,12 @@ export const loginTokens = {
     const t = token();
     db.prepare('INSERT INTO login_tokens (token_hash, email, invite_code_hash, expires_at) VALUES (?, ?, ?, ?)')
       .run(hash(t), String(email).trim().toLowerCase(), inviteCodeHash, now() + 20 * 60e3);
+    return t;
+  },
+  /** A one-time link that adds (and so proves) an email address on an existing account, then signs in. */
+  forUserEmail(userId, email, minutes = 60) {
+    const t = token();
+    db.prepare('INSERT INTO login_tokens (token_hash, email, user_id, expires_at) VALUES (?, ?, ?, ?)').run(hash(t), String(email).trim().toLowerCase(), userId, now() + minutes * 60e3);
     return t;
   },
   /** A one-time link that signs straight into this account (for the owner, or to move to a new phone). */
@@ -247,6 +304,160 @@ export const events = {
   clear: (userId) => db.prepare('DELETE FROM events WHERE user_id = ?').run(userId),
 };
 
+// ------------------------------------------------------------------ tracking
+const DAY = /^\d{4}-\d\d-\d\d$/;
+const num = (v) => (v == null || v === '' || !Number.isFinite(+v) ? null : Math.round(+v * 10) / 10);
+const cents = (v) => (v == null || v === '' || !Number.isFinite(+v) ? null : Math.round(+v * 100) / 100);
+
+/** Usage for the owner's dashboard: which features get used, by whom, when. No health values or content. */
+export const activity = {
+  add(userId, kind) { db.prepare('INSERT INTO activity (user_id, kind, created_at) VALUES (?, ?, ?)').run(userId || null, String(kind).slice(0, 40), now()); },
+  forUser: (userId) => db.prepare('SELECT kind, created_at FROM activity WHERE user_id = ? ORDER BY created_at').all(userId),
+};
+
+export const foodLog = {
+  /** status null removes the entry. */
+  set(userId, e) {
+    if (!DAY.test(e.day) || !e.meal || !e.person) throw Object.assign(new Error('day, meal and person required'), { status: 400 });
+    if (!e.status) return db.prepare('DELETE FROM food_log WHERE user_id = ? AND day = ? AND meal = ? AND person = ?').run(userId, e.day, e.meal, e.person);
+    if (!['ate', 'skipped', 'other'].includes(e.status)) throw Object.assign(new Error('Unknown status'), { status: 400 });
+    db.prepare(`INSERT INTO food_log (user_id, day, meal, person, status, recipe_id, name, kcal, p, c, f, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(user_id, day, meal, person) DO UPDATE SET status = excluded.status, recipe_id = excluded.recipe_id, name = excluded.name,
+      kcal = excluded.kcal, p = excluded.p, c = excluded.c, f = excluded.f, updated_at = excluded.updated_at`)
+      .run(userId, e.day, String(e.meal).slice(0, 20), String(e.person).slice(0, 60), e.status, e.recipeId || null, e.name ? String(e.name).slice(0, 120) : null,
+        e.status === 'skipped' ? 0 : num(e.kcal), e.status === 'skipped' ? 0 : num(e.p), e.status === 'skipped' ? 0 : num(e.c), e.status === 'skipped' ? 0 : num(e.f), now());
+  },
+  range: (userId, from, to) => db.prepare('SELECT day, meal, person, status, recipe_id AS recipeId, name, kcal, p, c, f FROM food_log WHERE user_id = ? AND day BETWEEN ? AND ? ORDER BY day').all(userId, from, to),
+  all: (userId) => db.prepare('SELECT day, meal, person, status, name, kcal, p, c, f FROM food_log WHERE user_id = ? ORDER BY day').all(userId),
+};
+
+export const weights = {
+  set(userId, { person, day, value, unit = 'lb' }) {
+    if (!DAY.test(day) || !person) throw Object.assign(new Error('day and person required'), { status: 400 });
+    const v = num(value);
+    if (v == null) return db.prepare('DELETE FROM weights WHERE user_id = ? AND person = ? AND day = ?').run(userId, person, day);
+    if (v <= 0 || v > 1500) throw Object.assign(new Error('That weight looks off'), { status: 400 });
+    db.prepare('INSERT INTO weights (user_id, person, day, value, unit) VALUES (?, ?, ?, ?, ?) ON CONFLICT(user_id, person, day) DO UPDATE SET value = excluded.value, unit = excluded.unit')
+      .run(userId, String(person).slice(0, 60), day, v, unit === 'kg' ? 'kg' : 'lb');
+  },
+  all: (userId) => db.prepare('SELECT person, day, value, unit FROM weights WHERE user_id = ? ORDER BY day').all(userId),
+};
+
+export const spending = {
+  set(userId, w) {
+    if (!DAY.test(w.week)) throw Object.assign(new Error('week required'), { status: 400 });
+    db.prepare(`INSERT INTO spending (user_id, week, budget, planned, spent, store, note, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(user_id, week) DO UPDATE SET budget = COALESCE(excluded.budget, budget), planned = COALESCE(excluded.planned, planned),
+      spent = excluded.spent, store = COALESCE(excluded.store, store), note = excluded.note, updated_at = excluded.updated_at`)
+      .run(userId, w.week, cents(w.budget), cents(w.planned), cents(w.spent), w.store ? String(w.store).slice(0, 80) : null, w.note ? String(w.note).slice(0, 200) : null, now());
+  },
+  all: (userId) => db.prepare('SELECT week, budget, planned, spent, store, note FROM spending WHERE user_id = ? ORDER BY week').all(userId),
+};
+
+export const priceHistory = {
+  /** Records a price only when it differs from the last one seen for that item at that store. Returns true if recorded. */
+  record(userId, storeKey, store, item, name, price, source) {
+    const p = Math.round(+price * 100) / 100;
+    if (!(p > 0) || !item || !storeKey) return false;
+    const last = db.prepare('SELECT price FROM price_history WHERE user_id = ? AND store_key = ? AND item = ? ORDER BY created_at DESC, id DESC LIMIT 1').get(userId, storeKey, item);
+    if (last && Math.abs(last.price - p) < 0.005) return false;
+    db.prepare('INSERT INTO price_history (user_id, store_key, store, item, name, price, source, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(userId, storeKey, store || null, item, name || null, p, source || null, now());
+    return true;
+  },
+  /** Items whose latest price differs from the one before it, biggest change first. */
+  changes(userId, limit = 30) {
+    const rows = db.prepare('SELECT store_key, store, item, name, price, created_at FROM price_history WHERE user_id = ? ORDER BY created_at DESC, id DESC').all(userId);
+    const seen = new Map();
+    for (const r of rows) {
+      const k = r.store_key + '|' + r.item;
+      const s = seen.get(k);
+      if (!s) seen.set(k, { ...r, prev: null });
+      else if (s.prev == null) s.prev = r.price;
+    }
+    return [...seen.values()].filter((r) => r.prev != null).map((r) => ({ store: r.store, item: r.item, name: r.name, price: r.price, prev: r.prev, change: (r.price - r.prev) / r.prev, at: r.created_at }))
+      .sort((a, b) => Math.abs(b.change) - Math.abs(a.change)).slice(0, limit);
+  },
+  all: (userId) => db.prepare('SELECT store, item, name, price, source, created_at FROM price_history WHERE user_id = ? ORDER BY created_at').all(userId),
+};
+
+// ------------------------------------------------------------------ server settings (owner setup page)
+export const SETTING_KEYS = ['GMAIL_USER', 'GMAIL_APP_PASSWORD', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'];
+export const settings = {
+  get: (key) => db.prepare('SELECT value FROM settings WHERE key = ?').get(key)?.value ?? null,
+  /** Saves a setting and applies it to this running server. An empty value removes it. */
+  set(key, value) {
+    if (!SETTING_KEYS.includes(key)) return;
+    const v = String(value ?? '').trim();
+    if (!v) { db.prepare('DELETE FROM settings WHERE key = ?').run(key); delete process.env[key]; return; }
+    db.prepare('INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at').run(key, v, now());
+    process.env[key] = v;
+  },
+};
+// Saved settings fill in anything .env leaves blank (a value in .env always wins).
+for (const k of SETTING_KEYS) if (!process.env[k] && settings.get(k)) process.env[k] = settings.get(k);
+
+/** The owner's dashboard. Aggregates only: no meal, weight or other health values per member. */
+export function adminStats({ weeks = 12 } = {}) {
+  const t = now();
+  const since = t - weeks * 7 * 864e5;
+  const weekOf = (ms) => { const d = new Date(ms); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.toISOString().slice(0, 10); };
+  const weekList = []; for (let i = weeks - 1; i >= 0; i--) weekList.push(weekOf(t - i * 7 * 864e5));
+  const bucket = (rows, key = 'created_at') => { const m = Object.fromEntries(weekList.map((w) => [w, 0])); for (const r of rows) { const w = weekOf(r[key]); if (w in m) m[w]++; } return weekList.map((w) => ({ week: w, n: m[w] })); };
+
+  const members = db.prepare('SELECT id, name, is_admin, created_at, last_seen, ads_consent, terms_version, email IS NOT NULL AS email, google_sub IS NOT NULL AS google FROM users ORDER BY created_at').all();
+  const act = db.prepare('SELECT user_id, kind, created_at FROM activity WHERE created_at >= ?').all(since);
+  const byKind = {};
+  for (const a of act) byKind[a.kind] = (byKind[a.kind] || 0) + 1;
+  const perUser = {};
+  for (const a of act) (perUser[a.user_id] ||= { actions: 0, last: 0 }), perUser[a.user_id].actions++, perUser[a.user_id].last = Math.max(perUser[a.user_id].last, a.created_at);
+  const activeWithin = (days) => members.filter((m) => Math.max(m.last_seen || 0, perUser[m.id]?.last || 0) > t - days * 864e5).length;
+  const weeklyActive = weekList.map((w) => {
+    const start = new Date(w).getTime(); const end = start + 7 * 864e5;
+    return { week: w, n: new Set(act.filter((a) => a.created_at >= start && a.created_at < end).map((a) => a.user_id)).size };
+  });
+
+  const ev = db.prepare('SELECT type, props FROM events WHERE created_at >= ?').all(since).map((e) => ({ type: e.type, props: JSON.parse(e.props) }));
+  const count = (arr) => Object.entries(arr.reduce((m, x) => (x == null ? m : ((m[x] = (m[x] || 0) + 1), m)), {})).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, n]) => ({ k, n }));
+  const budgets = ev.filter((e) => e.type === 'plan_built' && e.props.budget).map((e) => e.props.budget / Math.max(1, e.props.people || 1));
+  const band = (b) => (b < 45 ? 'Under $45' : b < 85 ? '$45–85' : b < 130 ? '$85–130' : '$130+');
+
+  const spend = db.prepare('SELECT user_id, week, budget, planned, spent, store FROM spending WHERE week >= ?').all(weekList[0]);
+  const spendWeeks = weekList.map((w) => {
+    const rows = spend.filter((s) => s.week === w && s.spent != null);
+    const sum = (k) => rows.reduce((s, r) => s + (r[k] || 0), 0);
+    return { week: w, members: rows.length, spent: sum('spent'), budget: sum('budget'), planned: sum('planned') };
+  });
+  const loggers = db.prepare('SELECT COUNT(DISTINCT user_id) AS n FROM food_log WHERE day >= ?').get(weekList[0]).n;
+  const mealsLogged = db.prepare('SELECT COUNT(*) AS n FROM food_log WHERE day >= ?').get(weekList[0]).n;
+  const weighers = db.prepare('SELECT COUNT(DISTINCT user_id) AS n FROM weights WHERE day >= ?').get(weekList[0]).n;
+  const priceChanges = db.prepare('SELECT COUNT(*) AS n FROM price_history WHERE created_at >= ?').get(since).n;
+
+  return {
+    generatedAt: t, weeks: weekList,
+    usage: {
+      members: members.length, active7: activeWithin(7), active30: activeWithin(30),
+      signups: bucket(members), weeklyActive, byKind,
+      people: members.map((m) => ({ name: m.name, owner: !!m.is_admin, joined: m.created_at, lastSeen: Math.max(m.last_seen || 0, perUser[m.id]?.last || 0) || null,
+        actions: perUser[m.id]?.actions || 0, signIn: m.google ? 'Google' : m.email ? 'Email' : 'Name only', terms: !!m.terms_version })),
+    },
+    ads: {
+      optedIn: members.filter((m) => m.ads_consent === 1).length, declined: members.filter((m) => m.ads_consent === 0).length, notAsked: members.filter((m) => m.ads_consent == null).length,
+      events: ev.length, byType: count(ev.map((e) => e.type)),
+      chains: count(ev.filter((e) => e.type === 'store_used').map((e) => e.props.chain)),
+      budgets: count(budgets.map(band)),
+      mealsSaved: count(ev.filter((e) => e.type === 'recipe_saved').flatMap((e) => e.props.meals || [])),
+      tags: count(ev.filter((e) => e.type === 'recipe_saved').flatMap((e) => e.props.tags || [])),
+      creators: count(ev.filter((e) => e.type === 'recipe_saved' && e.props.creator).map((e) => '@' + e.props.creator)),
+    },
+    groceries: {
+      weeks: spendWeeks, membersTracking: new Set(spend.filter((s) => s.spent != null).map((s) => s.user_id)).size,
+      stores: count(spend.map((s) => s.store)), priceChanges,
+    },
+    eating: { membersLogging: loggers, mealsLogged, membersWeighing: weighers }, // counts only
+  };
+}
+
 /** Everything stored about one user, for "Download my data". */
 export function exportUser(userId) {
   const u = users.get(userId);
@@ -258,6 +469,12 @@ export function exportUser(userId) {
     priceBook: prices.load(userId),
     imports: db.prepare('SELECT status, input, created_at FROM jobs WHERE user_id = ?').all(userId).map((j) => ({ ...j, input: JSON.parse(j.input) })),
     adEvents: events.forUser(userId),
+    termsAccepted: u.terms_version ? { version: u.terms_version, at: new Date(u.terms_at).toISOString() } : null,
+    foodLog: foodLog.all(userId),
+    weights: weights.all(userId),
+    spending: spending.all(userId),
+    priceHistory: priceHistory.all(userId),
+    activity: activity.forUser(userId),
   };
 }
 

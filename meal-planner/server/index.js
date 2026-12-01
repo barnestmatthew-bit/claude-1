@@ -87,7 +87,7 @@ async function readJson(req) {
 
 async function serveStatic(res, urlPath) {
   const base = urlPath.startsWith('/lib/') ? ROOT : path.join(ROOT, 'public');
-  const rel = urlPath === '/' ? '/index.html' : urlPath === '/pass' ? '/pass.html' : urlPath; // /pass: the Kitchen Pass redesign
+  const rel = urlPath === '/' ? '/index.html' : urlPath === '/pass' ? '/pass.html' : urlPath === '/dashboard' ? '/dashboard.html' : urlPath; // /pass: the Kitchen Pass redesign
   const file = path.normalize(path.join(base, rel));
   if (!file.startsWith(base + path.sep)) return send(res, 403, { error: 'Forbidden' });
   try {
@@ -155,12 +155,37 @@ async function handle(req, res) {
 
   // ---- account
   if (p === '/api/me' && req.method === 'GET') {
+    if (!me.last_seen || Date.now() - me.last_seen > 10 * 60e3) db.users.update(uid, { last_seen: Date.now() });
     return send(res, 200, {
       id: me.id, name: me.name, email: me.email, isAdmin: !!me.is_admin, google: !!me.google_sub,
       importsLeft: Math.max(0, tiktok.IMPORTS_PER_DAY - tiktok.importsToday(uid)),
       signIn: { google: auth.googleOn(), email: auth.emailOn() },
       adsConsent: me.ads_consent === 1 ? true : me.ads_consent === 0 ? false : null,
+      termsAccepted: me.terms_version === auth.TERMS_VERSION, termsVersion: auth.TERMS_VERSION,
     });
+  }
+  // Terms of use (with the health disclaimer), accepted once per version. The optional offers switch rides along.
+  if (p === '/api/terms' && req.method === 'POST') {
+    const { accept, ads } = await readJson(req);
+    if (accept !== true) return send(res, 400, { error: 'Accept the Terms to continue.' });
+    db.users.update(uid, { terms_version: auth.TERMS_VERSION, terms_at: Date.now() });
+    if (typeof ads === 'boolean') {
+      db.users.update(uid, { ads_consent: ads ? 1 : 0, ads_consent_at: Date.now() });
+      if (!ads) db.events.clear(uid);
+    }
+    db.activity.add(uid, 'terms_accepted');
+    return send(res, 200, { ok: true });
+  }
+  // Add an email to this account (so it can sign in on other devices). Sends a link to prove the address.
+  if (p === '/api/me/email' && req.method === 'POST') {
+    if (!auth.emailOn()) return send(res, 503, { error: 'Email sign-in is not turned on yet. Ask the app owner.' });
+    const email = String((await readJson(req)).email || '').trim().toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return send(res, 400, { error: 'Enter a valid email' });
+    if (auth.limited('addemail:' + uid, 5, 60 * 60e3)) return send(res, 429, { error: 'Too many emails. Try again in an hour.' });
+    const taken = db.users.byEmail(email);
+    if (taken && taken.id !== uid) return send(res, 409, { error: 'That email is already used by another account.' });
+    await auth.sendAddEmailLink(req, me, email);
+    return send(res, 200, { ok: true, email });
   }
   // ---- privacy: consent, download, delete
   if (p === '/api/consent' && req.method === 'POST') {
@@ -230,6 +255,7 @@ async function handle(req, res) {
     if (!validRecipe(recipe)) return send(res, 400, { error: 'Invalid recipe' });
     delete recipe.nutrition;
     db.recipes.put(uid, recipe);
+    db.activity.add(uid, 'recipe_saved');
     db.events.track(me, 'recipe_saved', { name: recipe.name, meals: recipe.meals, tags: recipe.tags, source: recipe.source?.url ? 'tiktok' : 'manual', creator: recipe.source?.author });
     return send(res, 200, { ok: true });
   }
@@ -244,6 +270,7 @@ async function handle(req, res) {
     const body = await readJson(req);
     if (!Array.isArray(body.people) || !body.people.length) return send(res, 400, { error: 'people required' });
     const plan = buildPlan({ ...body, recipes: allRecipes(uid) });
+    db.activity.add(uid, 'plan_built');
     db.events.track(me, 'plan_built', { budget: body.budget, days: body.days, meals: body.meals, vegetarian: !!body.vegetarian, people: body.people.length });
     return send(res, 200, plan);
   }
@@ -263,15 +290,21 @@ async function handle(req, res) {
     const { plan, store, mode } = await readJson(req);
     if (!plan?.days) return send(res, 400, { error: 'plan required' });
     const list = buildShoppingList(plan, allRecipes(uid), plan.people);
+    db.activity.add(uid, store?.provider ? 'list_priced' : 'list_built');
     if (!store?.provider) return send(res, 200, { ...list, source: 'estimate' });
     db.events.track(me, 'store_used', { chain: store.provider, store: store.name, zip3: String(store.zip || '').slice(0, 3) || undefined });
-    return send(res, 200, await stores.priceAtStore(list, store, mode, uid));
+    const priced = await stores.priceAtStore(list, store, mode, uid);
+    // Remember store and your own prices over time, so price changes can be shown.
+    const key = pricebook.storeKey(store.provider, store.id, store.name);
+    for (const it of priced.items || []) if (it.priceSource !== 'estimate' && it.unitPrice > 0) db.priceHistory.record(uid, key, store.name, it.key, it.name, it.unitPrice, it.priceSource);
+    return send(res, 200, priced);
   }
 
   if (p === '/api/compare' && req.method === 'POST') {
     const { plan, zip, lat, lon, mode } = await readJson(req);
     if (!plan?.days) return send(res, 400, { error: 'plan required' });
     const list = buildShoppingList(plan, allRecipes(uid), plan.people);
+    db.activity.add(uid, 'stores_compared');
     return send(res, 200, { estimate: list.total, stores: await stores.compareStores(list, { zip, lat, lon, mode }, uid) });
   }
 
@@ -282,6 +315,8 @@ async function handle(req, res) {
     if (!store || !Array.isArray(entries)) return send(res, 400, { error: 'store and entries required' });
     const key = pricebook.storeKey(store.provider, store.id, store.name);
     const withGrams = entries.map((e) => ({ ...e, grams: +e.grams > 0 ? +e.grams : parseSize(e.label, INGREDIENTS[e.key]?.each) }));
+    for (const e of withGrams) db.priceHistory.record(uid, key, store.name, e.key, INGREDIENTS[e.key]?.name, e.price, e.source || 'manual');
+    db.activity.add(uid, entries.some((e) => e.source === 'receipt') ? 'receipt_saved' : 'price_saved');
     return send(res, 200, { storeKey: key, store: await pricebook.setPrices(uid, key, store.name || 'My prices', withGrams) });
   }
 
@@ -314,6 +349,7 @@ async function handle(req, res) {
     if (videoUrl && !tiktok.isTikTokUrl(videoUrl)) return send(res, 400, { error: 'That does not look like a TikTok link.' });
     if (tiktok.importsToday(uid) >= tiktok.IMPORTS_PER_DAY) return send(res, 429, { error: `You've used today's ${tiktok.IMPORTS_PER_DAY} imports. Try again tomorrow.` });
     const job = await tiktok.startImport({ userId: uid, url: videoUrl || null, extraText: text || null });
+    db.activity.add(uid, 'tiktok_import');
     db.events.track(me, 'tiktok_import', { via: videoUrl ? 'link' : 'text' });
     return send(res, 202, { id: job.id });
   }
@@ -323,6 +359,7 @@ async function handle(req, res) {
     const buf = await readBody(req, MAX_VIDEO);
     if (buf.length < 1000) return send(res, 400, { error: 'Empty upload' });
     const job = await tiktok.startImport({ userId: uid, videoBuffer: buf, extraText: url.searchParams.get('text') || null });
+    db.activity.add(uid, 'tiktok_import');
     return send(res, 202, { id: job.id });
   }
 
@@ -345,7 +382,37 @@ async function handle(req, res) {
     const avoid = db.recipes.list(uid).filter((r) => r.source?.bookDish && r.meals?.includes(meal)).slice(-2).map((r) => r.source.bookDish);
     const job = tiktok.startInvent({ userId: uid, meal, items: clean, pantry: staples, people: Math.max(1, Math.min(8, +people || 2)), vegetarian: !!vegetarian, mealKcal: Math.max(0, Math.min(3000, +mealKcal || 0)), avoid });
     db.events.track(me, 'remix_create', { meal });
+    db.activity.add(uid, 'remix_create');
     return send(res, 202, { id: job.id });
+  }
+
+  // ---- progress tracking (your own data only)
+  if (p === '/api/log' && req.method === 'GET') {
+    const day = (d) => (/^\d{4}-\d\d-\d\d$/.test(d || '') ? d : null);
+    const to = day(url.searchParams.get('to')) || new Date().toISOString().slice(0, 10);
+    const from = day(url.searchParams.get('from')) || new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10);
+    return send(res, 200, { meals: db.foodLog.range(uid, from, to), weights: db.weights.all(uid), spending: db.spending.all(uid), priceChanges: db.priceHistory.changes(uid) });
+  }
+  if (p === '/api/log/meal' && req.method === 'PUT') {
+    const body = await readJson(req);
+    const list = Array.isArray(body.entries) ? body.entries.slice(0, 40) : [body];
+    for (const e of list) db.foodLog.set(uid, e);
+    db.activity.add(uid, 'meal_logged');
+    return send(res, 200, { ok: true });
+  }
+  if (p === '/api/log/weight' && req.method === 'PUT') {
+    db.weights.set(uid, await readJson(req));
+    db.activity.add(uid, 'weight_logged');
+    return send(res, 200, { ok: true });
+  }
+  if (p === '/api/log/spend' && req.method === 'PUT') {
+    db.spending.set(uid, await readJson(req));
+    db.activity.add(uid, 'spend_logged');
+    return send(res, 200, { ok: true });
+  }
+  if (p === '/api/admin/stats' && req.method === 'GET') {
+    if (!me.is_admin) return send(res, 403, { error: 'Owner only' });
+    return send(res, 200, db.adminStats({ weeks: Math.max(4, Math.min(52, +url.searchParams.get('weeks') || 12)) }));
   }
 
   const job = p.match(/^\/api\/tiktok\/([\w-]+)$/);
@@ -381,7 +448,7 @@ server.listen(PORT, HOST, async () => {
   }
   const owner = db.users.admin();
   const origin = process.env.PUBLIC_URL || urls[0] || `http://localhost:${PORT}`;
-  console.log(`\n  Accounts: ${db.users.count()} · sign-in: invite links${auth.googleOn() ? ', Google' : ''}${auth.emailOn() ? ', email' : ''}${auth.passwordOn() ? ', owner password' : ''}`);
+  console.log(`\n  Accounts: ${db.users.count()} · sign-in: invite links${auth.googleOn() ? ', Google' : ''}${auth.emailOn() ? ', email' : ''}${auth.passwordOn() ? ', owner password' : ''} · set up email/Google at ${origin}/setup`);
   if (owner) console.log(`  Owner one-time sign-in link (30 min): ${origin}/auth/link?t=${db.loginTokens.forUser(owner.id, 30)}`);
   console.log(`  Recipe engine: ${(await tiktok.pickEngine()).label}`);
   console.log(`  On-screen text / receipts (OCR): ${(await ocrAvailable()) ? 'on' : 'off (install Tesseract)'}`);

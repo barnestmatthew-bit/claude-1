@@ -3,6 +3,7 @@
 //   Desk      targets and budget as a mixing desk: one channel strip per person, a master budget knob
 //   Receipt   the grocery list as a printed till receipt under a cash-register display
 //   Card box  recipes as index cards behind divider tabs, searched with a label maker
+//   Logbook   what you actually ate, your weight, and what groceries really cost (shared progress.js)
 //   Printer   TikTok import as a ticket printer that prints the recipe out of its slot
 // Shares the account, saved state, recipes and server with the classic layouts (public/app.js).
 
@@ -12,6 +13,8 @@ import {
 } from '/lib/planner.js';
 import { INGREDIENTS } from '/lib/ingredients.js';
 import { icon, hydrateIcons } from '/icons.js';
+import { mountProgress } from '/progress.js';
+import { termsHtml, bindTerms, lockDialog, signInHtml, bindSignIn, ownerLinksHtml, returnMessage } from '/members.js';
 
 hydrateIcons();
 
@@ -107,12 +110,14 @@ const sheetHead = (label, title, sub = '') => `
   <div class="sheet-head"><div><span class="a-label">${label}</span><h2>${title}</h2>${sub ? `<p class="muted">${sub}</p>` : ''}</div>
   <button class="round" data-close aria-label="Close">${icon('x')}</button></div>`;
 $('#sheet').addEventListener('click', (e) => {
+  if ($('#sheet').classList.contains('locked')) return;
   if (e.target.id === 'sheet' || e.target.closest('[data-close]')) closeSheet();
 });
 
 // ------------------------------------------------------------------ stations
 
-const STATIONS = ['pass', 'desk', 'receipt', 'box', 'printer'];
+const STATIONS = ['pass', 'desk', 'receipt', 'box', 'log', 'printer'];
+let logView = null;
 let station = 'pass';
 
 function go(name) {
@@ -129,7 +134,10 @@ function render() {
   else if (station === 'desk') renderDesk();
   else if (station === 'receipt') { if (state.plan && !state.list) buildList(); else renderReceipt(); }
   else if (station === 'box') renderBox();
-  else renderPrinter();
+  else if (station === 'log') {
+    if (!logView) logView = mountProgress($('#st-log'), { state: () => state, people, recipesById: () => recipesById, api, toast, mealDetail, split, icon });
+    else logView.refresh();
+  } else renderPrinter();
 }
 $$('.stations [data-station]').forEach((b) => b.addEventListener('click', () => go(b.dataset.station)));
 addEventListener('hashchange', () => { const h = location.hash.slice(1); if (STATIONS.includes(h) && h !== station && me) go(h); });
@@ -1062,18 +1070,21 @@ async function openAccount() {
     <h3 class="menu-h">Invite a friend</h3>
     <p class="muted small">A link for one person to make their own account, with their own plan and recipes. Works for 14 days.</p>
     <button class="btn primary wide" id="a-invite">Create invite link</button><div id="a-invite-out"></div>
+    <div class="si-wrap" id="a-signin-opts">${signInHtml(me)}</div>
+    ${me.isAdmin ? ownerLinksHtml(me) : ''}
     <h3 class="menu-h">Use on another device</h3>
     <p class="muted small">A one-time sign-in link, good for 30 minutes.</p>
     <div class="row-btns"><button class="btn" id="a-signin">Create sign-in link</button><button class="btn" id="a-phone">${icon('phone')}Phone setup</button></div><div id="a-signin-out"></div>
     <h3 class="menu-h">Your name</h3>
     <div class="row-btns"><input id="a-name" value="${esc(me.name)}" maxlength="60" aria-label="Your name"><button class="btn" id="a-name-save">Save</button></div>
     <h3 class="menu-h">Privacy</h3>
-    <div class="leds"><button id="a-ads" aria-pressed="${!!me.adsConsent}"><span class="led"></span>Personalized ads and offers</button></div>
+    <div class="leds"><button id="a-ads" aria-pressed="${!!me.adsConsent}"><span class="led"></span>Personalized offers</button></div>
     <p class="muted small">Uses what you do in the app, never your calorie or health targets. Turning it off deletes what was recorded. <a href="/privacy" target="_blank">Privacy details</a></p>
     <div class="row-btns"><a class="btn" href="/api/me/export" download>Download my data</a>${me.isAdmin ? '' : '<button class="btn danger" id="a-delete">Delete my account</button>'}</div>
     ${me.isAdmin ? '<h3 class="menu-h">Members</h3><div id="a-members" class="muted small">Loading…</div>' : ''}
     <form method="post" action="/logout"><button class="btn danger wide">Sign out</button></form>`);
   const linkBox = (url, note) => `<div class="row-btns"><input readonly value="${esc(url)}" onclick="this.select()" aria-label="Link"><button class="btn primary" data-share="${esc(url)}">Share</button></div><p class="muted small">${note}</p>`;
+  bindSignIn($('#a-signin-opts'), { api, toast });
   body.onclick = async (e) => {
     const t = e.target.closest('button');
     if (!t) return;
@@ -1112,20 +1123,18 @@ async function setConsent(ads) {
   me.adsConsent = ads;
   toast(ads ? 'Personalized ads on. Thanks!' : 'Personalized ads off');
 }
-function askConsent() {
-  const body = sheet(`
-    ${sheetHead('One question', 'Personalized ads?')}
-    <p>This app is free. To keep it that way it may show ads and offers, for example grocery deals at stores you use.</p>
-    <p>If you allow it, we'll use what you do in the app (your budget, the stores you pick, the kinds of recipes you save) to make them more relevant. We never use your calorie, macro or other health targets for ads, and we don't sell your information.</p>
-    <p class="muted small">You can change this any time from your account. <a href="/privacy" target="_blank">Privacy details</a></p>
-    <div class="row-btns"><button class="btn primary grow" data-consent="1">Allow</button><button class="btn grow" data-consent="0">No thanks</button></div>`);
-  body.onclick = async (e) => {
-    const b = e.target.closest('[data-consent]');
-    if (!b) return;
-    try { await setConsent(b.dataset.consent === '1'); } catch (err) { toast(err.message); }
-    closeSheet();
+function askTerms() {
+  const d = $('#sheet');
+  $('#sheet-body').innerHTML = termsHtml(me);
+  $('#sheet-body').onclick = null;
+  const unlock = lockDialog(d);
+  d.classList.add('locked');
+  d.showModal();
+  bindTerms($('#sheet-body'), { api, toast, onDone: (ads) => {
+    me.termsAccepted = true; me.adsConsent = ads;
+    unlock(); d.classList.remove('locked'); closeSheet();
     if (pendingWelcome) { toast(pendingWelcome); pendingWelcome = null; }
-  };
+  } });
 }
 let pendingWelcome = null;
 
@@ -1191,7 +1200,9 @@ if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWor
   try { [config] = await Promise.all([api('/api/config'), loadRecipes(), loadBook()]); } catch (e) { toast('Could not reach the kitchen: ' + e.message); return; }
   const params = new URLSearchParams(location.search);
   if (params.get('welcome')) pendingWelcome = `Welcome to the kitchen, ${me.name}! Set your targets at the desk, then fire the week.`;
-  if (me.adsConsent === null) askConsent();
+  const back = returnMessage();
+  if (back) pendingWelcome = pendingWelcome || back;
+  if (!me.termsAccepted) askTerms();
   else if (pendingWelcome) { toast(pendingWelcome); pendingWelcome = null; }
   // TikToks shared from the phone arrive as ?import=…
   const shared = params.get('import');

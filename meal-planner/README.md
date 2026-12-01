@@ -123,6 +123,14 @@ Layout and colours are two separate choices, made with the palette button in the
 
 Kitchen Pass shares the account, saved plan, recipes and server with the classic layouts, works with all four colour schemes, and lives in `public/pass.html`, `pass.css` and `pass.js`.
 
+## Sign-in, terms and tracking
+
+- **Email sign-in links** are sent from your Gmail. Turn on 2-Step Verification, make an app password at myaccount.google.com/apppasswords, and paste it with your Gmail address on the owner-only **/setup** page (or set `GMAIL_USER` and `GMAIL_APP_PASSWORD` in `.env`). Members can then add an email from their account menu and sign in anywhere. Resend still works if `RESEND_API_KEY` and `EMAIL_FROM` are set.
+- **Continue with Google**: in Google Cloud, create an OAuth client ID (web application) with the redirect URI that /setup shows, then paste its ID and secret there. Members can also connect Google from their account menu.
+- **Terms**: everyone accepts the Terms of use (`/terms`, which includes the not-health-advice disclaimer) once per version, in `TERMS_VERSION` in `server/auth.js`. The optional personalized-offers switch sits on that screen and is off by default.
+- **Progress** (the classic Progress tab, or the Logbook in Kitchen Pass) lets members log meals eaten, weight and weekly grocery spending, and shows price changes at their stores. It's their own data: never used for ads, and included in "Download my data".
+- **Owner dashboard** (`/dashboard`) shows app usage, ad data from opted-in members, and grocery spending, all as aggregates. Nobody's meals, weight or spending is shown on its own.
+
 ## Tests
 
 ```bash

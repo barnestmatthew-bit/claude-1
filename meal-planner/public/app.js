@@ -4,6 +4,8 @@ import {
 } from '/lib/planner.js';
 import { INGREDIENTS } from '/lib/ingredients.js';
 import { icon, hydrateIcons } from '/icons.js';
+import { mountProgress } from '/progress.js';
+import { termsHtml, bindTerms, lockDialog, signInHtml, bindSignIn, ownerLinksHtml, returnMessage } from '/members.js';
 
 hydrateIcons();
 
@@ -121,8 +123,14 @@ function showTab(name) {
   scrollTo({ top: 0 });
   $$('.tab').forEach((t) => t.classList.toggle('active', t.id === `tab-${name}`));
   if (name === 'recipes') renderRecipes();
+  if (name === 'progress') {
+    if (!progressView) progressView = mountProgress($('#progress-root'), { state: () => state, people, recipesById: () => recipesById, api, toast, mealDetail, split, icon });
+    else progressView.refresh();
+  }
   if (name === 'groceries' && !state.list) buildList();
 }
+
+let progressView = null;
 
 // ------------------------------------------------------------------ people
 
@@ -610,7 +618,7 @@ function openRecipe(id, meal) {
   };
   $('#modal').showModal();
 }
-$('#modal').addEventListener('click', (e) => { if (e.target.id === 'modal') e.target.close(); });
+$('#modal').addEventListener('click', (e) => { if (e.target.id === 'modal' && !e.target.classList.contains('locked')) e.target.close(); });
 
 // ------------------------------------------------------------------ recipes tab
 
@@ -1153,6 +1161,9 @@ async function openAccount() {
       <div id="invite-out"></div>
     </div>
 
+    <div class="modal-section" id="signin-opts">${signInHtml(me)}</div>
+    ${me.isAdmin ? `<div class="modal-section">${ownerLinksHtml(me)}</div>` : ''}
+
     <div class="modal-section">
       <div><span class="a-title3">Use on another device</span><p class="a-small a-muted">A one-time link that signs this account in on another phone or computer, good for 30 minutes.</p></div>
       <div class="fields"><button class="a-btn a-btn--soft" id="mk-signin">Create sign-in link</button> <button class="a-btn a-btn--ghost" id="phone-setup">${icon('phone')}Phone setup and TikTok sharing</button></div>
@@ -1165,7 +1176,7 @@ async function openAccount() {
     </div>
 
     <div class="modal-section">
-      <label class="toggle-row"><span><span class="a-title3">Personalized ads and offers</span><br><span class="a-small a-muted">Uses what you do in the app (budgets, stores, kinds of recipes), never your calorie or health targets. Turning it off deletes what was recorded.</span></span>
+      <label class="toggle-row"><span><span class="a-title3">Personalized offers</span><br><span class="a-small a-muted">Uses what you do in the app (budgets, stores, kinds of recipes), never your calorie or health targets. Turning it off deletes what was recorded.</span></span>
         <input type="checkbox" class="a-toggle" id="ads-consent" ${me.adsConsent ? 'checked' : ''}></label>
       <div class="fields"><a class="a-btn a-btn--ghost" href="/api/me/export" download>Download my data</a>
         <a class="a-btn a-btn--ghost" href="/privacy" target="_blank">Privacy details</a>
@@ -1195,6 +1206,7 @@ async function openAccount() {
     if (b) shareOrCopy(b.dataset.share, 'Meal Planner');
   });
   $('#phone-setup').onclick = () => openPhone();
+  bindSignIn($('#signin-opts'), { api, toast });
   $('#ads-consent').onchange = (e) => setConsent(e.target.checked);
   if ($('#delete-me')) $('#delete-me').onclick = async () => {
     const typed = prompt('This deletes your account, plan, recipes and prices for good. Type DELETE to confirm.');
@@ -1340,22 +1352,19 @@ async function setConsent(ads) {
   } catch (e) { toast(e.message); }
 }
 
-// Asked once per account. Both answers get the same weight; it can be changed later.
-function askConsent() {
-  $('#modal-body').innerHTML = `
-    <div class="modal-head"><div class="titles"><span class="a-label">One question</span><h2>Personalized ads?</h2></div></div>
-    <p>This app is free. To keep it that way it may show ads and offers, for example grocery deals at stores you use.</p>
-    <p>If you allow it, we'll use what you do in the app (your budget, the stores you pick, the kinds of recipes you save) to make those ads more relevant.
-    We never use your calorie, macro or other health targets for ads, and we don't sell your information.</p>
-    <p class="a-small a-muted">You can change this any time in your account menu. <a href="/privacy" target="_blank">Privacy details</a></p>
-    <div class="fields"><button class="a-btn a-btn--primary a-btn--big" data-consent="1" style="flex:1">Allow</button><button class="a-btn a-btn--ghost a-btn--big" data-consent="0" style="flex:1">No thanks</button></div>`;
+// Terms (with the health disclaimer) once per version; the optional offers switch sits quietly underneath.
+function askTerms() {
+  $('#modal-body').innerHTML = termsHtml(me);
+  const unlock = lockDialog($('#modal'));
+  $('#modal').classList.add('locked');
   $('#modal').showModal();
-  $('#modal-body').querySelectorAll('[data-consent]').forEach((b) => b.addEventListener('click', async () => {
-    await setConsent(b.dataset.consent === '1');
-    $('#modal').close();
-    if (pendingWelcome) { toast(pendingWelcome); pendingWelcome = null; } // shown after the question, not hidden behind it
-  }));
+  bindTerms($('#modal-body'), { api, toast, onDone: (ads) => {
+    me.termsAccepted = true; me.adsConsent = ads;
+    unlock(); $('#modal').classList.remove('locked'); $('#modal').close();
+    if (pendingWelcome) { toast(pendingWelcome); pendingWelcome = null; }
+  } });
 }
+
 let pendingWelcome = null;
 
 // Links shared from TikTok (Android share sheet / iPhone Shortcut) arrive as /?import=…
@@ -1427,8 +1436,11 @@ function renderEngine() {
     history.replaceState(null, '', '/');
     pendingWelcome = `Welcome, ${me.name}! Set your targets, then tap Build my week.`;
   }
-  if (me.adsConsent === null) askConsent();
+  const back = returnMessage();
+  if (back) { history.replaceState(null, '', '/'); pendingWelcome = pendingWelcome || back; }
+  if (!me.termsAccepted) askTerms();
   else if (pendingWelcome) { toast(pendingWelcome); pendingWelcome = null; }
+  if (location.hash === '#progress') showTab('progress');
   renderStores();
   renderEngine();
   handleSharedLink();

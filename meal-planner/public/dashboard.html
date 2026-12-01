@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en" data-palette="almanac">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Dashboard · Meal Planner</title>
+  <script>
+    // Same per-device colour choice as the app.
+    (function () {
+      var COLORS = { almanac: ['almanac', 'almanac-night'], lichen: ['lichen', 'lichen'], stroll: ['stroll', 'stroll'], cinnabar: ['cinnabar', 'cinnabar-night'] };
+      var col; try { col = localStorage.getItem('mp-colors'); } catch (e) {}
+      var root = document.documentElement, m = matchMedia('(prefers-color-scheme: dark)');
+      function set() { root.dataset.palette = (COLORS[col] || COLORS.almanac)[m.matches ? 1 : 0]; }
+      set(); m.addEventListener('change', set);
+    })();
+  </script>
+  <link rel="icon" type="image/png" href="/icons/favicon.png">
+  <link rel="stylesheet" href="/atlas/tokens.css">
+  <link rel="stylesheet" href="/atlas/atlas-ui.css">
+  <link rel="stylesheet" href="/progress.css">
+  <link rel="stylesheet" href="/dashboard.css">
+</head>
+<body class="a-app">
+  <header class="db-top">
+    <div><span class="a-label">Owner dashboard</span><h1 class="a-title1">How the app is doing</h1></div>
+    <div class="db-actions">
+      <div class="db-range" role="group" aria-label="Time range"><button data-weeks="4">4 weeks</button><button data-weeks="12" aria-pressed="true">12 weeks</button><button data-weeks="26">26 weeks</button></div>
+      <a class="db-btn" href="/setup">Email and Google setup</a>
+      <a class="db-btn" href="/">Back to the app</a>
+    </div>
+  </header>
+  <main id="db"><p class="db-loading">Loading…</p></main>
+  <script type="module" src="/dashboard.js"></script>
+</body>
+</html>
