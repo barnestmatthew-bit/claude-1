@@ -114,6 +114,15 @@ The look comes from the Atlas design system. `public/atlas/` holds copies of its
 
 Layout and colours are two separate choices, made with the palette button in the top bar or by link: `/?layout=tracker|signal|panel|poster|console&colors=almanac|lichen|stroll|cinnabar`. Both are saved per device. The five layouts are the bible's screen patterns: tracker home, signal grid, instrument panel, gallery list and control screen. Each alternate layout is one stylesheet in `public/designs/` built only from tokens, so any layout works with any colours. Almanac and Cinnabar switch to their night palettes in dark mode, Lichen is always dark and Stroll is always light. Older `?design=almanac|lichen|stroll` links still open their original pairings.
 
+**Kitchen Pass** (`/pass`, or "Kitchen Pass" in the picker) is a complete redesign of the whole interface, not a restyle. It treats the app as a working kitchen:
+- **Pass:** the week as order tickets clipped to a rail, with the next meal's time as the hero and a protein/carbs/fat "plate" for each person.
+- **Desk:** targets and budget as a mixing desk. Each person is a channel strip with a calorie fader and macro knobs, and the budget is a master knob.
+- **Receipt:** groceries as a printed till receipt under a register display.
+- **Card box:** recipes as index cards with a label-maker search.
+- **Printer:** TikTok imports print out of a ticket printer.
+
+Kitchen Pass shares the account, saved plan, recipes and server with the classic layouts, works with all four colour schemes, and lives in `public/pass.html`, `pass.css` and `pass.js`.
+
 ## Tests
 
 ```bash

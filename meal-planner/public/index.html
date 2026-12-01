@@ -10,7 +10,7 @@
     //   ?colors=almanac|lichen|stroll|cinnabar         (palette; almanac and cinnabar follow dark mode)
     // Old links (?design=almanac|lichen|stroll) still open the pairing they used to.
     (function () {
-      var LAYOUTS = { tracker: 1, signal: 1, panel: 1, poster: 1, console: 1 };
+      var LAYOUTS = { tracker: 1, signal: 1, panel: 1, poster: 1, console: 1, pass: 1 };
       var COLORS = { almanac: ['almanac', 'almanac-night'], lichen: ['lichen', 'lichen'], stroll: ['stroll', 'stroll'], cinnabar: ['cinnabar', 'cinnabar-night'] };
       var LEGACY = { almanac: ['tracker', 'almanac'], lichen: ['signal', 'lichen'], stroll: ['panel', 'stroll'] };
       var BG = { almanac: '#FDF4DA', 'almanac-night': '#1F2929', lichen: '#262626', stroll: '#2A4343', cinnabar: '#F6ECE3', 'cinnabar-night': '#170E0D' };
@@ -25,6 +25,8 @@
         if (COLORS[col]) localStorage.setItem('mp-colors', col); else col = localStorage.getItem('mp-colors');
       } catch (e) {}
       if (!LAYOUTS[lay]) lay = 'tracker';
+      // Kitchen Pass is its own page, not a stylesheet: hand over to it (keeping ?import= and #station).
+      if (lay === 'pass') { location.replace('/pass' + location.search + location.hash); return; }
       if (!COLORS[col]) col = 'almanac';
       var root = document.documentElement, m = matchMedia('(prefers-color-scheme: dark)');
       root.dataset.layout = lay;

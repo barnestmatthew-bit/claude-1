@@ -87,7 +87,7 @@ async function readJson(req) {
 
 async function serveStatic(res, urlPath) {
   const base = urlPath.startsWith('/lib/') ? ROOT : path.join(ROOT, 'public');
-  const rel = urlPath === '/' ? '/index.html' : urlPath;
+  const rel = urlPath === '/' ? '/index.html' : urlPath === '/pass' ? '/pass.html' : urlPath; // /pass: the Kitchen Pass redesign
   const file = path.normalize(path.join(base, rel));
   if (!file.startsWith(base + path.sep)) return send(res, 403, { error: 'Forbidden' });
   try {

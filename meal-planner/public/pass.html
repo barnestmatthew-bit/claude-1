@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en" data-palette="almanac" data-layout="pass">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Kitchen Pass · Meal Planner</title>
+  <script>
+    // Kitchen Pass: a complete redesign of the app as a working kitchen. Same account, data and server as the
+    // classic layouts; only the interface differs. Colours follow the same per-device choice (?colors=).
+    (function () {
+      var COLORS = { almanac: ['almanac', 'almanac-night'], lichen: ['lichen', 'lichen'], stroll: ['stroll', 'stroll'], cinnabar: ['cinnabar', 'cinnabar-night'] };
+      var BG = { almanac: '#FDF4DA', 'almanac-night': '#1F2929', lichen: '#262626', stroll: '#2A4343', cinnabar: '#F6ECE3', 'cinnabar-night': '#170E0D' };
+      var col = new URLSearchParams(location.search).get('colors');
+      try {
+        localStorage.setItem('mp-layout', 'pass');
+        if (COLORS[col]) localStorage.setItem('mp-colors', col); else col = localStorage.getItem('mp-colors');
+      } catch (e) {}
+      var root = document.documentElement, m = matchMedia('(prefers-color-scheme: dark)');
+      root.dataset.colors = COLORS[col] ? col : 'almanac';
+      function set() {
+        var p = COLORS[root.dataset.colors][m.matches ? 1 : 0];
+        root.dataset.palette = p;
+        var t = document.querySelector('meta[name=theme-color]');
+        if (t) t.content = BG[p];
+      }
+      set(); m.addEventListener('change', set); addEventListener('DOMContentLoaded', set);
+      window.MP_LOOK = { COLORS: COLORS, setPalette: set };
+    })();
+  </script>
+  <meta name="theme-color" content="#FDF4DA">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Meals">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" href="/icons/favicon.png">
+  <link rel="stylesheet" href="/atlas/tokens.css">
+  <link rel="stylesheet" href="/atlas/atlas-ui.css">
+  <link rel="stylesheet" href="/pass.css">
+  <script src="/atlas/atlas-ui.js" defer></script>
+</head>
+<body class="a-app">
+  <header class="hood">
+    <div class="brand">
+      <span class="wordmark">the pass</span>
+      <span class="a-label" id="service-line">Service</span>
+    </div>
+    <div class="hood-actions">
+      <button class="round" id="look-btn" aria-label="Change the look"><i data-icon="palette"></i></button>
+      <button class="round me" id="me-btn" aria-label="Your account, invites and sign-out">·</button>
+    </div>
+    <nav class="stations" aria-label="Stations">
+      <button data-station="pass" aria-current="page"><b>Pass</b><small>this week's tickets</small></button>
+      <button data-station="desk"><b>Desk</b><small>targets and budget</small></button>
+      <button data-station="receipt"><b>Receipt</b><small>groceries</small></button>
+      <button data-station="box"><b>Card box</b><small>recipes</small></button>
+      <button data-station="printer"><b>Printer</b><small>TikTok to recipe</small></button>
+    </nav>
+  </header>
+
+  <main>
+    <section class="station on" id="st-pass" aria-label="Pass"></section>
+    <section class="station" id="st-desk" aria-label="Desk"></section>
+    <section class="station" id="st-receipt" aria-label="Receipt"></section>
+    <section class="station" id="st-box" aria-label="Card box"></section>
+    <section class="station" id="st-printer" aria-label="Printer"></section>
+  </main>
+
+  <dialog id="sheet"><div id="sheet-body"></div></dialog>
+  <div id="toast" role="status"></div>
+  <script type="module" src="/pass.js"></script>
+</body>
+</html>

@@ -1238,6 +1238,8 @@ $('#account').addEventListener('click', openAccount);
 // Links: /?layout=<id>&colors=<id>
 
 const LAYOUTS = [
+  { id: 'pass', name: 'Kitchen Pass', from: 'Complete redesign',
+    about: 'The whole app as a working kitchen: tickets on a rail, a mixing desk for targets, a till receipt for groceries, an index-card box and a recipe printer.' },
   { id: 'tracker', name: 'Tracker', from: 'Tracker home',
     about: 'One big light number with a segmented gauge, then rounded meal cards.' },
   { id: 'signal', name: 'Signal', from: 'Signal grid',
@@ -1318,6 +1320,7 @@ function openDesigns() {
   $('#modal-body').onclick = (e) => {
     const l = e.target.closest('[data-layout]');
     const c = e.target.closest('[data-colors]');
+    if (l?.dataset.layout === 'pass') { location.href = `/pass?colors=${colors()}`; return; }
     if (l || c) {
       const keep = $('#modal-body').scrollTop;
       applyLook(l?.dataset.layout, c?.dataset.colors);
