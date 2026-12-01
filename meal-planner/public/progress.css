@@ -49,7 +49,7 @@
 .pg-chart .grid { stroke: var(--c-border); stroke-width: 1; }
 .pg-chart .tick { fill: var(--c-muted); font: 500 10px var(--font-mono); }
 .pg-chart .ref { stroke: var(--c-muted); stroke-width: 1.5; }
-.pg-chart .ref-t { fill: var(--c-text); }
+.pg-chart .ref-t { fill: var(--c-text); paint-order: stroke; stroke: var(--c-surface); stroke-width: 4px; stroke-linejoin: round; }
 .pg-chart .col { fill: var(--chart); }
 .pg-chart .bar:hover .col { opacity: .82; }
 .pg-chart .hit { fill: transparent; }

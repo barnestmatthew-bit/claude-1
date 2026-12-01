@@ -445,7 +445,7 @@ export function adminStats({ weeks = 12 } = {}) {
       optedIn: members.filter((m) => m.ads_consent === 1).length, declined: members.filter((m) => m.ads_consent === 0).length, notAsked: members.filter((m) => m.ads_consent == null).length,
       events: ev.length, byType: count(ev.map((e) => e.type)),
       chains: count(ev.filter((e) => e.type === 'store_used').map((e) => e.props.chain)),
-      budgets: count(budgets.map(band)),
+      budgets: count(budgets.map(band)).sort((x, y) => ['Under $45', '$45–85', '$85–130', '$130+'].indexOf(x.k) - ['Under $45', '$45–85', '$85–130', '$130+'].indexOf(y.k)),
       mealsSaved: count(ev.filter((e) => e.type === 'recipe_saved').flatMap((e) => e.props.meals || [])),
       tags: count(ev.filter((e) => e.type === 'recipe_saved').flatMap((e) => e.props.tags || [])),
       creators: count(ev.filter((e) => e.type === 'recipe_saved' && e.props.creator).map((e) => '@' + e.props.creator)),

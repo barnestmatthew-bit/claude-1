@@ -3,6 +3,8 @@
 //   Invite links   /join/<code>         always on; a member shares the link, the friend picks a name (or uses Google/email)
 //   Email links    POST /auth/email     on when Gmail (GMAIL_USER + GMAIL_APP_PASSWORD) or Resend (RESEND_API_KEY + EMAIL_FROM) is set
 //   Google         /auth/google         on when GOOGLE_CLIENT_ID + GOOGLE_CLIENT_SECRET are set (needs PUBLIC_URL over https)
+//                  + One Tap: on the sign-in and invite pages Google offers "Continue as …" by itself, and signs
+//                    returning members straight in (POST /auth/google/onetap with Google's signed ID token)
 //   Owner password POST /login          on when APP_PASSWORD is set; signs into the owner (admin) account
 //
 // New accounts need an invite unless SIGNUP=open. Sessions are random tokens in an
@@ -51,12 +53,15 @@ function setCookie(res, req, name, value, maxAge) {
 
 function redirect(res, to) { res.writeHead(303, { Location: to }); res.end(); }
 
-function startSession(req, res, user, to = '/') {
+function createSession(req, res, user) {
   const s = sessions.create(user.id, req.headers['user-agent']);
   activity.add(user.id, 'sign_in');
   setCookie(res, req, COOKIE, s.token, s.maxAge);
   setCookie(res, req, 'mp_auth', '', 0); // drop the old single-password cookie
   users.update(user.id, { last_seen: Date.now() });
+}
+function startSession(req, res, user, to = '/') {
+  createSession(req, res, user);
   redirect(res, to);
 }
 
@@ -131,11 +136,26 @@ details{font-size:14px;color:var(--c-muted)}summary{cursor:pointer;margin-bottom
 
 const G_MARK = '<svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>';
 const g = (invite) => `<a class="btn google" href="/auth/google${invite ? `?invite=${encodeURIComponent(invite)}` : ''}">${G_MARK}<span>Continue with Google</span></a>`;
+/** Google One Tap: Google shows "Continue as …" by itself; returning members are signed in without a tap
+ *  (auto_select), except right after signing out. The token goes to our server from this page, same-origin. */
+function oneTap({ invite = '', auto = true } = {}) {
+  if (!googleOn()) return '';
+  return `<div id="g_id_onload" data-client_id="${esc(process.env.GOOGLE_CLIENT_ID)}" data-callback="mpGoogleOneTap" data-auto_select="${auto}"
+  data-cancel_on_tap_outside="false" data-context="${invite ? 'signup' : 'signin'}" data-itp_support="true" data-use_fedcm_for_prompt="true"></div>
+<script>
+${auto ? '' : 'window.onGoogleLibraryLoad = function () { google.accounts.id.disableAutoSelect(); };'}
+function mpGoogleOneTap(r) {
+  fetch('/auth/google/onetap', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ credential: r.credential, invite: ${JSON.stringify(invite)} }) })
+    .then(function (x) { return x.json(); })
+    .then(function (d) { if (d.to) location.href = d.to; else { var e = document.querySelector('.err') || document.createElement('div'); e.className = 'err'; e.textContent = d.error || 'Google sign-in failed.'; document.querySelector('.panel h1').after(e); } });
+}
+</script><script src="https://accounts.google.com/gsi/client" async></script>`;
+}
 const agree = '<p style="font-size:12px">By continuing you agree to the <a href="/terms">Terms</a> and <a href="/privacy">Privacy notice</a>. This app is not health advice.</p>';
 const emailForm = (invite) => `<form method="post" action="/auth/email"><input type="email" name="email" placeholder="you@example.com" required autocomplete="email">
 ${invite ? `<input type="hidden" name="invite" value="${esc(invite)}">` : ''}<button>Email me a sign-in link</button></form>`;
 
-export function loginPage({ error = '', notice = '' } = {}) {
+export function loginPage({ error = '', notice = '', signedOut = false } = {}) {
   const ways = [googleOn() && g(), emailOn() && emailForm()].filter(Boolean);
   const pw = passwordOn() ? `<form method="post" action="/login"><input type="password" name="password" placeholder="Owner password" autocomplete="current-password"><button>Open</button></form>` : '';
   return page('Sign in', `<h1>${esc(APP_NAME)} <em>at your table</em></h1><p>Welcome back. What's cooking this week?</p>
@@ -143,7 +163,7 @@ ${notice ? `<div class="ok">${esc(notice)}</div>` : ''}${error ? `<div class="er
 ${ways.join('<div class="or a-label">or</div>')}
 ${pw ? (ways.length ? `<details><summary>Owner sign-in</summary>${pw}</details>` : pw) : ''}
 ${!ways.length && !pw ? '<p>Ask a member for an invite link to get started.</p>' : '<p style="font-size:13px">New here? Ask a member for an invite link.</p>'}
-${agree}`);
+${agree}${oneTap({ auto: !signedOut })}`);
 }
 
 function joinPage(code, inv, error = '') {
@@ -154,7 +174,7 @@ ${error ? `<div class="err">${esc(error)}</div>` : ''}
 ${ways.join('<div class="or a-label">or</div>')}${ways.length ? '<div class="or a-label">or just</div>' : ''}
 <form method="post" action="/join/${encodeURIComponent(code)}"><input name="name" placeholder="Your first name" required maxlength="40" autocomplete="given-name"><button>Join</button></form>
 ${ways.length ? '<p style="font-size:13px">With just a name, you stay signed in on this device. Add an email or Google from your account later to use other devices.</p>' : ''}
-${agree}`);
+${agree}${oneTap({ invite: code })}`);
 }
 
 // Plain-language privacy notice. Set PRIVACY_CONTACT (an email) and review it with a lawyer before advertising.
@@ -203,7 +223,9 @@ ${notice ? `<div class="ok">${esc(notice)}</div>` : ''}${error ? `<div class="er
   ${field('GMAIL_USER', 'Gmail address', 'email', 'you@gmail.com')}
   ${field('GMAIL_APP_PASSWORD', 'App password', 'password', 'abcd efgh ijkl mnop')}
   <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px"><b>Continue with Google</b>${status(googleOn())}</div>
-  <p style="font-size:13px;text-align:left">In <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Google Cloud → Credentials</a>, create an OAuth client ID (Web application) with this authorized redirect URI, then paste its ID and secret here:</p>
+  <p style="font-size:13px;text-align:left">In <a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener">Google Cloud → Clients</a>, create an OAuth client (Web application). Add this <b>authorized JavaScript origin</b> (for One Tap):</p>
+  <input readonly value="${esc(publicOrigin(req))}" onclick="this.select()" aria-label="JavaScript origin to paste into Google Cloud" style="font:12px var(--font-mono)">
+  <p style="font-size:13px;text-align:left">and this <b>authorized redirect URI</b> (for the button), then paste the client's ID and secret here:</p>
   <input readonly value="${esc(redirectUri)}" onclick="this.select()" aria-label="Redirect URI to paste into Google Cloud" style="font:12px var(--font-mono)">
   ${field('GOOGLE_CLIENT_ID', 'Client ID', 'text', '1234-abc.apps.googleusercontent.com')}
   ${field('GOOGLE_CLIENT_SECRET', 'Client secret', 'password', 'GOCSPX-…')}
@@ -232,6 +254,36 @@ export async function sendAddEmailLink(req, user, email) {
     `<p>Hi ${esc(user.name)}, tap to add this email to your ${esc(APP_NAME)} account. After that you can sign in on any phone or computer by asking for a link at the sign-in page.</p><p><a href="${link}">Add my email</a></p><p style="color:#777">This link works once, for an hour. If you didn't ask for it, ignore this email.</p>`);
 }
 
+/** Checks a One Tap ID token with Google (signature, audience, expiry). Returns its claims, or null. */
+async function verifyGoogleIdToken(credential) {
+  if (typeof credential !== 'string' || credential.length > 4096 || credential.split('.').length !== 3) return null;
+  try {
+    const r = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`, { signal: AbortSignal.timeout(8000) });
+    if (!r.ok) return null;
+    const t = await r.json();
+    const fresh = +t.exp * 1000 > Date.now();
+    const fromGoogle = t.iss === 'accounts.google.com' || t.iss === 'https://accounts.google.com';
+    if (t.aud !== process.env.GOOGLE_CLIENT_ID || !fromGoogle || !fresh || !t.sub) return null;
+    return { sub: t.sub, email: t.email, email_verified: t.email_verified === true || t.email_verified === 'true', given_name: t.given_name, name: t.name };
+  } catch { return null; }
+}
+
+/** The account for a Google identity: by Google ID, then by verified email, else a new one if there's an invite. */
+function googleAccount(info, invite) {
+  let user = users.byGoogle(info.sub);
+  if (!user && info.email && info.email_verified) {
+    user = users.byEmail(info.email);
+    if (user) users.update(user.id, { google_sub: info.sub });
+  }
+  if (user) return { user };
+  const inv = invites.valid(invite);
+  if (!inv && !SIGNUP_OPEN) return { error: 'No account for that Google login yet. Ask a member for an invite link.' };
+  user = users.create({ name: info.given_name || info.name || 'Friend', email: info.email_verified ? info.email : null, googleSub: info.sub, invitedBy: inv?.created_by || null });
+  activity.add(user.id, 'signup');
+  if (inv) invites.use(inv.code_hash);
+  return { user, isNew: true };
+}
+
 // ------------------------------------------------------------------ routes
 async function form(req, readBody) { return new URLSearchParams((await readBody(req, 8192)).toString()); }
 const HTML = 'text/html; charset=utf-8';
@@ -240,7 +292,7 @@ const HTML = 'text/html; charset=utf-8';
 export async function handleAuth(req, res, url, { send, readBody }) {
   const p = url.pathname;
 
-  if (p === '/login' && req.method === 'GET') { send(res, 200, loginPage(), HTML); return true; }
+  if (p === '/login' && req.method === 'GET') { send(res, 200, loginPage({ signedOut: url.searchParams.has('out') }), HTML); return true; }
   if (p === '/privacy' && req.method === 'GET') { send(res, 200, privacyPage(), HTML); return true; }
   if (p === '/terms' && req.method === 'GET') { send(res, 200, termsPage(), HTML); return true; }
 
@@ -281,7 +333,7 @@ export async function handleAuth(req, res, url, { send, readBody }) {
   if (p === '/logout' && req.method === 'POST') {
     sessions.remove(cookies(req)[COOKIE]);
     setCookie(res, req, COOKIE, '', 0);
-    redirect(res, '/login'); return true;
+    redirect(res, '/login?out=1'); return true; // ?out: One Tap must not sign straight back in
   }
 
   // ---- invite links
@@ -354,7 +406,7 @@ export async function handleAuth(req, res, url, { send, readBody }) {
     setCookie(res, req, 'mp_oauth', JSON.stringify({ st, invite: url.searchParams.get('invite') || '', link: linking }), 600);
     const q = new URLSearchParams({
       client_id: process.env.GOOGLE_CLIENT_ID, redirect_uri: `${publicOrigin(req)}/auth/google/callback`,
-      response_type: 'code', scope: 'openid email profile', state: st, prompt: 'select_account',
+      response_type: 'code', scope: 'openid email profile', state: st,
     });
     redirect(res, `https://accounts.google.com/o/oauth2/v2/auth?${q}`); return true;
   }
@@ -386,19 +438,22 @@ export async function handleAuth(req, res, url, { send, readBody }) {
       activity.add(me.id, 'google_linked');
       redirect(res, '/?google=linked'); return true;
     }
-    let user = users.byGoogle(info.sub);
-    if (!user && info.email && info.email_verified) {
-      user = users.byEmail(info.email);
-      if (user) users.update(user.id, { google_sub: info.sub });
-    }
-    if (!user) {
-      const inv = invites.valid(saved.invite);
-      if (!inv && !SIGNUP_OPEN) { send(res, 403, loginPage({ error: 'No account for that Google login. Ask a member for an invite link.' }), HTML); return true; }
-      user = users.create({ name: info.given_name || info.name || 'Friend', email: info.email_verified ? info.email : null, googleSub: info.sub, invitedBy: inv?.created_by || null });
-      activity.add(user.id, 'signup');
-      if (inv) invites.use(inv.code_hash);
-    }
-    startSession(req, res, user); return true;
+    const found = googleAccount(info, saved.invite);
+    if (found.error) { send(res, 403, loginPage({ error: found.error }), HTML); return true; }
+    startSession(req, res, found.user, found.isNew ? '/?welcome=1' : '/'); return true;
+  }
+
+  if (p === '/auth/google/onetap' && req.method === 'POST') {
+    if (!googleOn()) { send(res, 404, { error: 'Google sign-in is not set up.' }); return true; }
+    if (limited('onetap:' + ip(req), 30, 15 * 60e3)) { send(res, 429, { error: 'Too many tries. Wait a few minutes.' }); return true; }
+    let body = {};
+    try { body = JSON.parse((await readBody(req, 16384)).toString() || '{}'); } catch { /* bad JSON */ }
+    const info = await verifyGoogleIdToken(body.credential);
+    if (!info) { send(res, 400, { error: 'Google sign-in failed. Try the button instead.' }); return true; }
+    const found = googleAccount(info, body.invite);
+    if (found.error) { send(res, 403, { error: found.error }); return true; }
+    createSession(req, res, found.user);
+    send(res, 200, { to: found.isNew ? '/?welcome=1' : '/' }); return true;
   }
 
   return false;

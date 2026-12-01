@@ -122,3 +122,18 @@ test('email messages cannot have headers injected and carry both text and HTML',
 });
 
 test('owner account is unaffected by member deletes', () => { assert.ok(db.users.get(owner.id)); });
+
+test('One Tap shows only when Google is set up, and never auto-signs-in right after signing out', async () => {
+  const { loginPage } = await import('../server/auth.js');
+  delete process.env.GOOGLE_CLIENT_ID; delete process.env.GOOGLE_CLIENT_SECRET;
+  assert.ok(!loginPage().includes('g_id_onload'), 'no One Tap without keys');
+  process.env.GOOGLE_CLIENT_ID = 'test-client.apps.googleusercontent.com'; process.env.GOOGLE_CLIENT_SECRET = 'test-secret';
+  const page = loginPage();
+  assert.match(page, /data-client_id="test-client\.apps\.googleusercontent\.com"/);
+  assert.match(page, /data-auto_select="true"/);
+  assert.ok(!page.includes('test-secret'), 'the secret never reaches the page');
+  const out = loginPage({ signedOut: true });
+  assert.match(out, /data-auto_select="false"/);
+  assert.match(out, /disableAutoSelect/);
+  delete process.env.GOOGLE_CLIENT_ID; delete process.env.GOOGLE_CLIENT_SECRET;
+});
