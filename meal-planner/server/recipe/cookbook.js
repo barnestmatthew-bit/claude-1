@@ -14,6 +14,7 @@
 // mentions a part the kitchen couldn't fill is left out.
 
 import { INGREDIENTS, macrosFor, costFor } from '../../lib/ingredients.js';
+import { MORE } from './book-more.js';
 
 // ------------------------------------------------------------------ ingredient groups
 
@@ -43,7 +44,7 @@ const SHORT = {
 const TITLE = {
   chicken_breast: 'Chicken', chicken_thigh: 'Chicken', ground_turkey: 'Turkey', ground_beef: 'Beef', sirloin: 'Steak',
   pork_tenderloin: 'Pork', tuna_can: 'Tuna', black_beans: 'Black Bean', chickpeas: 'Chickpea', lentils: 'Lentil', eggs: 'Egg',
-  tilapia: 'Fish', frozen_veg: 'Veggie', berries: 'Berry', blueberries: 'Blueberry', greek_yogurt: 'Yogurt', cottage_cheese: 'Cottage Cheese', white_rice: 'Rice', sweet_potato: 'Sweet Potato', potato: 'Potato', turkey_deli: 'Turkey',
+  tilapia: 'Fish', frozen_veg: 'Veggie', marinara: 'Marinara', teriyaki: 'Teriyaki', pesto: 'Pesto', diced_tomatoes: 'Tomato', soy_sauce: 'Soy', hummus: 'Hummus', coconut_milk: 'Coconut', berries: 'Berry', blueberries: 'Blueberry', greek_yogurt: 'Yogurt', cottage_cheese: 'Cottage Cheese', white_rice: 'Rice', sweet_potato: 'Sweet Potato', potato: 'Potato', turkey_deli: 'Turkey',
 };
 export const short = (id) => SHORT[id] || INGREDIENTS[id]?.name.split(',')[0].toLowerCase() || id;
 const title = (id) => TITLE[id] || short(id).replace(/\b\w/g, (c) => c.toUpperCase()).replace(/oes$/, 'o').replace(/(?<![su])s$/, '');
@@ -84,6 +85,7 @@ const STARCH = {
   tortillas: 'Warm the tortillas in a dry pan for 30 seconds a side',
   corn_tortillas: 'Warm the corn tortillas in a dry pan until soft and lightly charred',
   english_muffin: 'Split and toast the English muffin',
+  bagel: 'Split and toast the bagel',
 };
 
 // ------------------------------------------------------------------ the book
@@ -91,7 +93,7 @@ const STARCH = {
 const P = (ids, g = 140) => ({ role: 'protein', from: ids, g, need: true });
 const MAIN = [...MEAT.filter((m) => m !== 'turkey_deli'), 'shrimp', 'salmon', 'tilapia', 'tofu', 'eggs', 'chickpeas', 'black_beans'];
 
-export const BOOK = [
+const CORE = [
   // ================= Lunch & dinner =================
   {
     id: 'fried-rice', meals: ['lunch', 'dinner'], cuisine: 'Chinese-American',
@@ -449,6 +451,9 @@ export const BOOK = [
   },
 ];
 
+/** The whole book: the core pages plus the extra pages in book-more.js. */
+export const BOOK = [...CORE, ...MORE];
+
 // ------------------------------------------------------------------ matching
 
 const fill = (s, vars) => s.replace(/\{(\w+)\}/g, (m, k) => vars[k] ?? m);
@@ -457,7 +462,10 @@ const unfilled = (s) => /\{\w+\}/.test(s);
 export function render(s, vars) {
   const out = fill(s.replace(/\[([^\]]*)\]/g, (m, inner) => (unfilled(fill(inner, vars)) ? '' : inner)), vars);
   if (unfilled(out)) return null;
-  const t = out.replace(/\s+([,.;])/g, '$1').replace(/\s{2,}/g, ' ').trim();
+  let t = out.replace(/\s+([,.;])/g, '$1').replace(/,([.;])/g, '$1').replace(/\s{2,}/g, ' ').trim();
+  // A sentence left hanging by a missing part ("Serve with." / "…and top with.") is trimmed or dropped.
+  t = t.split(/(?<=[.;])\s+/).map((x) => x.replace(/\s+and\s+(?:top|serve|finish|drizzle)\w*(?:\s+\w+)?\s+with([.;])$/i, '$1'))
+    .filter((x) => !/\b(with|and|of|the)[.;]$/i.test(x)).join(' ');
   return t && /\w/.test(t) ? t.charAt(0).toUpperCase() + t.slice(1) : null;
 }
 const list = (names) => (names.length < 3 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
@@ -492,7 +500,8 @@ export function fillDish(dish, stock, { people = 2, vegetarian = false } = {}) {
       if (vegetarian && NOT_VEGETARIAN.has(id)) continue;
       const have = stock.get(id);
       if (have == null) continue;
-      const g = (part.role === 'protein' && PROTEIN_G[id]) || part.g;
+      // With several protein options, scale each to a sensible serving; a single option keeps the dish's own amount.
+      const g = (part.role === 'protein' && part.from.length > 1 && PROTEIN_G[id]) || part.g;
       const share = max > 1 ? g / Math.min(max, 2) : g;
       if (have < share * people * 0.6) continue; // not enough left to matter
       picks.push({ id, g: share });
@@ -517,10 +526,13 @@ export function dishesFor(items, pantry, meal, { people = 2, vegetarian = false,
     .map((d) => fillDish(d, stock, { people, vegetarian }))
     .filter(Boolean)
     .map((f) => {
-      const optional = f.dish.parts.filter((p) => !p.need).length || 1;
-      const filledOptional = f.dish.parts.filter((p) => !p.need && f.chosen[p.role]).length;
-      // Use up leftovers, have the full dish, and a little variety between tries.
-      return { ...f, score: f.leftoverUse * 1.0 + (filledOptional / optional) * 2 + random() * 1.5 };
+      // Judge each dish against itself, so big dishes with many parts don't always win:
+      // how complete it is, how much of it is leftovers (not pantry), plus plenty of chance
+      // so a big book actually gets used.
+      const filled = f.dish.parts.filter((p) => f.chosen[p.role]).length;
+      const complete = filled / f.dish.parts.length;
+      const leftovers = f.leftoverUse / Math.max(1, Object.values(f.chosen).flat().length);
+      return { ...f, score: complete * 0.6 + leftovers * 0.4 + random() * 0.8 };
     })
     .sort((a, b) => b.score - a.score);
 }
@@ -531,6 +543,7 @@ function vocab({ chosen }) {
   for (const [role, picks] of Object.entries(chosen)) {
     v[role] = list(picks.map((p) => short(p.id)));
     v[`${role}_t`] = title(picks[0].id);
+    v[`${role}_n`] = short(picks[0].id).replace(/\b\w/g, (c) => c.toUpperCase()); // plural, for "with Cherry Tomatoes"
   }
   const prot = chosen.protein?.[0]?.id;
   if (prot && PAN[prot]) v.protein_pan = PAN[prot].replace(/^(\w+)/, `$1 the ${short(prot)}`);
@@ -551,7 +564,7 @@ function vocab({ chosen }) {
  */
 export function draftRecipe(filled, { people = 2, meal = 'dinner' } = {}) {
   const v = vocab(filled);
-  const name = filled.dish.names.map((n) => fill(n, v)).find((n) => !unfilled(n)) || filled.dish.id;
+  const name = filled.dish.names.map((n) => fill(n.replace(/ with .*$/, (m) => m.replace(/_t\}/g, '_n}')), v)).find((n) => !unfilled(n)) || filled.dish.id.split('-').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
   const steps = filled.dish.steps.map((s) => render(s, v)).filter(Boolean);
   const ingredients = [];
   for (const picks of Object.values(filled.chosen)) {
@@ -571,7 +584,7 @@ export function draftRecipe(filled, { people = 2, meal = 'dinner' } = {}) {
   }
   return {
     isRecipe: true, name, description: describe(filled, v),
-    servings: people, prepMinutes: 30, meals: [meal], tags: [filled.dish.cuisine.toLowerCase()], ingredients, steps,
+    servings: people, prepMinutes: filled.dish.minutes || 30, meals: [meal], tags: [filled.dish.cuisine.toLowerCase()], ingredients, steps,
     notes: `Chef's tip: ${filled.dish.tip}`, sourcesUsed: [], uncertainties: [], bookDish: filled.dish.id,
   };
 }

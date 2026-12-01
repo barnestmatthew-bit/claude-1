@@ -45,8 +45,6 @@ const FOOD = ['chicken', 'turkey', 'beef', 'steak', 'pork', 'salmon', 'shrimp', 
   'pesto', 'marinara', 'salsa', 'teriyaki', 'coconut', 'curry', 'honey', 'maple', 'syrup', 'chocolate', 'granola', 'almond', 'peanut', 'bacon',
   'sausage', 'ham', 'cream', 'mayo', 'mayonnaise', 'sugar', 'flour', 'kale', 'cabbage', 'ginger', 'sesame', 'basil', 'olive', 'pineapple', 'mango',
   'strawberry', 'jam', 'quesadilla', 'burrito', 'taco', 'fajita', 'chili', 'soup', 'salad', 'frittata', 'hash', 'smoothie', 'sandwich'];
-const DISH_WORDS = { quesadilla: 'quesadilla', burrito: 'breakfast-burrito burrito-bowl', taco: 'tacos', fajita: 'fajitas', chili: 'chili', soup: 'soup',
-  salad: 'big-salad sandwich', frittata: 'frittata', hash: 'hash', smoothie: 'smoothie', sandwich: 'sandwich' };
 const ALIASES = {
   salmon: 'fish', tilapia: 'fish', tuna_can: 'fish tuna', cheddar: 'cheese', mozzarella: 'cheese', feta: 'cheese', parmesan: 'cheese', cottage_cheese: 'cheese',
   shrimp: 'prawn', sirloin: 'beef steak', ground_beef: 'beef', ground_turkey: 'turkey', turkey_deli: 'turkey', whole_wheat_bread: 'bread toast',
@@ -62,13 +60,15 @@ const stem = (w) => {
 };
 
 /** The food words a recipe is allowed to mention. */
-function allowedWords(recipe, dishId) {
+function allowedWords(recipe, dish) {
   const ok = new Set(['pepper', 'salt', 'water', 'oil', 'spice', 'herb']);
   for (const i of recipe.ingredients) {
     for (const w of `${i.name} ${ALIASES[i.matchId] || ''} ${INGREDIENTS[i.matchId]?.name || ''}`.split(/[^a-z]+/i)) if (w) ok.add(stem(w));
   }
-  for (const [w, ids] of Object.entries(DISH_WORDS)) if (ids.split(' ').includes(dishId)) ok.add(w);
-  for (const w of recipe.name.split(/[^a-z]+/i)) if (w) ok.add(stem(w));
+  // Words from the dish's own id and book names (e.g. "tacos", "soup", "burrito").
+  for (const w of `${dish.id} ${dish.names.join(' ')}`.replace(/\{\w+\}/g, ' ').split(/[^a-z]+/i)) if (w) ok.add(stem(w));
+  // Anything the book's own page says (name and method) is fair game too.
+  for (const w of `${recipe.name} ${recipe.steps.join(' ')}`.split(/[^a-z]+/i)) if (w) ok.add(stem(w));
   return ok;
 }
 
@@ -139,7 +139,7 @@ export function applyChef(pages, answer, { people = 2, meal = 'dinner' } = {}) {
   const recipe = draftRecipe(filled, { people, meal });
   const used = [];
   if (!answer) return { recipe, used, rejected, dish: filled.dish.id };
-  const allowed = allowedWords(recipe, filled.dish.id);
+  const allowed = allowedWords(recipe, filled.dish);
 
   // Name
   const name = String(answer.name || '').replace(/\s+/g, ' ').trim();
@@ -192,7 +192,10 @@ export async function createMeal({ meal, items, pantry = [], people = 2, vegetar
   let dishes = dishesFor(items, pantry, meal, { people, vegetarian, avoid });
   if (!dishes.length && avoid.length) dishes = dishesFor(items, pantry, meal, { people, vegetarian });
   if (!dishes.length) throw new Error(`Nothing in the recipe book can be made for ${meal} from what's left. Try a swap or a library recipe instead.`);
-  const pages = dishes.slice(0, 3);
+  // Shortlist the best three, preferring different cuisines so the AI has a real choice.
+  const pages = [];
+  for (const f of dishes) if (pages.length < 3 && !pages.some((p) => p.dish.cuisine === f.dish.cuisine)) pages.push(f);
+  for (const f of dishes) if (pages.length < 3 && !pages.includes(f)) pages.push(f);
   onStep(`The recipe book has ${dishes.length} ${meal} ${dishes.length === 1 ? 'dish' : 'dishes'} you can make; shortlisted ${pages.map((p) => draftRecipe(p, { people, meal }).name).join(', ')}`);
   if (!ask) return { ...applyChef(pages, null, { people, meal }), pages };
   const user = `Meal: ${meal}. People: ${people}.${vegetarian ? ' Vegetarian.' : ''}\n\nRecipe book pages:\n\n${pages.map((p, i) => pageText(p, i + 1, { people, meal })).join('\n\n')}\n\nChoose one dish (by its number) and write it up as JSON.`;

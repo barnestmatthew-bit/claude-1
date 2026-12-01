@@ -101,12 +101,12 @@ If the shopping list (whole packages) is over budget, it plans again with more w
 
 Every meal has a **⟳ Remix** button: swap with another day, pick a recipe that uses what's already in the kitchen, or **create something new** from the leftovers.
 
-Creating goes through the chef's recipe book (`server/recipe/cookbook.js`): 27 proven dish blueprints (fried rice, fajitas, curry, frittata, chili, grain bowls, overnight oats…) with each part's ingredient options, per-serving amounts, method and a chef's tip.
+Creating goes through the chef's recipe book (`server/recipe/cookbook.js` and `book-more.js`): 148 dish blueprints across 47 cuisines and styles (34 breakfasts, 67 lunches, 88 dinners, 23 snacks: fried rice, bibimbap, chana masala, enchiladas, souvlaki, risotto, shepherd's pie, shakshuka, chia pudding…) with each part's ingredient options, per-serving amounts, method and a chef's tip.
 1. The book finds the dishes the kitchen can actually make and fills them with real ingredients in sensible proportions.
 2. The local AI (`server/recipe/chef.js`) reads the best three pages, picks one, names it and rewrites the method.
 3. A checker keeps only the parts of the AI's answer that stay true to the page: no invented ingredients, no changed amounts or temperatures, no dropped main ingredients, no "Roasted" on a no-cook dish. Everything else comes from the book, so it works even with Ollama off.
 
-To teach the chef a new dish, add a blueprint to `BOOK`; the tests check that every dish is cookable and its steps read cleanly.
+To teach the chef a new dish, add a page to `MORE` in `book-more.js`; the tests check that every dish is cookable and its steps read cleanly.
 
 ## Tests
 
@@ -116,7 +116,7 @@ npm test
 
 GitHub Actions runs the same checks (syntax check + tests on Node 24 and 26) on every push that touches `meal-planner/` (`.github/workflows/meal-planner.yml`).
 
-50 tests cover:
+52 tests cover:
 - the planner and remix (kitchen stock, swaps, ranking, leftovers)
 - the recipe book (every dish cookable, savoury lunches and dinners, vegetarian) and the chef's checks
 - amount parsing and the offline recipe parser

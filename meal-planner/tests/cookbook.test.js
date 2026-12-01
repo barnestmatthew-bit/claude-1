@@ -20,6 +20,12 @@ test('every ingredient in the recipe book exists in the database', () => {
   for (const d of BOOK) for (const p of d.parts) for (const id of p.from) assert.ok(INGREDIENTS[id], `${d.id}: unknown ${id}`);
 });
 
+test('the book has well over 100 pages covering every meal', () => {
+  assert.ok(BOOK.length >= 120, `${BOOK.length} pages`);
+  for (const meal of ['breakfast', 'lunch', 'dinner', 'snack']) assert.ok(BOOK.filter((d) => d.meals.includes(meal)).length >= 15, meal);
+  assert.ok(new Set(BOOK.map((d) => d.cuisine)).size >= 25);
+});
+
 test('book dishes have unique ids, names, steps and a tip', () => {
   assert.equal(new Set(BOOK.map((d) => d.id)).size, BOOK.length);
   for (const d of BOOK) {
@@ -27,7 +33,7 @@ test('book dishes have unique ids, names, steps and a tip', () => {
     const roles = new Set(d.parts.map((p) => p.role));
     for (const s of [...d.steps, ...d.names]) {
       for (const [, key] of s.matchAll(/\{(\w+)\}/g)) {
-        const base = key.replace(/_(t|pan|cook|oven_min|oven_done|prep)$/, '');
+        const base = key.replace(/_(t|n|pan|cook|oven_min|oven_done|prep)$/, '');
         assert.ok(roles.has(base), `${d.id}: {${key}} has no part "${base}"`);
       }
     }
@@ -47,11 +53,26 @@ test('every dish can be cooked from a full kitchen, with clean steps', () => {
   }
 });
 
+test('every dish still reads cleanly with only its required parts', () => {
+  for (const d of BOOK) {
+    for (const pick of [0, -1]) { // first and last option of each required part
+      const stock = new Map(d.parts.filter((p) => p.need).map((p) => [p.from.at(pick), Infinity]));
+      const f = fillDish(d, stock, { people: 2 });
+      assert.ok(f, `${d.id} cannot be made from its required parts`);
+      const r = draftRecipe(f, { people: 2, meal: d.meals[0] });
+      assert.ok(r.steps.length >= 2, `${d.id}: ${r.steps.length} steps`);
+      for (const s of [r.name, ...r.steps]) assert.doesNotMatch(s, /[{}[\]]|\s[,.;]|,[.;]|\b(with|and|of|the)[.;]$|^[a-z]|-[a-z]+-/, `${d.id}: "${s}"`);
+    }
+  }
+});
+
 test('optional parts vanish from steps without breaking the sentence', () => {
   assert.equal(render('Serve with {salsa}[ and {cream}].', { salsa: 'salsa' }), 'Serve with salsa.');
   assert.equal(render('[Top with {cheese}.]', {}), null);
   assert.equal(render('Add the {veg}.', {}), null);
   assert.equal(render('cook {veg}[, then add {acid}].', { veg: 'kale', acid: 'lime' }), 'Cook kale, then add lime.');
+  assert.equal(render('Pour into a bowl and top with[ {crunch}].', {}), 'Pour into a bowl.');
+  assert.equal(render('Cook it. Serve with[ {salsa}].', {}), 'Cook it.');
 });
 
 test('the kitchen only offers dishes it can make, using only what it has', () => {
@@ -68,7 +89,8 @@ test('the kitchen only offers dishes it can make, using only what it has', () =>
 test('lunch and dinner are savoury; vegetarian dishes have no meat or fish', () => {
   for (const meal of ['lunch', 'dinner']) {
     for (const f of dishesFor(plenty, [], meal, { random: fixed })) {
-      for (const p of Object.values(f.chosen).flat()) assert.ok(!SWEET.has(p.id), `${f.dish.id} uses ${p.id}`);
+      // A spoon of honey in a glaze is fine; fruit and sweets are not.
+      for (const p of Object.values(f.chosen).flat()) assert.ok(!SWEET.has(p.id) || (['honey', 'maple_syrup'].includes(p.id) && p.g <= 12), `${f.dish.id} uses ${p.g} g ${p.id}`);
     }
     for (const f of dishesFor(plenty, [], meal, { vegetarian: true, random: fixed })) {
       for (const p of Object.values(f.chosen).flat()) assert.ok(!NOT_VEGETARIAN.has(p.id), `${f.dish.id} uses ${p.id}`);
