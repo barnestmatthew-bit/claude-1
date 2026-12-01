@@ -18,10 +18,9 @@ const PRESETS = {
 
 const DEFAULT_STATE = {
   people: [
-    { name: 'Me', kcal: 2500, ...macrosFromSplit(2500, 30, 40, 30), preset: 'balanced' },
-    { name: 'Her', kcal: 1700, ...macrosFromSplit(1700, 30, 40, 30), preset: 'balanced' },
+    { name: 'Me', kcal: 2000, ...macrosFromSplit(2000, 30, 40, 30), preset: 'balanced' }, // new accounts start with one person
   ],
-  budget: 150,
+  budget: 75,
   meals: [...MEALS],
   vegetarian: false,
   days: 7,
@@ -75,7 +74,6 @@ async function loadState() {
   const newest = [local, remote].filter(Boolean).sort((a, b) => (b._savedAt || 0) - (a._savedAt || 0))[0];
   state = withDefaults(newest);
   if (!newest && me?.name) state.people[0].name = me.name;
-  if (!newest) state.people[1].name = 'Partner';
   if (newest !== remote) pushState();
   try { localStorage.setItem(localKey(), JSON.stringify(state)); } catch { /* private mode */ }
 }
