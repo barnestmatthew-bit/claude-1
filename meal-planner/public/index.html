@@ -5,13 +5,24 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Meal Planner</title>
   <script>
-    // Almanac by day, Almanac Night when the device is in dark mode (Atlas palette 7).
+    // Three designs, all from the Atlas bible. Pick one with ?design=almanac|lichen|stroll
+    // (remembered on this device) or from the design button in the top bar.
+    //   almanac: tracker home, Almanac by day and Almanac Night in dark mode
+    //   lichen:  signal grid, dot-matrix numerals on graphite (always dark)
+    //   stroll:  instrument panel under a dusk sky, serif headings (always light)
     (function () {
-      var m = matchMedia('(prefers-color-scheme: dark)');
+      var DESIGNS = { almanac: 1, lichen: 1, stroll: 1 };
+      var q = new URLSearchParams(location.search).get('design');
+      var d = DESIGNS[q] ? q : null;
+      try { if (d) localStorage.setItem('mp-design', d); else d = localStorage.getItem('mp-design'); } catch (e) {}
+      if (!DESIGNS[d]) d = 'almanac';
+      var root = document.documentElement, m = matchMedia('(prefers-color-scheme: dark)');
+      root.dataset.design = d;
       function set() {
-        document.documentElement.dataset.palette = m.matches ? 'almanac-night' : 'almanac';
+        var p = d === 'almanac' ? (m.matches ? 'almanac-night' : 'almanac') : d;
+        root.dataset.palette = p;
         var t = document.querySelector('meta[name=theme-color]');
-        if (t) t.content = m.matches ? '#1F2929' : '#FDF4DA';
+        if (t) t.content = { almanac: '#FDF4DA', 'almanac-night': '#1F2929', lichen: '#262626', stroll: '#2A4343' }[p];
       }
       set(); m.addEventListener('change', set); addEventListener('DOMContentLoaded', set);
     })();
@@ -27,6 +38,11 @@
   <link rel="stylesheet" href="/atlas/tokens.css">
   <link rel="stylesheet" href="/atlas/atlas-ui.css">
   <link rel="stylesheet" href="/styles.css">
+  <script>
+    // The chosen design's own stylesheet goes after styles.css so it wins.
+    var mpDesign = document.documentElement.dataset.design;
+    if (mpDesign && mpDesign !== 'almanac') document.write('<link rel="stylesheet" href="/designs/' + mpDesign + '.css">');
+  </script>
   <script src="/atlas/atlas-ui.js" defer></script>
 </head>
 <body class="a-app">
@@ -35,7 +51,10 @@
       <span class="a-label" id="brand-for">Meal planner · for two</span>
       <span class="a-title2" id="greeting">Hello</span>
     </div>
-    <button id="account" class="account-btn" aria-label="Your account, invites and sign-out"><span class="avatar" aria-hidden="true">·</span></button>
+    <div class="top-actions">
+      <button id="design-btn" class="icon-btn" aria-label="Switch design"><i data-icon="palette"></i></button>
+      <button id="account" class="account-btn" aria-label="Your account, invites and sign-out"><span class="avatar" aria-hidden="true">·</span></button>
+    </div>
   </header>
 
   <nav class="tabbar a-tabbar" role="tablist" aria-label="Sections">

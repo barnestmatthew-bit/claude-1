@@ -546,7 +546,7 @@ function renderSummary() {
       <button class="a-btn a-btn--primary" id="to-groceries">Grocery list ${icon('arrow')}</button>
       <button class="a-btn a-btn--ghost" id="edit-targets">${icon('sliders')}Targets and budget</button>
     </div>`;
-  window.AtlasUI?.petals($('#week-gauge'), { value: Math.min(cost, state.budget), max: state.budget, count: 11 });
+  weekGauge($('#week-gauge'), Math.min(cost, state.budget), state.budget);
   if (!renderSummary.counted) { renderSummary.counted = true; window.AtlasUI?.countUp($('#hero-cost'), r0(cost)); }
   $('#to-groceries').onclick = () => showTab('groceries');
   $('#edit-targets').onclick = () => { $('#setup').open = true; $('#setup').scrollIntoView({ behavior: 'smooth', block: 'start' }); };
@@ -1238,6 +1238,60 @@ async function openAccount() {
 }
 $('#account').addEventListener('click', openAccount);
 
+// ------------------------------------------------------------------ designs
+// Three looks from the Atlas bible, chosen per device. Each has its own link: /?design=<id>
+
+const DESIGN = document.documentElement.dataset.design || 'almanac';
+const DESIGNS = [
+  { id: 'almanac', palette: 'almanac', name: 'Almanac', pattern: 'Tracker home',
+    about: 'Warm paper and copper. One big light number with a segmented gauge, soft rounded cards. Follows your phone into dark mode (Almanac Night).' },
+  { id: 'lichen', palette: 'lichen', name: 'Lichen', pattern: 'Signal grid',
+    about: 'Graphite tiles, acid-lime signal, dot-matrix numerals and numbered instrument labels. Dense and technical. Always dark.' },
+  { id: 'stroll', palette: 'stroll', name: 'Stroll', pattern: 'Instrument panel',
+    about: 'A grainy dusk sky with a coral sun over a sand panel. Serif headings, meals as a quiet list, gradient ticks beside values. Always light.' },
+];
+
+/** The week's budget gauge, drawn the way each design's source screens do it. */
+function weekGauge(el, value, max) {
+  const ui = window.AtlasUI;
+  if (!ui || !el) return;
+  if (DESIGN === 'lichen') ui.dotRing(el, { value, max, dots: 56, rings: 2 });
+  else if (DESIGN === 'stroll') ui.dial(el, { value, min: 0, max, ticks: 49 });
+  else ui.petals(el, { value, max, count: 11 });
+}
+
+function designLink(id) { return `${location.origin}/?design=${id}`; }
+
+function openDesigns() {
+  $('#modal-body').innerHTML = `
+    <div class="modal-head"><div class="titles"><span class="a-label">Design</span><h2>Pick a look</h2>
+      <p class="a-small a-muted">Same app and data, three layouts from the Atlas bible. Your choice is remembered on this device. Each one also has its own link.</p></div>${closeBtn()}</div>
+    <div class="design-list">${DESIGNS.map((d) => `
+      <div class="design-opt ${d.id === DESIGN ? 'current' : ''}">
+        <div class="design-swatch" data-palette="${d.palette}" aria-hidden="true">
+          <span class="sw-bg"></span><span class="sw-card"><i style="background:var(--c-accent)"></i><b>$148</b></span>
+          <span class="sw-dots"><i style="background:var(--c-data-2)"></i><i style="background:var(--c-data-3)"></i><i style="background:var(--c-data-4)"></i></span>
+        </div>
+        <div class="design-text">
+          <span class="a-label">${esc(d.pattern)}${d.id === DESIGN ? ' · in use' : ''}</span>
+          <span class="a-title3">${esc(d.name)}</span>
+          <p class="a-small a-muted">${esc(d.about)}</p>
+          <div class="fields">
+            ${d.id === DESIGN ? '' : `<button class="a-btn a-btn--primary" data-use-design="${d.id}">Use ${esc(d.name)}</button>`}
+            <button class="a-btn a-btn--ghost" data-share="${esc(designLink(d.id))}">${icon('copy')}Link</button>
+          </div>
+        </div>
+      </div>`).join('')}</div>`;
+  $('#modal').showModal();
+  $('#modal-body').onclick = (e) => {
+    const use = e.target.closest('[data-use-design]');
+    if (use) { location.href = `/?design=${use.dataset.useDesign}`; return; }
+    const sh = e.target.closest('[data-share]');
+    if (sh) shareOrCopy(sh.dataset.share, 'Meal Planner design');
+  };
+}
+$('#design-btn').addEventListener('click', openDesigns);
+
 async function setConsent(ads) {
   try {
     await api('/api/consent', { method: 'POST', body: JSON.stringify({ ads }) });
@@ -1265,6 +1319,7 @@ function askConsent() {
 // Links shared from TikTok (Android share sheet / iPhone Shortcut) arrive as /?import=…
 function handleSharedLink() {
   const params = new URLSearchParams(location.search);
+  if (params.has('design') && !params.has('import')) history.replaceState(null, '', '/' + location.hash);
   const shared = params.get('import');
   if (location.hash === '#import' || shared !== null) showTab('import');
   if (shared !== null) {

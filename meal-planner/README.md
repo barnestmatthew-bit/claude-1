@@ -112,6 +112,8 @@ To teach the chef a new dish, add a page to `MORE` in `book-more.js`; the tests 
 
 The look comes from the Atlas design system. `public/atlas/` holds copies of its tokens, components and helpers (from the `atlas-design` skill's `dist/` and `components/`). Re-copy them there after changing the skill. The app uses the **Almanac** palette by day and **Almanac Night** in dark mode. `public/styles.css` only adds layout, built from those tokens. Each screen has one hero number: the week's grocery cost, the list total, or the recipe count. Copper (mustard at night) is kept for what's live or tappable. Icons are line icons from `public/icons.js`, not emoji.
 
+There are two alternate designs to compare: **Lichen**, a dark signal grid with dot-matrix numbers, and **Stroll**, an instrument panel under a dusk sky with serif headings. Switch between them with the palette button in the top bar, or open `/?design=almanac`, `/?design=lichen` or `/?design=stroll`. The choice is saved per device. Each alternate design is one stylesheet in `public/designs/`, loaded after `styles.css`. The week gauge also changes shape: petals, a dot ring or a tick dial.
+
 ## Tests
 
 ```bash

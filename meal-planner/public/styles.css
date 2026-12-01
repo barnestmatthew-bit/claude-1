@@ -65,6 +65,20 @@ button:disabled, .a-btn:disabled { opacity: .5; cursor: progress; }
 /* ---------- top bar and floating tab bar ---------- */
 .topbar { max-width: 1180px; margin: 0 auto; padding: calc(var(--space-4) + env(safe-area-inset-top)) var(--screen-pad) 0; }
 .hello { display: grid; gap: 2px; }
+.top-actions { display: flex; gap: var(--space-2); align-items: center; }
+/* design switcher sheet */
+.design-list { display: grid; gap: var(--space-3); }
+.design-opt { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: var(--space-4); padding: var(--space-3); border-radius: var(--r-lg); background: var(--c-surface-2); }
+.design-opt.current { box-shadow: inset 0 0 0 1.5px var(--c-text); }
+.design-text { display: grid; gap: var(--space-2); align-content: start; }
+.design-swatch { position: relative; border-radius: var(--r-md); overflow: hidden; min-height: 120px; background: var(--c-bg); color: var(--c-text); }
+.design-swatch .sw-card { position: absolute; left: 12px; right: 12px; top: 14px; padding: 10px 12px; border-radius: var(--r-sm); background: var(--c-surface); display: grid; gap: 6px; }
+.design-swatch .sw-card i { width: 34px; height: 6px; border-radius: 3px; }
+.design-swatch .sw-card b { font: 300 30px/1 var(--font-sans); letter-spacing: -.03em; }
+[data-palette="lichen"].design-swatch .sw-card b { font-family: var(--font-dot); font-weight: 700; }
+[data-palette="stroll"].design-swatch { background: linear-gradient(180deg, var(--c-grad-4), var(--c-grad-3) 40%, var(--c-bg) 70%); }
+.design-swatch .sw-dots { position: absolute; left: 14px; bottom: 12px; display: flex; gap: 6px; }
+.design-swatch .sw-dots i { width: 12px; height: 12px; border-radius: 50%; }
 .account-btn { width: var(--size-tap); height: var(--size-tap); border-radius: 50%; border: 0; padding: 0; background: var(--c-inverse); color: var(--c-on-inverse); }
 .account-btn .avatar { font: 500 17px/1 var(--font-sans); }
 .tabbar { position: fixed; left: 50%; bottom: calc(var(--space-4) + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 20; }

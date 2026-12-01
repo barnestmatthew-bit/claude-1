@@ -1,0 +1,93 @@
+/* Design C · "Stroll": the Atlas instrument panel (BIBLE S13) in Atlas palette 8 (dusk walk poster: sand, teal, coral sun).
+   A grainy dusk sky with a coral sun fills the top of every screen, content sits on flat sand panels below it.
+   Serif display headings (Fraunces), huge light numerals, gradient ticks beside values, meals as a quiet list.
+   Always light. Loaded after styles.css; only overrides. */
+
+:root { --sky-h: 300px; }
+
+/* The sky: teal dusk fading to sand, with grain, behind the top of the page (not fixed: it scrolls away). */
+body { position: relative; background: var(--c-bg); }
+body::before { position: absolute; inset: 0 0 auto 0; height: var(--sky-h); z-index: -1;
+  background:
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 .16 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>"),
+    linear-gradient(180deg, var(--c-grad-4) 0%, var(--c-grad-3) 60%, var(--c-grad-2) 86%, var(--c-bg) 100%); }
+/* The coral sun, low on the horizon, one per screen. */
+body::after { content: ""; position: absolute; z-index: -1; width: 150px; height: 150px; right: 24%; top: 34px; border-radius: 50%;
+  background: radial-gradient(circle at 40% 36%, color-mix(in srgb, white 30%, var(--c-glow)), var(--c-glow) 55%, color-mix(in srgb, var(--c-glow) 60%, transparent) 70%, transparent 72%);
+  filter: blur(1px); }
+
+/* Header text sits on the dark top of the sky. */
+.topbar { color: var(--c-on-inverse); }
+.hello .a-label { color: color-mix(in srgb, var(--c-on-inverse) 70%, transparent); }
+.hello .a-title2 { font: 400 clamp(30px, 6vw, 40px)/1.05 var(--font-display); letter-spacing: -.02em; }
+.top-actions .icon-btn { background: color-mix(in srgb, var(--c-on-inverse) 16%, transparent); color: var(--c-on-inverse); }
+.account-btn { background: var(--c-on-inverse); color: var(--c-inverse); }
+main { padding-top: 40px; }
+
+/* Editorial type: serif for titles, light sans for the numbers. */
+.a-title1, .a-title2, .modal-head h2, .day-head h2, .rcard .a-title3, .setup > summary .a-title2 { font-family: var(--font-display); font-weight: 400; letter-spacing: -.015em; }
+.day-head h2 { font-size: 30px; }
+.modal-head h2 { font-size: 32px; }
+.a-hero { font-size: clamp(64px, 16vw, 104px) !important; }
+
+/* Flat panels: no lift, a warm hairline. Only the week hero floats. */
+.a-card { box-shadow: none; border-color: color-mix(in srgb, var(--c-text) 10%, transparent); border-radius: var(--r-xl); }
+.week-hero, .grocery-hero { box-shadow: var(--shadow-2); }
+
+/* Week hero: header row, hero number, then label/value pairs with gradient ticks (S13). */
+.week-hero { grid-template-columns: minmax(0, 1fr) 220px; }
+.gauge .a-dial__center { display: none; }
+.pstat { background: transparent; padding: 0; border-radius: 0; border-top: 1px solid var(--c-border); padding-top: var(--space-4); }
+.triplet .a-stat { position: relative; padding-left: 14px; }
+.triplet .a-stat::before { content: ""; position: absolute; left: 0; top: 2px; bottom: 2px; width: 5px; border-radius: 3px;
+  background: linear-gradient(180deg, var(--c-data-1), var(--c-data-2)); }
+.delta.ok { color: var(--c-success); }
+
+/* The plan as an almanac: each day one panel, meals as rows, not cards. */
+.plan { gap: var(--space-10); }
+.day-meals { grid-template-columns: 1fr; gap: 0; background: var(--c-surface); border-radius: var(--r-xl); padding: 0 var(--space-6);
+  border: 1px solid color-mix(in srgb, var(--c-text) 10%, transparent); }
+.slot { grid-template-columns: 120px minmax(0, 1fr) minmax(220px, 280px) auto; align-items: center; gap: var(--space-4);
+  background: transparent; border: 0; box-shadow: none !important; border-radius: 0; padding: var(--space-5) 0; }
+.slot + .slot { border-top: 1px solid var(--c-border); }
+.slot-top { flex-direction: column; align-items: flex-start; gap: 6px; }
+.slot select { font: 400 21px/1.2 var(--font-display); letter-spacing: -.01em; }
+.portions { background: transparent; padding: 0; }
+.slot-actions .a-btn { min-height: 40px; }
+.slot.changed .slot-top > .a-label { color: var(--c-accent); }
+
+/* Groceries: the meter runs the dusk gradient with the number inside (S13). */
+.grocery-hero .a-meter__fill { background: linear-gradient(90deg, var(--c-grad-2), color-mix(in srgb, var(--c-accent) 70%, var(--c-grad-2))); }
+.aisle .a-label { font-size: 12px; }
+.aisle { background: var(--c-surface); border-radius: var(--r-xl); padding: var(--space-4) var(--space-5); gap: 0; border: 1px solid var(--c-border); }
+.aisle > .a-label { padding-bottom: var(--space-2); }
+.item { background: transparent; border: 0; border-top: 1px solid var(--c-border); border-radius: 0; padding: var(--space-3) 0; }
+
+/* Recipes: editorial cards with the serif title as the lead. */
+.rcard .a-title3 { font-size: 22px; line-height: 1.15; }
+.recipes-head { color: var(--c-on-inverse); }
+.recipes-head .a-label, .recipes-head .a-unit { color: color-mix(in srgb, var(--c-on-inverse) 70%, transparent); }
+
+/* Setup and inputs on sand. */
+.person, .toggle-row { background: var(--c-bg); }
+.a-chip { background: var(--c-surface); }
+
+/* Import: the sky card shares the page's dusk palette. */
+.sky { height: 180px; background: linear-gradient(180deg, var(--c-grad-4), var(--c-grad-3) 50%, var(--c-grad-2)); }
+.sky .a-orb { width: 140px; top: 70px; right: 14%; --orb-blur: 2px; animation: none; }
+.import-body .a-title1 { font-size: 34px; }
+
+ol.steps li::before { font-family: var(--font-display); font-size: 15px; background: transparent; border: 1px solid var(--c-border); color: var(--c-text); }
+
+@media (max-width: 900px) {
+  .slot { grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+  .slot-top { flex-direction: row; justify-content: space-between; align-items: center; }
+}
+@media (max-width: 700px) {
+  :root { --sky-h: 250px; }
+  body::after { width: 72px; height: 72px; top: 96px; right: 18%; }
+  main { padding-top: 32px; }
+  .week-hero { grid-template-columns: 1fr; }
+  .gauge { order: 0; width: 100%; max-width: 260px; }
+  .day-meals { padding: 0 var(--space-4); }
+}
