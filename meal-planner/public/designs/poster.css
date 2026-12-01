@@ -1,0 +1,81 @@
+/* Layout "Poster": the Atlas gallery list (BIBLE S11).
+   Each day is a tall colour card with its name in giant poster type bleeding off the bottom edge, totals on glass
+   badges, and that day's meals scrolling sideways like a gallery. The week and grocery heroes are poster cards too.
+   Works with every palette: poster cards are the palette's inverse colour tinted with a data colour, and all text on
+   them is on-inverse, so contrast holds in light and dark schemes. Loaded after styles.css; only overrides. */
+
+:root, [data-palette] {
+  --tint: var(--c-data-2);
+  --poster-bg: linear-gradient(155deg, var(--c-inverse) 12%, color-mix(in srgb, var(--c-inverse) 56%, var(--tint)) 100%);
+  --on-poster: var(--c-on-inverse);
+  --on-poster-soft: color-mix(in srgb, var(--c-on-inverse) 72%, transparent);
+  --glass: color-mix(in srgb, var(--c-on-inverse) 12%, transparent);
+  --glass-edge: color-mix(in srgb, var(--c-on-inverse) 24%, transparent);
+  --noise: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 1 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+
+/* Shared poster surface with grain (BIBLE 6: grain on every gradient). */
+.week-hero, .grocery-hero, .day-head { background: var(--poster-bg); color: var(--on-poster); border: 0; position: relative; overflow: hidden; isolation: isolate; }
+.week-hero::after, .grocery-hero::after, .day-head::after { content: ""; position: absolute; inset: 0; pointer-events: none; z-index: -1;
+  background-image: var(--noise); opacity: .09; mix-blend-mode: overlay; }
+.week-hero .a-label, .week-hero .a-muted, .week-hero .a-unit, .grocery-hero .a-label, .grocery-hero .a-unit, .grocery-hero .a-muted,
+.week-hero .gauge .a-label { color: var(--on-poster-soft); }
+.week-hero .a-hero, .grocery-hero .a-hero { color: var(--on-poster); }
+
+/* Week hero: a poster word behind the number. */
+.week-hero { border-radius: var(--r-xl); padding-bottom: var(--space-8); }
+.week-hero::before { content: "Week"; position: absolute; right: -0.04em; bottom: -0.2em; z-index: -1; pointer-events: none;
+  font: 800 clamp(110px, 26vw, 220px)/0.9 var(--font-sans); letter-spacing: -.05em; color: color-mix(in srgb, var(--c-on-inverse) 9%, transparent); }
+.week-hero .pstat { background: var(--glass); border: 1px solid var(--glass-edge); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+.week-hero .delta { color: var(--on-poster); border-color: var(--glass-edge); }
+.week-hero .a-btn--primary, .grocery-hero .a-btn--primary { background: var(--on-poster); color: var(--c-inverse); }
+.week-hero .a-btn--ghost { color: var(--on-poster); box-shadow: inset 0 0 0 1px var(--glass-edge); }
+.week-hero .warn-line { color: var(--on-poster); font-weight: 600; }
+
+/* Days: a poster card per day, tinted in turn by the palette's data colours. */
+.plan { gap: var(--space-8); }
+.day { gap: var(--space-3); }
+.day:nth-child(4n+1) { --tint: var(--c-data-2); }
+.day:nth-child(4n+2) { --tint: var(--c-data-3); }
+.day:nth-child(4n+3) { --tint: var(--c-data-4); }
+.day:nth-child(4n+4) { --tint: var(--c-data-5); }
+.day-head { min-height: 200px; border-radius: var(--r-xl); padding: var(--space-4); display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; }
+.day-head h2 { position: absolute; left: var(--space-4); bottom: 0; margin: 0 0 -0.17em; z-index: 0;
+  font: 800 clamp(76px, 21vw, 150px)/0.86 var(--font-sans) !important; letter-spacing: -.05em !important; color: color-mix(in srgb, var(--c-on-inverse) 90%, transparent); }
+.day-head .totals { position: relative; z-index: 1; gap: var(--space-2); }
+.day-head .pt { height: 30px; padding: 0 12px; border-radius: var(--r-pill); color: var(--on-poster); background: var(--glass); border: 1px solid var(--glass-edge);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+.day-head .pt b { color: var(--on-poster); }
+.day-head .pt .off { color: var(--on-poster); text-decoration: underline; text-underline-offset: 3px; }
+
+/* A day's meals scroll sideways like a gallery. */
+.day-meals { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(260px, 300px); overflow-x: auto;
+  scroll-snap-type: x mandatory; scroll-padding: 0 var(--space-1); padding: 2px 2px 8px; scrollbar-width: none; }
+.day-meals::-webkit-scrollbar { display: none; }
+.slot { scroll-snap-align: start; border-radius: var(--r-xl); }
+
+/* Groceries: poster hero with a glass meter. */
+.grocery-hero { border-radius: var(--r-xl); }
+.grocery-hero .icon-btn { background: var(--glass); color: var(--on-poster); border: 1px solid var(--glass-edge); }
+.grocery-hero .a-meter { background: var(--glass); }
+.grocery-hero .a-meter__fill { background: color-mix(in srgb, var(--c-on-inverse) 26%, transparent); }
+.grocery-hero .meter-text { color: var(--on-poster); }
+.grocery-hero p.a-small { color: var(--on-poster-soft) !important; }
+.grocery-hero .error { color: var(--on-poster); }
+
+/* Recipes: each card gets a short tinted poster band on top. */
+.rcard { padding-top: 0; overflow: hidden; border-radius: var(--r-xl); }
+.rcard::before { content: ""; display: block; height: 72px; margin: 0 calc(var(--space-5) * -1) var(--space-1);
+  background: var(--noise), var(--poster-bg); background-blend-mode: overlay, normal; }
+.rcard:nth-child(4n+2) { --tint: var(--c-data-3); }
+.rcard:nth-child(4n+3) { --tint: var(--c-data-4); }
+.rcard:nth-child(4n+4) { --tint: var(--c-data-5); }
+
+/* Import: the sky card becomes a poster. */
+.sky { background: var(--poster-bg); }
+.sky .a-orb { opacity: .8; }
+
+@media (max-width: 700px) {
+  .day-head { min-height: 170px; }
+  .day-meals { grid-auto-columns: 84%; }
+}

@@ -66,19 +66,18 @@ button:disabled, .a-btn:disabled { opacity: .5; cursor: progress; }
 .topbar { max-width: 1180px; margin: 0 auto; padding: calc(var(--space-4) + env(safe-area-inset-top)) var(--screen-pad) 0; }
 .hello { display: grid; gap: 2px; }
 .top-actions { display: flex; gap: var(--space-2); align-items: center; }
-/* design switcher sheet */
-.design-list { display: grid; gap: var(--space-3); }
-.design-opt { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: var(--space-4); padding: var(--space-3); border-radius: var(--r-lg); background: var(--c-surface-2); }
-.design-opt.current { box-shadow: inset 0 0 0 1.5px var(--c-text); }
-.design-text { display: grid; gap: var(--space-2); align-content: start; }
-.design-swatch { position: relative; border-radius: var(--r-md); overflow: hidden; min-height: 120px; background: var(--c-bg); color: var(--c-text); }
-.design-swatch .sw-card { position: absolute; left: 12px; right: 12px; top: 14px; padding: 10px 12px; border-radius: var(--r-sm); background: var(--c-surface); display: grid; gap: 6px; }
-.design-swatch .sw-card i { width: 34px; height: 6px; border-radius: 3px; }
-.design-swatch .sw-card b { font: 300 30px/1 var(--font-sans); letter-spacing: -.03em; }
-[data-palette="lichen"].design-swatch .sw-card b { font-family: var(--font-dot); font-weight: 700; }
-[data-palette="stroll"].design-swatch { background: linear-gradient(180deg, var(--c-grad-4), var(--c-grad-3) 40%, var(--c-bg) 70%); }
-.design-swatch .sw-dots { position: absolute; left: 14px; bottom: 12px; display: flex; gap: 6px; }
-.design-swatch .sw-dots i { width: 12px; height: 12px; border-radius: 50%; }
+/* design switcher sheet: colours as swatch buttons, layouts as option rows */
+.scheme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--space-2); }
+.scheme { display: grid; grid-template-columns: auto auto 1fr; grid-template-rows: auto auto; gap: 4px var(--space-2); align-items: center; text-align: left;
+  padding: var(--space-3); border-radius: var(--r-md); border: 0; background: var(--c-surface-2); color: var(--c-text); min-height: 72px; }
+.scheme[aria-pressed="true"] { box-shadow: inset 0 0 0 1.5px var(--c-text); }
+.scheme-sw { display: inline-flex; padding: 4px; gap: 3px; border-radius: var(--r-pill); background: var(--c-bg); border: 1px solid var(--c-border); grid-row: 1; }
+.scheme-sw i { width: 12px; height: 12px; border-radius: 50%; }
+.scheme-sw .b1 { background: var(--c-surface); } .scheme-sw .b2 { background: var(--c-inverse); } .scheme-sw .b3 { background: var(--c-accent); }
+.scheme-name { grid-column: 1 / -1; font-weight: 600; }
+.scheme .sub { grid-column: 1 / -1; font-size: var(--fs-caption); color: var(--c-muted); line-height: 1.3; }
+.opt[aria-pressed="true"] { box-shadow: inset 0 0 0 1.5px var(--c-text); }
+.opt .a-label { font-size: 10px; }
 .account-btn { width: var(--size-tap); height: var(--size-tap); border-radius: 50%; border: 0; padding: 0; background: var(--c-inverse); color: var(--c-on-inverse); }
 .account-btn .avatar { font: 500 17px/1 var(--font-sans); }
 .tabbar { position: fixed; left: 50%; bottom: calc(var(--space-4) + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 20; }
@@ -89,7 +88,14 @@ button:disabled, .a-btn:disabled { opacity: .5; cursor: progress; }
 
 main { max-width: 1180px; margin: 0 auto; padding: var(--space-6) var(--screen-pad) var(--tabbar-space); }
 .tab { display: none; }
-.tab.active { display: grid; gap: var(--space-4); animation: rise var(--dur-slow) var(--ease); }
+.tab.active { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); animation: rise var(--dur-slow) var(--ease); }
+/* Never let one long store, product or recipe name widen the page past a phone screen. */
+.tab > *, .stack > *, .a-card, .field, .setup-col { min-width: 0; }
+.stack, .field, .setup-col { grid-template-columns: minmax(0, 1fr); }
+select, input, textarea { max-width: 100%; }
+select { text-overflow: ellipsis; }
+.item .sub a, .book-tag, .cmp-row span { overflow-wrap: anywhere; }
+.book-tag { max-width: 100%; }
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 
 /* ---------- week hero (tracker-home recipe) ---------- */

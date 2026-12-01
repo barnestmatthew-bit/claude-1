@@ -289,7 +289,7 @@ async function buildPlan() {
     save();
     renderPlan();
     $('#setup').open = false;
-    dayFilter = 'all';
+    dayFilter = document.documentElement.dataset.layout === 'console' ? 0 : 'all';
     scrollTo({ top: 0, behavior: 'smooth' });
   } catch (e) {
     toast(e.message);
@@ -307,7 +307,7 @@ function refreshPlanView() {
   renderPlan();
 }
 
-let dayFilter = 'all'; // 'all' or a day index, from the chips above the plan
+let dayFilter = document.documentElement.dataset.layout === 'console' ? 0 : 'all'; // 'all' or a day index; Console shows one day at a time
 
 function renderDayChips() {
   const plan = state.plan;
@@ -1238,56 +1238,100 @@ async function openAccount() {
 }
 $('#account').addEventListener('click', openAccount);
 
-// ------------------------------------------------------------------ designs
-// Three looks from the Atlas bible, chosen per device. Each has its own link: /?design=<id>
+// ------------------------------------------------------------------ layouts and colours
+// Two separate choices from the Atlas bible, remembered on this device and applied instantly.
+// Links: /?layout=<id>&colors=<id>
 
-const DESIGN = document.documentElement.dataset.design || 'almanac';
-const DESIGNS = [
-  { id: 'almanac', palette: 'almanac', name: 'Almanac', pattern: 'Tracker home',
-    about: 'Warm paper and copper. One big light number with a segmented gauge, soft rounded cards. Follows your phone into dark mode (Almanac Night).' },
-  { id: 'lichen', palette: 'lichen', name: 'Lichen', pattern: 'Signal grid',
-    about: 'Graphite tiles, acid-lime signal, dot-matrix numerals and numbered instrument labels. Dense and technical. Always dark.' },
-  { id: 'stroll', palette: 'stroll', name: 'Stroll', pattern: 'Instrument panel',
-    about: 'A grainy dusk sky with a coral sun over a sand panel. Serif headings, meals as a quiet list, gradient ticks beside values. Always light.' },
+const LAYOUTS = [
+  { id: 'tracker', name: 'Tracker', from: 'Tracker home',
+    about: 'One big light number with a segmented gauge, then rounded meal cards.' },
+  { id: 'signal', name: 'Signal', from: 'Signal grid',
+    about: 'Dense numbered tiles, dot-matrix numbers, a ring of dots and an LED budget bar.' },
+  { id: 'panel', name: 'Panel', from: 'Instrument panel',
+    about: 'A grainy sky with a low sun over flat panels. Serif headings and meals as a quiet list.' },
+  { id: 'poster', name: 'Poster', from: 'Gallery list',
+    about: 'Each day is a tall colour card with its name in giant poster type. Meals scroll sideways like a gallery.' },
+  { id: 'console', name: 'Console', from: 'Control screen',
+    about: 'A dark control card with a tick dial for the budget. Pick a day with the chips like rooms, and meals sit on raised tiles.' },
 ];
+const COLOR_SCHEMES = [
+  { id: 'almanac', name: 'Almanac', about: 'Paper and copper, or deep green and mustard in dark mode' },
+  { id: 'lichen', name: 'Lichen', about: 'Graphite and acid lime, always dark' },
+  { id: 'stroll', name: 'Stroll', about: 'Sand, teal and a coral sun, always light' },
+  { id: 'cinnabar', name: 'Cinnabar', about: 'Red on clay paper, or ember red on oxblood in dark mode' },
+];
+const root = document.documentElement;
+const layout = () => root.dataset.layout || 'tracker';
+const colors = () => root.dataset.colors || 'almanac';
 
-/** The week's budget gauge, drawn the way each design's source screens do it. */
+/** The week's budget gauge, drawn the way each layout's source screens do it. */
 function weekGauge(el, value, max) {
   const ui = window.AtlasUI;
   if (!ui || !el) return;
-  if (DESIGN === 'lichen') ui.dotRing(el, { value, max, dots: 56, rings: 2 });
-  else if (DESIGN === 'stroll') ui.dial(el, { value, min: 0, max, ticks: 49 });
+  const l = layout();
+  if (l === 'signal') ui.dotRing(el, { value, max, dots: 56, rings: 2 });
+  else if (l === 'panel' || l === 'console') ui.dial(el, { value, min: 0, max, ticks: l === 'console' ? 61 : 49 });
   else ui.petals(el, { value, max, count: 11 });
 }
 
-function designLink(id) { return `${location.origin}/?design=${id}`; }
+const lookLink = (l = layout(), c = colors()) => `${location.origin}/?layout=${l}&colors=${c}`;
+
+function applyLook(l, c) {
+  if (l) root.dataset.layout = l;
+  if (c) root.dataset.colors = c;
+  try { localStorage.setItem('mp-layout', layout()); localStorage.setItem('mp-colors', colors()); } catch { /* private mode */ }
+  window.MP_LOOK?.setPalette();
+  let link = $('#layout-css');
+  if (layout() === 'tracker') link?.remove();
+  else {
+    if (!link) { link = document.createElement('link'); link.rel = 'stylesheet'; link.id = 'layout-css'; document.head.append(link); }
+    link.href = `/designs/${layout()}.css`;
+  }
+  if (l) dayFilter = layout() === 'console' ? 0 : 'all';
+  renderBudget();
+  renderPlan();
+  if (state.list) renderList();
+}
 
 function openDesigns() {
-  $('#modal-body').innerHTML = `
+  const draw = () => {
+    $('#modal-body').innerHTML = `
     <div class="modal-head"><div class="titles"><span class="a-label">Design</span><h2>Pick a look</h2>
-      <p class="a-small a-muted">Same app and data, three layouts from the Atlas bible. Your choice is remembered on this device. Each one also has its own link.</p></div>${closeBtn()}</div>
-    <div class="design-list">${DESIGNS.map((d) => `
-      <div class="design-opt ${d.id === DESIGN ? 'current' : ''}">
-        <div class="design-swatch" data-palette="${d.palette}" aria-hidden="true">
-          <span class="sw-bg"></span><span class="sw-card"><i style="background:var(--c-accent)"></i><b>$148</b></span>
-          <span class="sw-dots"><i style="background:var(--c-data-2)"></i><i style="background:var(--c-data-3)"></i><i style="background:var(--c-data-4)"></i></span>
-        </div>
-        <div class="design-text">
-          <span class="a-label">${esc(d.pattern)}${d.id === DESIGN ? ' · in use' : ''}</span>
-          <span class="a-title3">${esc(d.name)}</span>
-          <p class="a-small a-muted">${esc(d.about)}</p>
-          <div class="fields">
-            ${d.id === DESIGN ? '' : `<button class="a-btn a-btn--primary" data-use-design="${d.id}">Use ${esc(d.name)}</button>`}
-            <button class="a-btn a-btn--ghost" data-share="${esc(designLink(d.id))}">${icon('copy')}Link</button>
-          </div>
-        </div>
-      </div>`).join('')}</div>`;
+      <p class="a-small a-muted">Five layouts and four colour schemes from the Atlas bible. Any layout works with any colours. Your choice is saved on this device.</p></div>${closeBtn()}</div>
+    <div class="modal-section">
+      <span class="a-title3">Colours</span>
+      <div class="scheme-grid">${COLOR_SCHEMES.map((c) => `
+        <button class="scheme" data-colors="${c.id}" aria-pressed="${c.id === colors()}">
+          <span class="scheme-sw" data-palette="${window.MP_LOOK?.COLORS[c.id][0] || c.id}"><i class="b1"></i><i class="b2"></i><i class="b3"></i></span>
+          ${window.MP_LOOK?.COLORS[c.id][1] !== window.MP_LOOK?.COLORS[c.id][0] ? `<span class="scheme-sw night" data-palette="${window.MP_LOOK.COLORS[c.id][1]}"><i class="b1"></i><i class="b2"></i><i class="b3"></i></span>` : ''}
+          <span class="scheme-name">${esc(c.name)}</span><span class="sub">${esc(c.about)}</span>
+        </button>`).join('')}</div>
+    </div>
+    <div class="modal-section">
+      <span class="a-title3">Layout</span>
+      <div class="opt-list">${LAYOUTS.map((l) => `
+        <button class="opt" data-layout="${l.id}" aria-pressed="${l.id === layout()}"><span><strong>${esc(l.name)}</strong> <span class="a-label">· ${esc(l.from)}</span><span class="sub">${esc(l.about)}</span></span>
+          <span class="pill ${l.id === layout() ? 'ok' : ''}">${l.id === layout() ? 'in use' : 'use'}</span></button>`).join('')}</div>
+    </div>
+    <div class="modal-section">
+      <div class="link-box"><input readonly value="${esc(lookLink())}" onclick="this.select()" aria-label="Link to this look"> <button class="a-btn a-btn--primary" data-share="${esc(lookLink())}">${icon('copy')}Share</button></div>
+      <p class="a-small a-muted">This link opens the app with this layout and these colours.</p>
+    </div>`;
+  };
+  draw();
   $('#modal').showModal();
   $('#modal-body').onclick = (e) => {
-    const use = e.target.closest('[data-use-design]');
-    if (use) { location.href = `/?design=${use.dataset.useDesign}`; return; }
+    const l = e.target.closest('[data-layout]');
+    const c = e.target.closest('[data-colors]');
+    if (l || c) {
+      const keep = $('#modal-body').scrollTop;
+      applyLook(l?.dataset.layout, c?.dataset.colors);
+      draw();
+      $('#modal-body').scrollTop = keep;
+      return;
+    }
     const sh = e.target.closest('[data-share]');
-    if (sh) shareOrCopy(sh.dataset.share, 'Meal Planner design');
+    if (sh) shareOrCopy(sh.dataset.share, 'Meal Planner look');
   };
 }
 $('#design-btn').addEventListener('click', openDesigns);
@@ -1319,7 +1363,7 @@ function askConsent() {
 // Links shared from TikTok (Android share sheet / iPhone Shortcut) arrive as /?import=…
 function handleSharedLink() {
   const params = new URLSearchParams(location.search);
-  if (params.has('design') && !params.has('import')) history.replaceState(null, '', '/' + location.hash);
+  if ((params.has('design') || params.has('layout') || params.has('colors')) && !params.has('import')) history.replaceState(null, '', '/' + location.hash);
   const shared = params.get('import');
   if (location.hash === '#import' || shared !== null) showTab('import');
   if (shared !== null) {

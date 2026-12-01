@@ -273,6 +273,76 @@
   color-scheme: dark;
 }
 
+/* Cinnabar night (dark) from Red variant, dark side: ember red on deep oxblood charcoal */
+[data-palette="cinnabar-night"] {
+  --c-bg: #170E0D;
+  --c-surface: #241614;
+  --c-surface-2: #311F1C;
+  --c-inverse: #F7E9E0;
+  --c-on-inverse: #1C100E;
+  --c-text: #F7E9E0;
+  --c-muted: #C3A69C;
+  --c-faint: #7E655D;
+  --c-border: #FFFFFF14;
+  --c-accent: #FF5A3C;
+  --c-accent-soft: #FF5A3C29;
+  --c-on-accent: #1C0704;
+  --c-success: #8FC98A;
+  --c-warning: #F2B84B;
+  --c-danger: #FF7A66;
+  --c-glow: #FF6A3C;
+  --c-data-1: #FF5A3C;
+  --c-data-2: #F2A07B;
+  --c-data-3: #F7E9E0;
+  --c-data-4: #9C5A4C;
+  --c-data-5: #E8C36A;
+  --c-grad-1: #170E0D;
+  --c-grad-2: #5A1A12;
+  --c-grad-3: #C4321E;
+  --c-grad-4: #FF9A6B;
+  --c-gradient: linear-gradient(180deg, #170E0D, #5A1A12, #C4321E, #FF9A6B);
+  --shadow-1: inset 0 1px 0 rgba(255,255,255,.06);
+  --shadow-2: inset 0 1px 0 rgba(255,255,255,.08), 0 12px 32px rgba(0,0,0,.35);
+  --shadow-3: inset 0 1px 0 rgba(255,255,255,.10), 0 24px 60px rgba(0,0,0,.5);
+  --c-shade: #000000;
+  color-scheme: dark;
+}
+
+/* Cinnabar (light) from Red variant: cinnabar signal red on warm clay paper, oxblood inverse */
+[data-palette="cinnabar"] {
+  --c-bg: #F6ECE3;
+  --c-surface: #FFF8F2;
+  --c-surface-2: #EBDBCD;
+  --c-inverse: #3A1512;
+  --c-on-inverse: #FFF4EC;
+  --c-text: #2A1310;
+  --c-muted: #6B4A42;
+  --c-faint: #A88A80;
+  --c-border: #2A131014;
+  --c-accent: #C4321E;
+  --c-accent-soft: #C4321E1F;
+  --c-on-accent: #FFFFFF;
+  --c-success: #4E7A4A;
+  --c-warning: #A86A1E;
+  --c-danger: #9E2A1A;
+  --c-glow: #FF8A5C;
+  --c-data-1: #C4321E;
+  --c-data-2: #7A1E16;
+  --c-data-3: #E0956A;
+  --c-data-4: #3A1512;
+  --c-data-5: #C9A98F;
+  --c-grad-1: #F6ECE3;
+  --c-grad-2: #F0B8A0;
+  --c-grad-3: #DE5E3E;
+  --c-grad-4: #C4321E;
+  --c-gradient: linear-gradient(180deg, #F6ECE3, #F0B8A0, #DE5E3E, #C4321E);
+  --shadow-1: 0 1px 2px rgba(40,30,20,.06), 0 4px 12px rgba(40,30,20,.05);
+  --shadow-2: 0 2px 6px rgba(40,30,20,.06), 0 14px 32px rgba(40,30,20,.08);
+  --shadow-3: 0 6px 16px rgba(40,30,20,.08), 0 28px 64px rgba(40,30,20,.14);
+  --c-shade: #5D4945;
+  color-scheme: light;
+}
+
 /* Clay (light) from Atlas palette 6: warm ivory, taupe, terracotta, olive, walnut */
 [data-palette="clay"] {
   --c-bg: #ECE2D6;

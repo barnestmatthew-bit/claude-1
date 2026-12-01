@@ -1,7 +1,7 @@
-/* Design B · "Lichen": the Atlas signal grid (BIBLE S10) in Atlas palette 9 (slag, ice, lichen green, stone).
-   Graphite tiles in a tight grid, dot-matrix numerals (Doto), numbered mono labels on each tile,
-   LED dots, and the acid-lime accent used at most once per tile. Always dark.
-   Loaded after styles.css; only overrides. */
+/* Layout "Signal": the Atlas signal grid (BIBLE S10).
+   Matte tiles in a tight grid, dot-matrix numerals (Doto), numbered mono labels on each tile,
+   LED dots, and the accent used at most once per tile. Built from tokens only, so it works with every palette
+   (it was first drawn in Lichen: graphite and acid lime). Loaded after styles.css; only overrides. */
 
 :root { --gap: 10px; }
 

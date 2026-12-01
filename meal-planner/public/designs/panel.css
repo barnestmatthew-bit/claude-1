@@ -1,17 +1,22 @@
-/* Design C · "Stroll": the Atlas instrument panel (BIBLE S13) in Atlas palette 8 (dusk walk poster: sand, teal, coral sun).
-   A grainy dusk sky with a coral sun fills the top of every screen, content sits on flat sand panels below it.
+/* Layout "Panel": the Atlas instrument panel (BIBLE S13).
+   A grainy sky with a low sun fills the top of every screen; content sits on flat panels below it.
    Serif display headings (Fraunces), huge light numerals, gradient ticks beside values, meals as a quiet list.
-   Always light. Loaded after styles.css; only overrides. */
+   Works with every palette: the sky is the palette's inverse colour tinted with its accent, fading into the page,
+   and the header text uses on-inverse. Loaded after styles.css; only overrides. */
 
-:root { --sky-h: 300px; }
+:root, [data-palette] {
+  --sky-h: 300px;
+  --sky: linear-gradient(180deg, var(--c-inverse) 0%, color-mix(in srgb, var(--c-inverse) 80%, var(--c-accent)) 58%,
+    color-mix(in srgb, var(--c-inverse) 45%, var(--c-bg)) 84%, var(--c-bg) 100%);
+}
 
-/* The sky: teal dusk fading to sand, with grain, behind the top of the page (not fixed: it scrolls away). */
+/* The sky: inverse colour fading into the page, with grain, behind the top of the page (not fixed: it scrolls away). */
 body { position: relative; background: var(--c-bg); }
 body::before { position: absolute; inset: 0 0 auto 0; height: var(--sky-h); z-index: -1;
   background:
     url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 .16 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>"),
-    linear-gradient(180deg, var(--c-grad-4) 0%, var(--c-grad-3) 60%, var(--c-grad-2) 86%, var(--c-bg) 100%); }
-/* The coral sun, low on the horizon, one per screen. */
+    var(--sky); }
+/* The sun (the palette's glow colour), one per screen. */
 body::after { content: ""; position: absolute; z-index: -1; width: 150px; height: 150px; right: 24%; top: 34px; border-radius: 50%;
   background: radial-gradient(circle at 40% 36%, color-mix(in srgb, white 30%, var(--c-glow)), var(--c-glow) 55%, color-mix(in srgb, var(--c-glow) 60%, transparent) 70%, transparent 72%);
   filter: blur(1px); }
@@ -68,12 +73,12 @@ main { padding-top: 40px; }
 .recipes-head { color: var(--c-on-inverse); }
 .recipes-head .a-label, .recipes-head .a-unit { color: color-mix(in srgb, var(--c-on-inverse) 70%, transparent); }
 
-/* Setup and inputs on sand. */
+/* Setup and inputs on the page colour. */
 .person, .toggle-row { background: var(--c-bg); }
 .a-chip { background: var(--c-surface); }
 
-/* Import: the sky card shares the page's dusk palette. */
-.sky { height: 180px; background: linear-gradient(180deg, var(--c-grad-4), var(--c-grad-3) 50%, var(--c-grad-2)); }
+/* Import: the sky card shares the page's sky. */
+.sky { height: 180px; background: linear-gradient(180deg, var(--c-inverse), color-mix(in srgb, var(--c-inverse) 70%, var(--c-accent)) 60%, color-mix(in srgb, var(--c-inverse) 40%, var(--c-surface))); }
 .sky .a-orb { width: 140px; top: 70px; right: 14%; --orb-blur: 2px; animation: none; }
 .import-body .a-title1 { font-size: 34px; }
 

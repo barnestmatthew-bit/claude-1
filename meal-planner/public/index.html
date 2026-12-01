@@ -5,26 +5,38 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Meal Planner</title>
   <script>
-    // Three designs, all from the Atlas bible. Pick one with ?design=almanac|lichen|stroll
-    // (remembered on this device) or from the design button in the top bar.
-    //   almanac: tracker home, Almanac by day and Almanac Night in dark mode
-    //   lichen:  signal grid, dot-matrix numerals on graphite (always dark)
-    //   stroll:  instrument panel under a dusk sky, serif headings (always light)
+    // Layout and colours are two separate choices, both from the Atlas bible, remembered on this device.
+    //   ?layout=tracker|signal|panel|poster|console   (screen pattern)
+    //   ?colors=almanac|lichen|stroll|cinnabar         (palette; almanac and cinnabar follow dark mode)
+    // Old links (?design=almanac|lichen|stroll) still open the pairing they used to.
     (function () {
-      var DESIGNS = { almanac: 1, lichen: 1, stroll: 1 };
-      var q = new URLSearchParams(location.search).get('design');
-      var d = DESIGNS[q] ? q : null;
-      try { if (d) localStorage.setItem('mp-design', d); else d = localStorage.getItem('mp-design'); } catch (e) {}
-      if (!DESIGNS[d]) d = 'almanac';
+      var LAYOUTS = { tracker: 1, signal: 1, panel: 1, poster: 1, console: 1 };
+      var COLORS = { almanac: ['almanac', 'almanac-night'], lichen: ['lichen', 'lichen'], stroll: ['stroll', 'stroll'], cinnabar: ['cinnabar', 'cinnabar-night'] };
+      var LEGACY = { almanac: ['tracker', 'almanac'], lichen: ['signal', 'lichen'], stroll: ['panel', 'stroll'] };
+      var BG = { almanac: '#FDF4DA', 'almanac-night': '#1F2929', lichen: '#262626', stroll: '#2A4343', cinnabar: '#F6ECE3', 'cinnabar-night': '#170E0D' };
+      var q = new URLSearchParams(location.search);
+      var lay = q.get('layout'), col = q.get('colors'), old = q.get('design');
+      if (LEGACY[old]) { lay = lay || LEGACY[old][0]; col = col || LEGACY[old][1]; }
+      var ls = {};
+      try {
+        var prev = localStorage.getItem('mp-design'); // from before layouts and colours were split
+        if (LEGACY[prev] && !localStorage.getItem('mp-layout')) { localStorage.setItem('mp-layout', LEGACY[prev][0]); localStorage.setItem('mp-colors', LEGACY[prev][1]); }
+        if (LAYOUTS[lay]) localStorage.setItem('mp-layout', lay); else lay = localStorage.getItem('mp-layout');
+        if (COLORS[col]) localStorage.setItem('mp-colors', col); else col = localStorage.getItem('mp-colors');
+      } catch (e) {}
+      if (!LAYOUTS[lay]) lay = 'tracker';
+      if (!COLORS[col]) col = 'almanac';
       var root = document.documentElement, m = matchMedia('(prefers-color-scheme: dark)');
-      root.dataset.design = d;
+      root.dataset.layout = lay;
+      root.dataset.colors = col;
       function set() {
-        var p = d === 'almanac' ? (m.matches ? 'almanac-night' : 'almanac') : d;
+        var p = (COLORS[root.dataset.colors] || COLORS.almanac)[m.matches ? 1 : 0];
         root.dataset.palette = p;
         var t = document.querySelector('meta[name=theme-color]');
-        if (t) t.content = { almanac: '#FDF4DA', 'almanac-night': '#1F2929', lichen: '#262626', stroll: '#2A4343' }[p];
+        if (t) t.content = BG[p];
       }
       set(); m.addEventListener('change', set); addEventListener('DOMContentLoaded', set);
+      window.MP_LOOK = { LAYOUTS: LAYOUTS, COLORS: COLORS, setPalette: set };
     })();
   </script>
   <meta name="theme-color" content="#FDF4DA">
@@ -39,9 +51,9 @@
   <link rel="stylesheet" href="/atlas/atlas-ui.css">
   <link rel="stylesheet" href="/styles.css">
   <script>
-    // The chosen design's own stylesheet goes after styles.css so it wins.
-    var mpDesign = document.documentElement.dataset.design;
-    if (mpDesign && mpDesign !== 'almanac') document.write('<link rel="stylesheet" href="/designs/' + mpDesign + '.css">');
+    // The chosen layout's own stylesheet goes after styles.css so it wins.
+    var mpLayout = document.documentElement.dataset.layout;
+    if (mpLayout && mpLayout !== 'tracker') document.write('<link rel="stylesheet" id="layout-css" href="/designs/' + mpLayout + '.css">');
   </script>
   <script src="/atlas/atlas-ui.js" defer></script>
 </head>
