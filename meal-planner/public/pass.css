@@ -442,3 +442,6 @@ code { font: 500 12px var(--mono); background: var(--c-surface-2); padding: 2px 
 #st-log .pg-card { border-radius: 6px; box-shadow: var(--lift); border: 0; background: var(--paper); }
 #st-log .pg-head .a-hero { font-size: clamp(64px, 13vw, 104px); }
 .si-wrap, #sheet-body .si { margin: 18px 0 6px; }
+
+#pass-order { max-width: 480px; margin: 8px auto 14px; }
+#pass-order .od { border-radius: 6px; box-shadow: var(--lift); border: 0; background: var(--paper); }

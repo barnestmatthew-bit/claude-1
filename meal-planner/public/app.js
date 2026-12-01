@@ -5,6 +5,7 @@ import {
 import { INGREDIENTS } from '/lib/ingredients.js';
 import { icon, hydrateIcons } from '/icons.js';
 import { mountProgress } from '/progress.js';
+import { mountOrder } from '/order.js';
 import { termsHtml, bindTerms, lockDialog, signInHtml, bindSignIn, ownerLinksHtml, returnMessage } from '/members.js';
 
 hydrateIcons();
@@ -131,6 +132,7 @@ function showTab(name) {
 }
 
 let progressView = null;
+let orderPanel = null;
 
 // ------------------------------------------------------------------ people
 
@@ -945,6 +947,8 @@ function renderList() {
     </section>`).join('');
   $('#copy-list').onclick = copyList;
   $('#print-list').onclick = () => window.print();
+  if (!orderPanel) orderPanel = mountOrder($('#order-root'), { state: () => state, api, toast, icon, isOwner: !!me?.isAdmin });
+  else orderPanel.refresh();
 }
 
 function itemHtml(it) {

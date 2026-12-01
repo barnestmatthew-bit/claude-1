@@ -83,5 +83,7 @@ export function returnMessage() {
   if (q.get('email') === 'added') return 'Email added. You can now sign in with it on any device.';
   if (q.get('google') === 'linked') return 'Google connected. You can now sign in with it on any device.';
   if (q.get('google') === 'taken') return 'That Google account is already used by another member.';
+  if (q.get('kroger') === 'linked') return 'Kroger connected. You can now send your list to your Kroger cart.';
+  if (q.get('kroger') === 'failed') return 'Connecting Kroger didn\'t work. Try again from the Groceries tab.';
   return null;
 }

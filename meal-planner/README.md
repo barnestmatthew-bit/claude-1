@@ -131,6 +131,15 @@ Kitchen Pass shares the account, saved plan, recipes and server with the classic
 - **Progress** (the classic Progress tab, or the Logbook in Kitchen Pass) lets members log meals eaten, weight and weekly grocery spending, and shows price changes at their stores. It's their own data: never used for ads, and included in "Download my data".
 - **Owner dashboard** (`/dashboard`) shows app usage, ad data from opted-in members, and grocery spending, all as aggregates. Nobody's meals, weight or spending is shown on its own.
 
+## Ordering for delivery or pickup
+
+The grocery list (and Kitchen Pass's receipt) has an **Order it** panel:
+- **Instacart** sends the list to an Instacart shopping-list page, where the shopper picks almost any local store, then delivery or pickup. Add an API key from dashboard.instacart.com on /setup. A development key uses Instacart's test server, a production key places real orders.
+- **Walmart** fills the shopper's Walmart cart in one tap using Walmart's add-to-cart link (`walmart.com/sc/cart/addToCart?items=ID_QTY,…`). No key is needed, but the list must be priced at Walmart. Pickup or delivery is chosen at Walmart's checkout.
+- **Kroger family** fills the member's own Kroger cart for pickup or delivery through Kroger's cart API, after they connect their Kroger account. Add free keys from developer.kroger.com, with the `product.compact` and `cart.basic:write` scopes and the redirect URI that /setup shows. The same keys also turn on Kroger-family prices.
+
+Checkout and payment always happen on the store's own site; the app never handles payment.
+
 ## Tests
 
 ```bash

@@ -139,6 +139,13 @@ db.exec(`
     created_at INTEGER NOT NULL
   );
   CREATE INDEX IF NOT EXISTS price_history_item ON price_history(user_id, store_key, item, created_at);
+  CREATE TABLE IF NOT EXISTS store_links (       -- a member's own store account (Kroger cart), from OAuth. Never shown or exported
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    provider TEXT NOT NULL,
+    access_token TEXT, refresh_token TEXT, expires_at INTEGER,
+    linked_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, provider)
+  );
   CREATE TABLE IF NOT EXISTS settings (           -- server settings saved from the owner's setup page (sign-in keys)
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL,
@@ -382,7 +389,18 @@ export const priceHistory = {
 };
 
 // ------------------------------------------------------------------ server settings (owner setup page)
-export const SETTING_KEYS = ['GMAIL_USER', 'GMAIL_APP_PASSWORD', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'];
+export const SETTING_KEYS = ['GMAIL_USER', 'GMAIL_APP_PASSWORD', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET',
+  'INSTACART_API_KEY', 'INSTACART_ENV', 'KROGER_CLIENT_ID', 'KROGER_CLIENT_SECRET'];
+
+export const storeLinks = {
+  get: (userId, provider) => db.prepare('SELECT * FROM store_links WHERE user_id = ? AND provider = ?').get(userId, provider) || null,
+  set(userId, provider, { access, refresh, expiresAt }) {
+    db.prepare(`INSERT INTO store_links (user_id, provider, access_token, refresh_token, expires_at, linked_at) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT(user_id, provider) DO UPDATE SET access_token = excluded.access_token, refresh_token = COALESCE(excluded.refresh_token, refresh_token), expires_at = excluded.expires_at`)
+      .run(userId, provider, access, refresh, expiresAt, now());
+  },
+  remove: (userId, provider) => db.prepare('DELETE FROM store_links WHERE user_id = ? AND provider = ?').run(userId, provider),
+};
 export const settings = {
   get: (key) => db.prepare('SELECT value FROM settings WHERE key = ?').get(key)?.value ?? null,
   /** Saves a setting and applies it to this running server. An empty value removes it. */
@@ -475,6 +493,7 @@ export function exportUser(userId) {
     spending: spending.all(userId),
     priceHistory: priceHistory.all(userId),
     activity: activity.forUser(userId),
+    storeAccounts: db.prepare('SELECT provider, linked_at FROM store_links WHERE user_id = ?').all(userId), // which stores are connected (never the tokens)
   };
 }
 

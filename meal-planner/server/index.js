@@ -27,6 +27,9 @@ const tiktok = await import('./tiktok.js');
 const QR = (await import('qrcode')).default;
 const db = await import('./db.js');
 const auth = await import('./auth.js');
+const order = await import('./order.js');
+const { randomBytes } = await import('node:crypto');
+const krogerStates = new Map(); // OAuth state -> { uid, at }, for connecting a member's Kroger account
 
 const PORT = +process.env.PORT || 3000;
 const HOST = process.env.HOST || '0.0.0.0'; // all interfaces, so your phone can connect over Wi-Fi
@@ -142,6 +145,30 @@ async function handle(req, res) {
     const shared = [url.searchParams.get('url'), url.searchParams.get('text'), url.searchParams.get('title')].filter(Boolean).join(' ');
     const link = shared.match(/https?:\/\/\S*tiktok\.com\S*/i)?.[0] || '';
     res.writeHead(303, { Location: '/?import=' + encodeURIComponent(link || shared) + '#import' });
+    return res.end();
+  }
+
+  // Connect this member's own Kroger account so the list can go straight into their Kroger cart.
+  if (p === '/auth/kroger' && req.method === 'GET') {
+    if (!order.krogerOn()) return send(res, 503, { error: 'Kroger is not set up yet.' });
+    const st = randomBytes(16).toString('base64url');
+    krogerStates.set(st, { uid, at: Date.now() });
+    for (const [k, v] of krogerStates) if (Date.now() - v.at > 10 * 60e3) krogerStates.delete(k);
+    res.writeHead(303, { Location: order.krogerAuthUrl(`${auth.publicOrigin(req)}/auth/kroger/callback`, st) });
+    return res.end();
+  }
+  if (p === '/auth/kroger/callback' && req.method === 'GET') {
+    const saved = krogerStates.get(url.searchParams.get('state') || '');
+    krogerStates.delete(url.searchParams.get('state') || '');
+    let to = '/?kroger=failed#groceries';
+    if (saved && saved.uid === uid && url.searchParams.get('code')) {
+      try {
+        db.storeLinks.set(uid, 'kroger', await order.krogerExchange(url.searchParams.get('code'), `${auth.publicOrigin(req)}/auth/kroger/callback`));
+        db.activity.add(uid, 'kroger_linked');
+        to = '/?kroger=linked#groceries';
+      } catch (e) { console.warn('[kroger]', e.message); }
+    }
+    res.writeHead(303, { Location: to });
     return res.end();
   }
 
@@ -385,6 +412,47 @@ async function handle(req, res) {
     db.activity.add(uid, 'remix_create');
     return send(res, 202, { id: job.id });
   }
+
+  // ---- ordering: send the list to Instacart, a Walmart cart, or the member's Kroger cart
+  if (p === '/api/order/options' && req.method === 'GET') {
+    return send(res, 200, { instacart: order.instacartOn(), walmart: true, kroger: { configured: order.krogerOn(), linked: !!db.storeLinks.get(uid, 'kroger') } });
+  }
+  if (p.startsWith('/api/order/') && req.method === 'POST') {
+    if (auth.limited('order:' + uid, 30, 60 * 60e3)) return send(res, 429, { error: 'Too many orders in an hour. Try again later.' });
+    const body = await readJson(req);
+    const items = order.toBuy(body.items, body.have);
+    const service = p.slice('/api/order/'.length);
+    db.activity.add(uid, 'order_' + service);
+    db.events.track(me, 'order_sent', { service, items: items.length });
+    if (service === 'instacart') {
+      const url2 = await order.instacartLink(items, { title: String(body.title || 'This week\'s groceries'), linkback: auth.publicOrigin(req) + '/#groceries' });
+      return send(res, 200, { url: url2, items: items.length });
+    }
+    if (service === 'walmart') {
+      const r = order.walmartCartUrl(items);
+      if (!r.url) return send(res, 400, { error: 'None of these items have Walmart product links yet. Price the list at Walmart first.' });
+      return send(res, 200, r);
+    }
+    if (service === 'kroger') {
+      if (!order.krogerOn()) return send(res, 503, { error: 'Kroger is not set up yet.' });
+      let link = db.storeLinks.get(uid, 'kroger');
+      if (!link) return send(res, 409, { error: 'Connect your Kroger account first.', connect: '/auth/kroger' });
+      const { items: cart, skipped } = order.krogerCartItems(items, body.modality);
+      if (!cart.length) return send(res, 400, { error: 'None of these items have Kroger products yet. Price the list at a Kroger-family store first.' });
+      const fresh = async () => { const t = await order.krogerRefresh(link.refresh_token); db.storeLinks.set(uid, 'kroger', t); return t.access; };
+      let token = link.expires_at > Date.now() + 60e3 ? link.access_token : null;
+      try {
+        if (!token) token = await fresh();
+        try { await order.krogerAddToCart(token, cart); } catch (e) { if (!e.expired) throw e; await order.krogerAddToCart(await fresh(), cart); }
+      } catch (e) {
+        if (e.expired || /sign-in failed/.test(e.message)) { db.storeLinks.remove(uid, 'kroger'); return send(res, 409, { error: 'Your Kroger connection expired. Connect it again.', connect: '/auth/kroger' }); }
+        throw e;
+      }
+      return send(res, 200, { added: cart.length, skipped, modality: cart[0].modality, url: 'https://www.kroger.com/cart' });
+    }
+    return send(res, 404, { error: 'Unknown store' });
+  }
+  if (p === '/api/order/kroger' && req.method === 'DELETE') { db.storeLinks.remove(uid, 'kroger'); return send(res, 200, { ok: true }); }
 
   // ---- progress tracking (your own data only)
   if (p === '/api/log' && req.method === 'GET') {

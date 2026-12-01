@@ -14,6 +14,7 @@ import {
 import { INGREDIENTS } from '/lib/ingredients.js';
 import { icon, hydrateIcons } from '/icons.js';
 import { mountProgress } from '/progress.js';
+import { mountOrder } from '/order.js';
 import { termsHtml, bindTerms, lockDialog, signInHtml, bindSignIn, ownerLinksHtml, returnMessage } from '/members.js';
 
 hydrateIcons();
@@ -658,6 +659,7 @@ function renderReceipt({ printing = false } = {}) {
       </div>
     </div>
 
+    <div id="pass-order"></div>
     <div class="paper ${printing ? 'printing' : ''}">
       <div class="paper-head">
         <b>${esc(list?.storeName || store?.name || 'MEAL PLANNER')}</b>
@@ -681,6 +683,7 @@ function renderReceipt({ printing = false } = {}) {
       <div class="barcode" aria-hidden="true"></div>
       <p class="thanks">TAP A LINE WHEN IT'S IN THE BASKET</p>` : ''}
     </div>`;
+  if (list) mountOrder($('#pass-order'), { state: () => state, api, toast, icon, isOwner: !!me?.isAdmin });
 }
 
 function lineHtml(it) {

@@ -229,6 +229,16 @@ ${notice ? `<div class="ok">${esc(notice)}</div>` : ''}${error ? `<div class="er
   <input readonly value="${esc(redirectUri)}" onclick="this.select()" aria-label="Redirect URI to paste into Google Cloud" style="font:12px var(--font-mono)">
   ${field('GOOGLE_CLIENT_ID', 'Client ID', 'text', '1234-abc.apps.googleusercontent.com')}
   ${field('GOOGLE_CLIENT_SECRET', 'Client secret', 'password', 'GOCSPX-…')}
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px"><b>Order on Instacart</b>${status(!!process.env.INSTACART_API_KEY)}</div>
+  <p style="font-size:13px;text-align:left">Members can send their grocery list to Instacart and check out for delivery or pickup. Make a key at <a href="https://dashboard.instacart.com" target="_blank" rel="noopener">dashboard.instacart.com</a> → API Keys. A <b>development</b> key works on Instacart's test server; a <b>production</b> key is for real orders.</p>
+  ${field('INSTACART_API_KEY', 'Instacart API key', 'password', 'keys.…')}
+  <label style="display:grid;gap:6px;text-align:left"><span class="a-label">Key type</span><select name="INSTACART_ENV" style="min-height:52px;border-radius:999px;padding:0 18px;border:0;background:var(--c-surface-2);color:var(--c-text);font:inherit">
+    <option value="production" ${process.env.INSTACART_ENV !== 'development' ? 'selected' : ''}>Production (real orders)</option><option value="development" ${process.env.INSTACART_ENV === 'development' ? 'selected' : ''}>Development (testing)</option></select></label>
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px"><b>Kroger prices and pickup carts</b>${status(!!(process.env.KROGER_CLIENT_ID && process.env.KROGER_CLIENT_SECRET))}</div>
+  <p style="font-size:13px;text-align:left">Free keys from <a href="https://developer.kroger.com" target="_blank" rel="noopener">developer.kroger.com</a>: create an app with the <b>product.compact</b> and <b>cart.basic:write</b> scopes and this redirect URI. It turns on Kroger-family prices and lets members fill their own Kroger cart for pickup or delivery.</p>
+  <input readonly value="${esc(publicOrigin(req))}/auth/kroger/callback" onclick="this.select()" aria-label="Kroger redirect URI" style="font:12px var(--font-mono)">
+  ${field('KROGER_CLIENT_ID', 'Kroger client ID', 'text', 'meal-planner-…')}
+  ${field('KROGER_CLIENT_SECRET', 'Kroger client secret', 'password', '')}
   <button>Save</button>
 </form>
 ${gmailOn() ? `<form method="post" action="/setup/test-email"><button class="btn google">Send me a test email</button></form>` : ''}
@@ -313,7 +323,7 @@ export async function handleAuth(req, res, url, { send, readBody }) {
       if (f.get('clear') === '1') { for (const k of SETTING_KEYS) if (settings.get(k)) settings.set(k, ''); send(res, 200, setupPage(req, { notice: 'Saved keys removed.' }), HTML); return true; }
       for (const k of SETTING_KEYS) {
         const v = (f.get(k) || '').trim();
-        if (v && !(process.env[k] && !settings.get(k))) settings.set(k, v); // blank = keep; values from .env stay put
+        if (v && !(process.env[k] && !settings.get(k)) && !(k === 'INSTACART_ENV' && !['production', 'development'].includes(v))) settings.set(k, v); // blank = keep; values from .env stay put
       }
       if (process.env.GMAIL_USER && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(process.env.GMAIL_USER)) { settings.set('GMAIL_USER', ''); send(res, 200, setupPage(req, { error: 'That Gmail address does not look right.' }), HTML); return true; }
       activity.add(me.id, 'setup_saved');
@@ -415,6 +425,7 @@ export async function handleAuth(req, res, url, { send, readBody }) {
     let saved = {};
     try { saved = JSON.parse(cookies(req).mp_oauth || '{}'); } catch { /* bad cookie */ }
     setCookie(res, req, 'mp_oauth', '', 0);
+    if (url.searchParams.get('error')) console.warn('[google] sign-in returned error:', url.searchParams.get('error'));
     if (!saved.st || saved.st !== url.searchParams.get('state') || !url.searchParams.get('code')) {
       send(res, 400, loginPage({ error: 'Google sign-in was cancelled or expired. Try again.' }), HTML); return true;
     }
@@ -425,7 +436,7 @@ export async function handleAuth(req, res, url, { send, readBody }) {
         redirect_uri: `${publicOrigin(req)}/auth/google/callback`, grant_type: 'authorization_code',
       }),
     }).then((r) => r.json());
-    if (!tok.access_token) { send(res, 400, loginPage({ error: 'Google sign-in failed. Try again.' }), HTML); return true; }
+    if (!tok.access_token) { console.warn('[google] token exchange failed:', tok.error || '?', tok.error_description || ''); send(res, 400, loginPage({ error: 'Google sign-in failed. Try again.' }), HTML); return true; }
     const info = await fetch('https://openidconnect.googleapis.com/v1/userinfo', { headers: { Authorization: `Bearer ${tok.access_token}` } }).then((r) => r.json());
     if (!info.sub) { send(res, 400, loginPage({ error: 'Google sign-in failed. Try again.' }), HTML); return true; }
     if (saved.link) { // "Connect Google" from the account menu: attach it to the account that asked
