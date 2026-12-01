@@ -947,21 +947,16 @@ function itemHtml(it) {
   return `
   <label class="item ${have ? 'have' : ''}">
     <input type="checkbox" data-have="${esc(it.key)}" ${have ? 'checked' : ''} aria-label="Already have ${esc(it.name)}">
-    <div>
-      <div class="iname">${esc(it.name)} <small>need ${esc(it.amount)}</small></div>
-      <div class="sub">
-        ${p ? `Buy ${p.soldBy === 'WEIGHT' ? esc(p.size) : `${it.packages} × ${esc(p.size || '')}`}: <a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.brand ? `${p.brand} · ` : '')}${esc(p.description)}</a>`
-          : `Buy ${it.packages}${it.packageLabel ? ` × ${esc(it.packageLabel)}` : ''}`}
-        ${it.pantry ? ' · pantry staple' : ''}
-        ${it.note ? ` · <span title="${esc(it.note)}">${esc(it.priceSource === 'estimate' && it.note.length > 60 ? 'price is an estimate' : it.note)}</span>` : ''}
-      </div>
-      <div class="sub">For: ${esc(it.usedIn.slice(0, 4).join(', '))}${it.usedIn.length > 4 ? ` +${it.usedIn.length - 4} more` : ''}</div>
+    <div class="iname">${esc(it.name)} <small>need ${esc(it.amount)}</small></div>
+    <div class="price"><span class="amt">${money(it.price)}<button class="edit" data-edit="${esc(it.key)}" aria-label="Enter the price you pay for ${esc(it.name)}">${icon('pencil')}</button></span></div>
+    <div class="sub">
+      <span class="src ${it.priceSource === 'live' ? 'live' : it.priceSource === 'mine' ? 'mine' : ''}">${{ live: 'store price', mine: 'your price' }[it.priceSource] || 'estimate'}</span>${p?.onSale ? ` <span class="src sale">sale, was ${money(p.regularPrice)}</span>` : ''} ·
+      ${p ? `Buy ${p.soldBy === 'WEIGHT' ? esc(p.size) : `${it.packages} × ${esc(p.size || '')}`}: <a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.brand ? `${p.brand} · ` : '')}${esc(p.description)}</a>`
+        : `Buy ${it.packages}${it.packageLabel ? ` × ${esc(it.packageLabel)}` : ''}`}
+      ${it.pantry ? ' · pantry staple' : ''}
+      ${it.note ? ` · <span title="${esc(it.note)}">${esc(it.priceSource === 'estimate' && it.note.length > 60 ? 'price is an estimate' : it.note)}</span>` : ''}
     </div>
-    <div class="price">
-      <span class="amt">${money(it.price)}<button class="edit" data-edit="${esc(it.key)}" aria-label="Enter the price you pay for ${esc(it.name)}">${icon('pencil')}</button></span>
-      <span class="src ${it.priceSource === 'live' ? 'live' : it.priceSource === 'mine' ? 'mine' : ''}">${{ live: 'store price', mine: 'your price' }[it.priceSource] || 'estimate'}</span>
-      ${p?.onSale ? `<span class="src sale">sale · was ${money(p.regularPrice)}</span>` : ''}
-    </div>
+    <div class="sub">For: ${esc(it.usedIn.slice(0, 4).join(', '))}${it.usedIn.length > 4 ? ` +${it.usedIn.length - 4} more` : ''}</div>
   </label>`;
 }
 
