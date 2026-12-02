@@ -127,7 +127,7 @@ Kitchen Pass shares the account, saved plan, recipes and server with the classic
 
 - **Email sign-in links** are sent from your Gmail. Turn on 2-Step Verification, make an app password at myaccount.google.com/apppasswords, and paste it with your Gmail address on the owner-only **/setup** page (or set `GMAIL_USER` and `GMAIL_APP_PASSWORD` in `.env`). Members can then add an email from their account menu and sign in anywhere. Resend still works if `RESEND_API_KEY` and `EMAIL_FROM` are set.
 - **Continue with Google**: in Google Cloud, create an OAuth client (web application) with the JavaScript origin and redirect URI that /setup shows, then paste its ID and secret there. Google One Tap then offers "Continue as …" on the sign-in and invite pages by itself and signs returning members straight in (not right after they sign out). Members can also connect Google from their account menu.
-- **Terms**: everyone accepts the Terms of use (`/terms`, which includes the not-health-advice disclaimer) once per version, in `TERMS_VERSION` in `server/auth.js`. The optional personalized-offers switch sits on that screen and is off by default.
+- **Terms**: everyone accepts the Terms of use (`/terms`, which includes the not-health-advice disclaimer) once per version, in `TERMS_VERSION` in `server/auth.js`. The personalized-offers switch sits on that screen and starts **on** for new members (off if they said no before, or their browser sends Global Privacy Control); they can switch it off there or any time in the account menu.
 - **Progress** (the classic Progress tab, or the Logbook in Kitchen Pass) lets members log meals eaten, weight and weekly grocery spending, and shows price changes at their stores. It's their own data: never used for ads, and included in "Download my data".
 - **Owner dashboard** (`/dashboard`) shows app usage, ad data from opted-in members, and grocery spending, all as aggregates. Nobody's meals, weight or spending is shown on its own.
 
@@ -177,7 +177,7 @@ The app has real accounts. Everyone gets their own targets, plan, saved recipes 
 
 ## Privacy and ads
 
-- Personalized ads are **opt-in**: each person is asked once, and can change it in the account menu. Only people who said yes have activity recorded (`events` table: plans built, stores used, recipes saved, imports). Calorie, macro and other health details are filtered out and never recorded for ads. Saying no deletes what was recorded.
+- Personalized ads are **on by default (opt-out)** since terms version 2026-12-01.2: new members see the switch already on and can turn it off on the Terms screen or in the account menu; an earlier no is kept. Before showing ads to people in the EU/UK, switch back to opt-in there (GDPR needs an active yes). Only people with it on have activity recorded (`events` table: plans built, stores used, recipes saved, imports). Calorie, macro and other health details are filtered out and never recorded for ads. Saying no deletes what was recorded.
 - Everyone can **download their data** and **delete their account** from the account menu. The privacy notice is at `/privacy`; set `PRIVACY_CONTACT`.
 
 ### Before adding an ad network (e.g. Google AdSense / Ad Manager)

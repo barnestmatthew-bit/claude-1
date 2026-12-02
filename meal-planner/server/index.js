@@ -218,11 +218,14 @@ async function handle(req, res) {
       termsAccepted: me.terms_version === auth.TERMS_VERSION, termsVersion: auth.TERMS_VERSION,
     });
   }
-  // Terms of use (with the health disclaimer), accepted once per version. The optional offers switch rides along.
+  // Terms of use (with the health disclaimer), accepted once per version. The offers switch (on by default) rides along.
   if (p === '/api/terms' && req.method === 'POST') {
-    const { accept, ads } = await readJson(req);
+    let { accept, ads } = await readJson(req);
     if (accept !== true) return send(res, 400, { error: 'Accept the Terms to continue.' });
     db.users.update(uid, { terms_version: auth.TERMS_VERSION, terms_at: Date.now() });
+    // Offers default to on for new members (they can switch it off on the Terms screen or in the account menu);
+    // with no choice sent, an earlier answer is kept, and Global Privacy Control (Sec-GPC: 1) starts it off.
+    if (typeof ads !== 'boolean' && me.ads_consent == null) ads = req.headers['sec-gpc'] !== '1';
     if (typeof ads === 'boolean') {
       db.users.update(uid, { ads_consent: ads ? 1 : 0, ads_consent_at: Date.now() });
       if (!ads) db.events.clear(uid);

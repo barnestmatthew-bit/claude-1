@@ -137,3 +137,16 @@ test('One Tap shows only when Google is set up, and never auto-signs-in right af
   assert.match(out, /disableAutoSelect/);
   delete process.env.GOOGLE_CLIENT_ID; delete process.env.GOOGLE_CLIENT_SECRET;
 });
+
+test('the Terms screen starts personalized offers on for new members, and keeps an earlier no', async () => {
+  const { termsHtml } = await import('../public/members.js');
+  const on = (adsConsent) => /id="tm-ads" checked/.test(termsHtml({ adsConsent }));
+  assert.equal(on(null), true, 'new member: on by default');
+  assert.equal(on(true), true);
+  assert.equal(on(false), false, 'someone who said no stays off');
+  globalThis.navigator ??= {};
+  const had = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', { value: { globalPrivacyControl: true }, configurable: true });
+  try { assert.equal(on(null), false, 'Global Privacy Control starts it off'); }
+  finally { if (had) Object.defineProperty(globalThis, 'navigator', had); }
+});

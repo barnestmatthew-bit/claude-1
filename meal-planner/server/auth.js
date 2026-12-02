@@ -22,7 +22,7 @@ const APP_NAME = process.env.APP_NAME || 'Meal Planner';
 export const googleOn = () => !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
 export const emailOn = () => gmailOn() || !!(process.env.RESEND_API_KEY && process.env.EMAIL_FROM);
 /** Bump this when the Terms change; everyone is asked to accept the new version once. */
-export const TERMS_VERSION = '2026-12-01';
+export const TERMS_VERSION = '2026-12-01.2'; // .2: personalized offers on by default
 export const passwordOn = () => !!PASSWORD;
 
 // ------------------------------------------------------------------ helpers
@@ -184,9 +184,9 @@ function privacyPage() {
 <p style="font-style:normal">Last updated ${new Date().toISOString().slice(0, 10)}.</p>
 <div><b>What we keep.</b> Your name and, if you use them, your email or Google account; the targets, budget and meal plan you set; recipes you save or import; prices you enter or scan; and the TikTok links or videos you import (videos are deleted once the recipe is made).</div>
 <div><b>If you track your progress.</b> Meals you mark as eaten, your weight, and what you spent on groceries are kept only so you can see your own progress. The app owner's dashboard shows counts (for example, how many members log meals), never your meals, weight or spending on their own.</div>
-<div><b>How the app is used.</b> To keep it working well, we note which features each account uses and when (for example "built a plan" or "imported a recipe"). This never includes health details or what you eat, and it is not used for ads unless you turn on personalized offers.</div>
+<div><b>How the app is used.</b> To keep it working well, we note which features each account uses and when (for example "built a plan" or "imported a recipe"). This never includes health details or what you eat, and it is not used for ads if you turn personalized offers off.</div>
 <div><b>Health details stay out of advertising.</b> Calorie and macro targets, meals you log, your weight and anything else about your health are used only for your plan and progress. They are never used for ads or shared.</div>
-<div><b>Personalized offers are opt-in.</b> Only if you turn them on, we record what you do in the app (for example: budgets, store chains, kinds of recipes you save, recipe creators you import from) to choose ads and offers that fit. You can change your answer any time in your account menu; saying no deletes what was recorded. We do not sell your personal information.</div>
+<div><b>Personalized offers are on unless you turn them off.</b> While they are on, we record what you do in the app (for example: budgets, store chains, kinds of recipes you save, recipe creators you import from) to choose ads and offers that fit. You can turn them off on the Terms screen or any time in your account menu, and turning them off deletes what was recorded. If your browser sends a Global Privacy Control signal, they start off. We do not sell your personal information.</div>
 <div><b>Your choices.</b> Download everything we have about you, or delete your account and all its data, from the account menu. Questions: ${contact}.</div>
 <div><b>Where it lives.</b> On the app owner's own computer, with daily backups kept for 14 days.</div></div>
 <a class="btn" href="/">Back to the app</a>`);
@@ -201,7 +201,7 @@ function termsPage() {
 <div><b>Numbers can be wrong.</b> Nutrition, portion sizes, prices and store availability are estimates from public data, stores' websites, receipts and AI, and can be inaccurate or out of date. Recipes imported from videos or written by the AI chef are summaries that may miss steps or ingredients.</div>
 <div><b>Food safety and allergies.</b> Always check ingredient labels for allergens, cook food to safe temperatures, and use your own judgement. The app cannot know about every allergy or intolerance.</div>
 <div><b>Your account.</b> Keep your sign-in links to yourself. You are responsible for what you add, such as recipes and links, and for having the right to share them. Don't misuse the app, try to break it, or use it to harm others.</div>
-<div><b>Offers.</b> Personalized offers are optional and off unless you turn them on. See the <a href="/privacy">Privacy notice</a> for what that uses.</div>
+<div><b>Offers.</b> Personalized offers are on by default and you can turn them off any time in your account menu. See the <a href="/privacy">Privacy notice</a> for what that uses.</div>
 <div><b>No warranty.</b> The app is provided free and as is, without guarantees. It may change, have downtime or be shut down. To the extent the law allows, the app's owner isn't liable for losses from using it.</div>
 <div><b>Changes.</b> If these terms change, you'll be asked to accept the new version. Questions: ${contact}.</div></div>
 <a class="btn" href="/">Back to the app</a>`);
