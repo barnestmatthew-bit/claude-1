@@ -142,7 +142,7 @@ Checkout and payment always happen on the store's own site; the app never handle
 
 ## The tour video
 
-New members see a "Take the tour" card right after they join and accept the Terms. It plays a 100-second vertical intro, offered once per device, and anyone can rewatch it from the account menu. The video file is too big for git, so it lives on the server's disk at `public/media/intro.mp4`, with its poster at `public/media/intro-poster.jpg`. If the file is missing, the card simply doesn't appear. The server streams `/media/` files with HTTP range requests, which iPhones need for video, and only to signed-in members. The video project itself is in `~/3d/meal_planner_video/`.
+New members see a "Take the tour" card right after they join and accept the Terms. It plays a 100-second vertical intro, offered once per device, and anyone can rewatch it from the account menu. The video file is too big for git, so it lives on the server's disk at `public/media/intro.mp4`, with its poster at `public/media/intro-poster.jpg`. If the file is missing, the card simply doesn't appear. The server streams `/media/` files with HTTP range requests, which iPhones need for video. They are public (no sign-in), because the iPhone media player often leaves out the sign-in cookie; keep nothing private in `public/media/`. The video project itself is in `~/3d/meal_planner_video/`.
 
 ## Tests
 

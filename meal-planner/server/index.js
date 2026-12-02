@@ -97,7 +97,7 @@ async function serveMedia(req, res, urlPath) {
   try { size = (await stat(file)).size; } catch { return send(res, 404, { error: 'Not found' }); }
   const type = TYPES[path.extname(file)] || 'application/octet-stream';
   const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
-  const head = { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Cache-Control': 'private, max-age=86400' };
+  const head = { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Cache-Control': 'public, max-age=3600' };
   if (!m || (m[1] === '' && m[2] === '')) {
     res.writeHead(200, { ...head, 'Content-Length': size });
     if (req.method === 'HEAD') return res.end();
@@ -154,6 +154,9 @@ async function handle(req, res) {
   if (!auth.sameOrigin(req)) return send(res, 403, { error: 'Cross-site request blocked' });
   const publicFile = p === '/manifest.webmanifest' || p.startsWith('/icons/') || p.startsWith('/atlas/');
   if (publicFile) return serveStatic(res, p);
+  // The tour video is public: iPhones load video through a separate media player that often doesn't send the
+  // sign-in cookie (above all in the home-screen app), so a signed-in-only video never plays there.
+  if (p.startsWith('/media/')) return serveMedia(req, res, p);
   if (await auth.handleAuth(req, res, url, { send, readBody })) return;
 
   const me = auth.currentUser(req, res);
@@ -196,7 +199,6 @@ async function handle(req, res) {
     return res.end();
   }
 
-  if (p.startsWith('/media/')) return serveMedia(req, res, p);
   if (!p.startsWith('/api/')) return serveStatic(res, p);
 
   if (p === '/api/phone' && req.method === 'GET') {
