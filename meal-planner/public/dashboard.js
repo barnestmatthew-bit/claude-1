@@ -14,7 +14,7 @@ const KIND = {
   sign_in: 'Signed in', signup: 'Joined', plan_built: 'Built a plan', list_built: 'Built a grocery list', list_priced: 'Priced a list at a store',
   stores_compared: 'Compared stores', tiktok_import: 'Imported a TikTok', remix_create: 'Asked the AI chef', recipe_saved: 'Saved a recipe',
   receipt_saved: 'Scanned a receipt', price_saved: 'Typed a price', meal_logged: 'Logged a meal', weight_logged: 'Logged weight',
-  spend_logged: 'Logged spending', terms_accepted: 'Accepted terms', email_added: 'Added an email', google_linked: 'Connected Google', setup_saved: 'Changed setup',
+  spend_logged: 'Logged spending', terms_accepted: 'Accepted terms', order_terms_accepted: 'Accepted ordering terms', fill_foodlion: 'Filled a Food Lion cart', fill_aldi: 'Filled an Aldi cart', 'fill_costco-sameday': 'Filled a Costco cart', email_added: 'Added an email', google_linked: 'Connected Google', setup_saved: 'Changed setup',
 };
 const EVENT = { plan_built: 'Plans built', store_used: 'Stores used', recipe_saved: 'Recipes saved', tiktok_import: 'TikTok imports', remix_create: 'AI chef requests' };
 

@@ -159,6 +159,8 @@ if (!userCols.includes('ads_consent')) db.exec('ALTER TABLE users ADD COLUMN ads
 if (!userCols.includes('ads_consent_at')) db.exec('ALTER TABLE users ADD COLUMN ads_consent_at INTEGER');
 if (!userCols.includes('terms_version')) db.exec('ALTER TABLE users ADD COLUMN terms_version TEXT');       // which Terms they accepted
 if (!userCols.includes('terms_at')) db.exec('ALTER TABLE users ADD COLUMN terms_at INTEGER');
+if (!userCols.includes('order_terms_version')) db.exec('ALTER TABLE users ADD COLUMN order_terms_version TEXT'); // the separate ordering & cart filler terms
+if (!userCols.includes('order_terms_at')) db.exec('ALTER TABLE users ADD COLUMN order_terms_at INTEGER');
 
 export const now = () => Date.now();
 export const hash = (s) => createHash('sha256').update(String(s)).digest('hex');
@@ -181,7 +183,7 @@ export const users = {
   },
   update(id, fields) {
     for (const [k, v] of Object.entries(fields)) {
-      if (!['name', 'email', 'google_sub', 'last_seen', 'ads_consent', 'ads_consent_at', 'terms_version', 'terms_at'].includes(k)) continue;
+      if (!['name', 'email', 'google_sub', 'last_seen', 'ads_consent', 'ads_consent_at', 'terms_version', 'terms_at', 'order_terms_version', 'order_terms_at'].includes(k)) continue;
       db.prepare(`UPDATE users SET ${k} = ? WHERE id = ?`).run(v, id);
     }
     return users.get(id);
@@ -488,6 +490,7 @@ export function exportUser(userId) {
     imports: db.prepare('SELECT status, input, created_at FROM jobs WHERE user_id = ?').all(userId).map((j) => ({ ...j, input: JSON.parse(j.input) })),
     adEvents: events.forUser(userId),
     termsAccepted: u.terms_version ? { version: u.terms_version, at: new Date(u.terms_at).toISOString() } : null,
+    orderTermsAccepted: u.order_terms_version ? { version: u.order_terms_version, at: new Date(u.order_terms_at).toISOString() } : null,
     foodLog: foodLog.all(userId),
     weights: weights.all(userId),
     spending: spending.all(userId),

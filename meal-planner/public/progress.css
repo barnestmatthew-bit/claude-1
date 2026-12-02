@@ -151,6 +151,19 @@
 .ods-list li.done label span { color: var(--c-muted); text-decoration: line-through; }
 .ods-find { min-height: 38px; padding: 0 16px; }
 .ods-foot { display: flex; gap: 8px; justify-content: flex-end; padding: 12px 20px calc(14px + env(safe-area-inset-bottom)); border-top: 1px solid var(--c-border); }
+.ods-foot.col { flex-direction: column; align-items: stretch; }
+.od-sheet { overflow-x: hidden; }
+.ods-foot { flex-wrap: wrap; }
+.ods-foot > .od-btn { flex: 1 1 auto; justify-content: center; text-align: center; }
+.od-fill { display: grid; justify-items: end; gap: 2px; }
+.od-link { border: 0; background: none; padding: 4px 2px; color: var(--c-muted); font: 500 12px var(--font-sans); text-decoration: underline; cursor: pointer; }
+.od-link:disabled { opacity: .5; cursor: default; }
+.ods-terms { padding: 4px 20px 8px; overflow-y: auto; overscroll-behavior: contain; display: grid; gap: 10px; font-size: var(--fs-caption, 13px); line-height: 1.55; color: var(--c-text); }
+.ods-terms p { margin: 0; color: var(--c-muted); }
+.ods-agree { display: flex; gap: 10px; align-items: flex-start; font-size: var(--fs-caption, 13px); line-height: 1.45; cursor: pointer; }
+.ods-agree input { width: 22px; height: 22px; flex: none; accent-color: var(--c-accent); margin: 0; }
+.ods-steps { margin: 0; padding: 4px 20px 12px 40px; overflow-y: auto; display: grid; gap: 10px; line-height: 1.5; }
+.od-bm { display: inline-flex; align-items: center; margin-top: 6px; cursor: grab; }
 
 /* ---------- the tour (intro.js): a card, then the vertical video full screen ---------- */
 .tour { position: fixed; inset: 0; z-index: 200; display: grid; place-items: center; padding: 20px;

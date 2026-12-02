@@ -24,6 +24,7 @@ export const googleOn = () => !!(process.env.GOOGLE_CLIENT_ID && process.env.GOO
 export const emailOn = () => gmailOn() || !!(process.env.RESEND_API_KEY && process.env.EMAIL_FROM);
 /** Bump this when the Terms change; everyone is asked to accept the new version once. */
 export const TERMS_VERSION = '2026-12-01.2'; // .2: personalized offers on by default
+export const ORDER_TERMS_VERSION = '2026-12-02.1'; // ordering, delivery and the cart filler: accepted separately, before first use
 export const passwordOn = () => !!PASSWORD;
 
 // ------------------------------------------------------------------ helpers
@@ -210,6 +211,21 @@ function termsPage() {
 <a class="btn" href="/">Back to the app</a>`);
 }
 
+// Extra terms for ordering and delivery, and above all the "Fill my cart" bookmark, which runs on other companies'
+// websites. Accepted separately, before any of it is used. Plain language; have a lawyer review before charging.
+export function orderTermsBody() {
+  return `<p style="font-style:normal">Version ${ORDER_TERMS_VERSION}. These add to the main <a href="/terms">Terms of use</a>.</p>
+<div><b>Stores are separate companies.</b> Ordering, pickup and delivery happen on stores' and delivery services' own websites and apps (for example Walmart, Kroger, Harris Teeter, Food Lion, Aldi, Costco, Instacart, DoorDash and Uber Eats). ${esc(APP_NAME)} is not affiliated with or endorsed by any of them, is not a party to your order, and does not handle payment, delivery, refunds, substitutions or fees. Their own terms, prices and policies apply.</div>
+<div><b>Check before you pay.</b> Matches, quantities, prices and availability can be wrong. You are responsible for reviewing your cart and everything you buy before checking out.</div>
+<div><b>The "Fill my cart" bookmark is your own tool, used at your own risk.</b> It is a small script that you choose to install and run in your own web browser, on a store's website, while you are signed in to your own account there. It uses that website's own internal, unofficial requests to search and add items, as if you were tapping the buttons yourself. The stores have not approved it, and using automated tools may be against a store's terms of use. You decide whether to use it, and you alone are responsible for following each store's terms and for anything that happens to your store accounts, orders or payments, including an account being limited or closed.</div>
+<div><b>It can stop working at any time.</b> Stores change their websites without notice. The bookmark may add the wrong item or amount, miss items, or fail. It never checks out, never sees your store password or payment details, and sends nothing from the store back to ${esc(APP_NAME)}.</div>
+<div><b>No warranty, limited liability.</b> Ordering features and the bookmark are provided free and as is. To the fullest extent the law allows, the app's owner is not liable for any loss, charge, account action or other harm from using them, and you agree to hold the owner harmless from claims arising from your use of them.</div>
+<div><b>Stopping.</b> You can stop using these features at any time by deleting the bookmark. The owner may change or remove them at any time. If these terms change, you'll be asked to accept the new version.</div>`;
+}
+function orderTermsPage() {
+  return page('Ordering terms', `<h1>Ordering &amp; cart filler terms</h1><div style="text-align:left;font-size:14.5px;line-height:1.6;display:grid;gap:10px">${orderTermsBody()}</div><a class="btn" href="/">Back to the app</a>`);
+}
+
 // Owner-only page to turn on Gmail email links and Google sign-in by pasting keys (saved in the database).
 function setupPage(req, { notice = '', error = '' } = {}) {
   const on = (k) => !!process.env[k];
@@ -308,6 +324,7 @@ export async function handleAuth(req, res, url, { send, readBody }) {
   if (p === '/login' && req.method === 'GET') { send(res, 200, loginPage({ signedOut: url.searchParams.has('out') }), HTML); return true; }
   if (p === '/privacy' && req.method === 'GET') { send(res, 200, privacyPage(), HTML); return true; }
   if (p === '/terms' && req.method === 'GET') { send(res, 200, termsPage(), HTML); return true; }
+  if (p === '/terms/ordering' && req.method === 'GET') { send(res, 200, orderTermsPage(), HTML); return true; }
 
   if (p === '/setup' || p === '/setup/test-email') {
     const me = currentUser(req, res);

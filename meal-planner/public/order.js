@@ -3,9 +3,11 @@
 // "Shop at" adds every pickup and delivery route for Costco, Harris Teeter, Aldi and Food Lion
 // (lib/shop-links.js): a shop-along sheet opens each item's search on the service you pick, and ticks
 // what's in your cart; services without item search open the store and copy the list.
+// "Fill cart" (Food Lion, Aldi, Costco Same-Day) hands the list to the Fill my cart bookmark (public/fill.js), which adds
+// it all on the store's site. Every ordering action first asks once for the ordering terms (/terms/ordering).
 //   const panel = mountOrder(el, { state(), api, toast, icon, isOwner })   panel.refresh() after the list changes
 
-import { CHAINS, WAY_LABEL, searchTerm, listText } from '/lib/shop-links.js';
+import { CHAINS, WAY_LABEL, searchTerm, listText, fillCode } from '/lib/shop-links.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const walmartId = (p) => p && (/^\d{4,15}$/.test(String(p.productId || '')) || /walmart\.com\/ip\/(?:[^/?#]+\/)?\d{4,15}/.test(String(p.url || '')));
@@ -25,6 +27,7 @@ export function mountOrder(el, ctx) {
 
   async function load() {
     try { opts = await ctx.api('/api/order/options'); } catch { opts = { instacart: false, walmart: true, kroger: { configured: false } }; }
+    if (opts.fill?.length) loadBookmarklet().catch(() => {}); // ready before the tap, so Fill cart can open the store at once
     draw();
   }
 
@@ -67,10 +70,106 @@ export function mountOrder(el, ctx) {
       ${chain ? chain.services.map((svc) => `
       <div class="od-row">
         <span class="od-text"><b>${esc(svc.name)}</b><span class="od-ways">${ways(svc)}</span>${svc.note ? `<small>${esc(svc.note)}</small>` : ''}</span>
-        ${svc.find
+        ${svc.fill && opts.fill?.includes(svc.id)
+          ? `<span class="od-fill"><button class="od-btn" data-fill="${svc.id}" ${items.length ? '' : 'disabled'}>Fill cart</button><button class="od-link" data-shop="${svc.id}" ${items.length ? '' : 'disabled'}>or item by item</button></span>`
+          : svc.find
           ? `<button class="od-btn" data-shop="${svc.id}" ${items.length ? '' : 'disabled'}>Shop the list</button>`
           : `<button class="od-btn" data-open="${svc.id}" ${items.length ? '' : 'disabled'}>Copy list &amp; open</button>`}
       </div>`).join('') : ''}`;
+  }
+
+  // ---- the ordering terms: asked once (per version) before any ordering feature is used
+  function needTerms() {
+    if (opts?.orderTerms?.accepted !== false) return Promise.resolve(true);
+    return new Promise((resolve) => {
+      const d = sheet('Ordering terms', `
+        <div class="ods-head"><div><span class="ods-k">Before you order</span><b>Ordering &amp; cart filler terms</b>
+          <small>Stores are separate companies, and the Fill my cart bookmark is a tool you run yourself, at your own risk.</small></div>
+          <button class="ods-x" aria-label="Close">✕</button></div>
+        <div class="ods-terms">${opts.orderTerms.html || ''}</div>
+        <div class="ods-foot col"><label class="ods-agree"><input type="checkbox" id="od-agree"> <span>I have read and agree to the <a href="/terms/ordering" target="_blank" rel="noopener">ordering &amp; cart filler terms</a>, and I accept full responsibility for how I use these features.</span></label>
+          <button class="od-btn" data-accept disabled>Agree and continue</button></div>`);
+      let ok = false;
+      d.querySelector('#od-agree').onchange = (e) => { d.querySelector('[data-accept]').disabled = !e.target.checked; };
+      d.querySelector('[data-accept]').onclick = async (e) => {
+        e.target.disabled = true;
+        try {
+          await ctx.api('/api/terms/ordering', { method: 'POST', body: JSON.stringify({ accept: true }) });
+          opts.orderTerms.accepted = true; ok = true; d.close();
+        } catch (err) { ctx.toast(err.message); e.target.disabled = false; }
+      };
+      d.addEventListener('close', () => resolve(ok));
+    });
+  }
+
+  function sheet(label, html) {
+    document.querySelector('.od-sheet')?.remove();
+    const d = document.createElement('dialog');
+    d.className = 'od-sheet';
+    d.setAttribute('aria-label', label);
+    d.innerHTML = html;
+    d.addEventListener('click', (e) => { if (e.target === d || e.target.closest('.ods-x')) d.close(); });
+    d.addEventListener('close', () => d.remove());
+    document.body.append(d);
+    d.showModal();
+    return d;
+  }
+
+  // ---- Fill cart: hand the list to the Fill my cart bookmark on the store's own site
+  // The bookmark carries the whole filler (public/fill.js): comment lines and indentation dropped, newlines kept.
+  // Its VERSION goes up when the bookmark itself must be replaced; the setup sheet then shows again.
+  let bmCode = '', bmVersion = 0;
+  const loadBookmarklet = async () => {
+    if (bmCode) return bmCode;
+    const src = await (await fetch('/fill.js', { cache: 'no-store' })).text();
+    bmVersion = +(src.match(/const VERSION = (\d+)/) || [])[1] || 1;
+    bmCode = `javascript:${encodeURIComponent(src.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('//')).join('\n'))}`;
+    return bmCode;
+  };
+  const bookmarklet = () => bmCode;
+  const fillReady = () => bmVersion && localStorage.getItem('mp-fill-ready') === String(bmVersion);
+  const fillOutdated = () => { const v = localStorage.getItem('mp-fill-ready'); return !!v && v !== String(bmVersion); };
+
+  async function fillSetup(cur, svc) {
+    try { await loadBookmarklet(); } catch { return ctx.toast('Couldn’t load the bookmark. Check your connection.'); }
+    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const android = /Android/.test(navigator.userAgent);
+    const steps = ios ? `
+          <li>Tap <b>Copy bookmark code</b> below.</li>
+          <li>In <b>Safari</b>, open any page, tap <b>Share</b>, then <b>Add Bookmark</b>. Name it <b>Fill my cart</b> and save.</li>
+          <li>Tap the <b>Bookmarks</b> icon, then <b>Edit</b>, tap <b>Fill my cart</b>, clear its address and paste the code. Tap <b>Done</b>.</li>
+          <li>When the store opens from this app, if it’s inside the app, tap the Safari icon to open it in Safari, then tap your <b>Fill my cart</b> bookmark.</li>`
+      : android ? `
+          <li>Tap <b>Copy bookmark code</b> below.</li>
+          <li>In <b>Chrome</b>, tap <b>⋮</b> then <b>☆</b> to bookmark any page. Tap <b>Edit</b>, name it <b>Fill my cart</b>, and paste the code as its URL.</li>
+          <li>On the store’s site, tap the address bar, type <b>Fill my cart</b>, and tap the bookmark when it appears.</li>`
+      : `
+          <li>Show your bookmarks bar (<b>⌘⇧B</b> or <b>Ctrl+Shift+B</b>).</li>
+          <li>Drag this button onto it: <a class="od-btn od-bm" href="${esc(bookmarklet())}">Fill my cart</a></li>
+          <li>When the store’s site opens, click <b>Fill my cart</b> in your bookmarks bar.</li>`;
+    const d = sheet('Set up Fill my cart', `
+      <div class="ods-head"><div><span class="ods-k">${fillOutdated() ? 'Bookmark update' : 'One-time setup'}</span><b>${fillOutdated() ? 'Replace your Fill my cart bookmark' : 'Add the Fill my cart bookmark'}</b>
+        <small>It runs on the store’s own site, in your own browser, and adds your whole list to your cart there. You check out yourself.</small></div>
+        <button class="ods-x" aria-label="Close">✕</button></div>
+      <ol class="ods-steps">${steps}</ol>
+      <div class="ods-foot">${ios || android ? '<button class="od-btn ghost" data-copybm>Copy bookmark code</button>' : ''}<button class="od-btn" data-go>It’s set up: fill my ${esc(CHAINS[cur].label)} cart</button></div>`);
+    d.querySelector('.od-bm')?.addEventListener('click', (e) => { e.preventDefault(); ctx.toast('Drag it to your bookmarks bar instead of clicking it'); });
+    d.querySelector('[data-copybm]')?.addEventListener('click', () => copy(bookmarklet(), 'Bookmark code copied'));
+    d.querySelector('[data-go]').onclick = () => { localStorage.setItem('mp-fill-ready', String(bmVersion)); d.close(); fillCart(cur, svc); };
+  }
+
+  async function fillCart(cur, svc) {
+    // The list rides in the store's address. Copy it too, while we still have the tap (Safari only allows copying
+    // then): a store's sign-in or guest page can drop the address, and the bookmark then reads the clipboard.
+    const items = remaining(), code = fillCode(svc.id, items), url = `${svc.fill}#mpfill=${code}`;
+    navigator.clipboard?.writeText(`mpfill:${code}`).catch(() => {});
+    const win = window.open('', '_blank'); // open now, while we still have the tap
+    const note = el.querySelector('#od-note');
+    try {
+      await ctx.api('/api/fill', { method: 'POST', body: JSON.stringify({ site: svc.id, items: items.length }) });
+      if (win) win.location = url; else location.href = url;
+      note.innerHTML = `Opened ${esc(svc.name)} with your ${items.length} items. Tap your <b>Fill my cart</b> bookmark there, check the cart, then check out. <button class="od-link" data-setup="${esc(svc.id)}">Bookmark help</button>`;
+    } catch (err) { win?.close(); ctx.toast(err.message); }
   }
 
   // ---- the shop-along sheet: every item with a Find link into the service, ticked off as you add them
@@ -118,17 +217,23 @@ export function mountOrder(el, ctx) {
     d.showModal();
   }
 
-  async function copy(text) {
-    try { await navigator.clipboard.writeText(text); ctx.toast('List copied'); return true; } catch { ctx.toast('Could not copy the list on this device'); return false; }
+  async function copy(text, done = 'List copied') {
+    try { await navigator.clipboard.writeText(text); ctx.toast(done); return true; } catch { ctx.toast('Could not copy the list on this device'); return false; }
   }
 
   el.onclick = async (e) => {
     const c = e.target.closest('[data-chain]');
     if (c) { picked = c.dataset.chain === chainNow() ? 'none' : c.dataset.chain; localStorage.setItem('mp-order-chain', picked); return draw(); }
+    const fl = e.target.closest('[data-fill], [data-setup]');
+    if (fl) {
+      const cur = chainNow(), svc = CHAINS[cur]?.services.find((x) => x.id === (fl.dataset.fill || fl.dataset.setup));
+      if (!svc || !(await needTerms())) return;
+      return fl.dataset.setup || !fillReady() ? fillSetup(cur, svc) : fillCart(cur, svc);
+    }
     const sh = e.target.closest('[data-shop], [data-open]');
     if (sh) {
       const cur = chainNow(), svc = CHAINS[cur]?.services.find((x) => x.id === (sh.dataset.shop || sh.dataset.open));
-      if (!svc) return;
+      if (!svc || !(await needTerms())) return;
       if (sh.dataset.shop) return shopAlong(cur, svc);
       // No item search on this service: copy the list, then open the store there.
       const win = window.open(svc.home, '_blank', 'noopener');
@@ -142,6 +247,7 @@ export function mountOrder(el, ctx) {
     if (!b || b.disabled) return;
     const service = b.dataset.order;
     const s = ctx.state();
+    if (!(await needTerms())) return;
     // Open the tab now, while we still have the tap: browsers block pop-ups opened after a wait.
     const win = service === 'kroger' ? null : window.open('', '_blank');
     b.disabled = true;
@@ -160,6 +266,7 @@ export function mountOrder(el, ctx) {
       }
     } catch (err) {
       win?.close();
+      if (err.orderTerms || /ordering terms/.test(err.message)) { opts.orderTerms.accepted = false; return load(); }
       if (/Connect/.test(err.message) && opts.kroger) { opts.kroger.linked = false; draw(); }
       ctx.toast(err.message);
     } finally {

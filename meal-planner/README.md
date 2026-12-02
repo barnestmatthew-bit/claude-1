@@ -149,6 +149,20 @@ Teeter switches to exact shelf prices through the Kroger API once Kroger keys ar
 pickup and delivery route each store has (own site, Costco Same-Day, Instacart, DoorDash, Uber Eats, Costco.com 2-Day);
 routes with item search open a shop-along sheet with a Find link per item, and the rest copy the list and open the store.
 
+**Fill my cart** (Food Lion, Aldi, Costco Same-Day; `public/fill.js`): a bookmark the member installs once (Order it →
+Fill cart shows how, for desktop, iPhone and Android). Fill cart packs the list into the store's address
+(`#mpfill=<base64url JSON>`, built by `fillCode` in `lib/shop-links.js`) and copies it to the clipboard too, then opens
+the store; tapping the bookmark there searches each item, picks the plainest close match (store brands first, no
+lookalikes, nothing rather than a wrong item), and adds it all to the member's own cart using the site's own requests.
+The whole filler lives inside the bookmark, because Costco's page blocks requests to any site it doesn't know. It's
+unofficial: a store redesign can break it, so every store fails with a clear message, and bumping `VERSION` in
+`fill.js` makes the app ask members to replace their bookmark. Costco gets one of each bulk pack.
+
+**Ordering terms.** Before any ordering feature is used, members accept separate Ordering & cart filler terms
+(`/terms/ordering`, `ORDER_TERMS_VERSION` in `server/auth.js`): stores are separate companies, check the cart before
+paying, and the bookmark is the member's own tool, used at their own risk. The server refuses ordering requests until
+they're accepted. Have a lawyer review this wording before charging or advertising.
+
 ## The tour video
 
 New members see a "Take the tour" card right after they join and accept the Terms. It plays a 100-second vertical intro, offered once per device, and anyone can rewatch it from the account menu. The video file is too big for git, so it lives on the server's disk at `public/media/intro.mp4`, with its poster at `public/media/intro-poster.jpg`. If the file is missing, the card simply doesn't appear. The server streams `/media/` files with HTTP range requests, which iPhones need for video. They are public (no sign-in), because the iPhone media player often leaves out the sign-in cookie; keep nothing private in `public/media/`. The video project itself is in `~/3d/meal_planner_video/`.

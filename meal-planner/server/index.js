@@ -28,6 +28,7 @@ const QR = (await import('qrcode')).default;
 const db = await import('./db.js');
 const auth = await import('./auth.js');
 const order = await import('./order.js');
+const fill = await import('./fill.js');
 const { randomBytes } = await import('node:crypto');
 const krogerStates = new Map(); // OAuth state -> { uid, at }, for connecting a member's Kroger account
 
@@ -447,7 +448,18 @@ async function handle(req, res) {
 
   // ---- ordering: send the list to Instacart, a Walmart cart, or the member's Kroger cart
   if (p === '/api/order/options' && req.method === 'GET') {
-    return send(res, 200, { instacart: order.instacartOn(), walmart: true, kroger: { configured: order.krogerOn(), linked: !!db.storeLinks.get(uid, 'kroger') } });
+    return send(res, 200, { instacart: order.instacartOn(), walmart: true, kroger: { configured: order.krogerOn(), linked: !!db.storeLinks.get(uid, 'kroger') },
+      fill: Object.keys(fill.FILL_SITES), orderTerms: { accepted: me.order_terms_version === auth.ORDER_TERMS_VERSION, version: auth.ORDER_TERMS_VERSION, html: me.order_terms_version === auth.ORDER_TERMS_VERSION ? null : auth.orderTermsBody() } });
+  }
+  // The ordering & cart filler terms: accepted once per version, before any ordering feature is used.
+  if (p === '/api/terms/ordering' && req.method === 'POST') {
+    if ((await readJson(req)).accept !== true) return send(res, 400, { error: 'Accept the ordering terms to continue.' });
+    db.users.update(uid, { order_terms_version: auth.ORDER_TERMS_VERSION, order_terms_at: Date.now() });
+    db.activity.add(uid, 'order_terms_accepted');
+    return send(res, 200, { ok: true, version: auth.ORDER_TERMS_VERSION });
+  }
+  if ((p.startsWith('/api/order/') || p === '/api/fill') && req.method === 'POST' && me.order_terms_version !== auth.ORDER_TERMS_VERSION) {
+    return send(res, 428, { error: 'Accept the ordering terms first.', orderTerms: true });
   }
   if (p.startsWith('/api/order/') && req.method === 'POST') {
     if (auth.limited('order:' + uid, 30, 60 * 60e3)) return send(res, 429, { error: 'Too many orders in an hour. Try again later.' });
@@ -483,6 +495,14 @@ async function handle(req, res) {
       return send(res, 200, { added: cart.length, skipped, modality: cart[0].modality, url: 'https://www.kroger.com/cart' });
     }
     return send(res, 404, { error: 'Unknown store' });
+  }
+  if (p === '/api/fill' && req.method === 'POST') {
+    if (auth.limited('fill:' + uid, 40, 60 * 60e3)) return send(res, 429, { error: 'Too many in an hour. Try again later.' });
+    const { site, items } = await readJson(req);
+    if (!fill.isFillSite(site)) return send(res, 400, { error: 'That store can’t be filled automatically yet.' });
+    db.activity.add(uid, 'fill_' + site);
+    db.events.track(me, 'order_sent', { service: 'fill-' + site, items: Math.max(0, Math.min(200, +items || 0)) });
+    return send(res, 200, { ok: true });
   }
   if (p === '/api/order/kroger' && req.method === 'DELETE') { db.storeLinks.remove(uid, 'kroger'); return send(res, 200, { ok: true }); }
 
