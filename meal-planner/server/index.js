@@ -29,6 +29,10 @@ const db = await import('./db.js');
 const auth = await import('./auth.js');
 const order = await import('./order.js');
 const fill = await import('./fill.js');
+const features = await import('./features.js');
+const tables = await import('./tables.js');
+// The store chains behind the "More stores" switch (server/features.js).
+const CHAIN_IDS = ['costco', 'harristeeter', 'aldi', 'foodlion'];
 const { randomBytes } = await import('node:crypto');
 const krogerStates = new Map(); // OAuth state -> { uid, at }, for connecting a member's Kroger account
 
@@ -167,6 +171,12 @@ async function handle(req, res) {
     return res.end();
   }
   const uid = me.id;
+  // A shared Table: plan, recipes, prices and logs live under the head's id (tid); personal things stay under uid.
+  const tb = tables.context(me);
+  const tid = tb.tid;
+  const may = (k) => tb.perms[k] === true;
+  const noPerm = (what) => send(res, 403, { error: `${tb.headName} hasn't turned on ${what} for you at this Table.`, viewOnly: true });
+  const chainsOn = features.on('chains', me);
 
   // Android share sheet / iPhone Shortcut: /share?url=… opens the app and imports it.
   if (p === '/share') {
@@ -218,6 +228,8 @@ async function handle(req, res) {
       adsConsent: me.ads_consent === 1 ? true : me.ads_consent === 0 ? false : null,
       termsAccepted: me.terms_version === auth.TERMS_VERSION, termsVersion: auth.TERMS_VERSION,
       channel: process.env.CHANNEL || 'live',
+      features: features.forUser(me),
+      table: tables.describe(me, tb),
     });
   }
   // Terms of use (with the health disclaimer), accepted once per version. The offers switch (on by default) rides along.
@@ -270,11 +282,61 @@ async function handle(req, res) {
     return send(res, 200, { ok: true });
   }
   // Everything the browser keeps (targets, budget, plan, list…), so it follows you between devices.
-  if (p === '/api/state' && req.method === 'GET') return send(res, 200, db.state.get(uid));
+  if (p === '/api/state' && req.method === 'GET') return send(res, 200, db.state.get(tid));
   if (p === '/api/state' && req.method === 'PUT') {
+    if (!may('plan')) return noPerm('changing the week');
     const { state } = await readJson(req);
     if (!state || typeof state !== 'object') return send(res, 400, { error: 'state required' });
-    return send(res, 200, { updatedAt: db.state.put(uid, state) });
+    return send(res, 200, { updatedAt: db.state.put(tid, state) });
+  }
+
+  // ---- shared Tables (server/tables.js)
+  if (p === '/api/table' && req.method === 'GET') return send(res, 200, tables.describe(me, tb));
+  if (p === '/api/table/invite' && req.method === 'POST') {
+    if (!features.on('tables', me)) return send(res, 403, { error: 'Shared Tables are not turned on yet.' });
+    if (!tb.isHead) return send(res, 403, { error: `Only ${tb.headName} can invite people to this Table.` });
+    if (auth.limited('invite:' + uid, 20, 864e5)) return send(res, 429, { error: 'That is a lot of invites for one day. Try again tomorrow.' });
+    const { role } = await readJson(req);
+    if (!tables.isRole(role)) return send(res, 400, { error: 'Pick partner or view only.' });
+    const code = db.invites.create({ createdBy: uid, note: `Table: ${tables.ROLES[role].label}`, maxUses: 1, days: 14, tableId: uid, tableRole: role });
+    db.activity.add(uid, 'table_invite');
+    return send(res, 200, { url: `${auth.publicOrigin(req)}/join/${code}`, days: 14, role });
+  }
+  const tm = p.match(/^\/api\/table\/members\/([\w-]{36})$/);
+  if (tm && req.method === 'PATCH') {
+    if (!tb.isHead) return send(res, 403, { error: 'Only the head of the Table can change this.' });
+    const body = await readJson(req);
+    const cur = db.tables.membership(tm[1]);
+    if (!cur || cur.table_id !== uid) return send(res, 404, { error: 'Not at your Table' });
+    const role = tables.isRole(body.role) ? body.role : cur.role;
+    const perms = body.role && body.role !== cur.role && !body.perms ? tables.ROLES[role].perms : tables.cleanPerms({ ...cur.perms, ...(body.perms || {}) }, role);
+    const person = body.person === undefined ? undefined : body.person ? String(body.person).slice(0, 60) : null;
+    db.tables.update(tm[1], uid, { role, perms, person });
+    return send(res, 200, tables.describe(me));
+  }
+  if (tm && req.method === 'DELETE') {
+    // The head removes someone, or a member leaves.
+    const cur = db.tables.membership(tm[1]);
+    if (!cur || !(cur.table_id === uid || tm[1] === uid)) return send(res, 404, { error: 'Not at your Table' });
+    db.tables.leave(tm[1]);
+    db.activity.add(uid, tm[1] === uid ? 'table_left' : 'table_removed');
+    return send(res, 200, { ok: true });
+  }
+
+  // ---- owner dashboard: Experimental (feature switches)
+  if (p === '/api/admin/features' && req.method === 'GET') {
+    if (!me.is_admin) return send(res, 403, { error: 'Owner only' });
+    const origin = auth.publicOrigin(req);
+    const channel = process.env.CHANNEL || 'live';
+    const stagingUrl = process.env.STAGING_URL || (channel === 'staging' ? origin : origin.replace(/(:\d+)?$/, ':8443'));
+    return send(res, 200, { features: features.list(), modes: features.MODES, channel, stagingUrl, liveUrl: process.env.LIVE_URL || origin.replace(/:\d+$/, '') });
+  }
+  if (p === '/api/admin/features' && req.method === 'PUT') {
+    if (!me.is_admin) return send(res, 403, { error: 'Owner only' });
+    const { id, mode } = await readJson(req);
+    if (!features.set(id, mode)) return send(res, 400, { error: 'Unknown feature or setting' });
+    db.activity.add(uid, 'feature_' + mode);
+    return send(res, 200, { features: features.list() });
   }
   // One-time link that signs this account in on another phone or computer.
   if (p === '/api/signin-link' && req.method === 'POST') {
@@ -304,16 +366,17 @@ async function handle(req, res) {
 
   if (p === '/api/config' && req.method === 'GET') {
     const engine = await tiktok.pickEngine();
-    return send(res, 200, { engine: engine.label, engineName: engine.name, ocr: await ocrAvailable(), providers: stores.providerList() });
+    return send(res, 200, { engine: engine.label, engineName: engine.name, ocr: await ocrAvailable(), providers: stores.providerList().filter((x) => chainsOn || !CHAIN_IDS.includes(x.id)) });
   }
 
-  if (p === '/api/recipes' && req.method === 'GET') return send(res, 200, allRecipes(uid));
+  if (p === '/api/recipes' && req.method === 'GET') return send(res, 200, allRecipes(tid));
 
   if (p === '/api/recipes' && req.method === 'POST') {
+    if (!may('recipes')) return noPerm('adding recipes');
     const { recipe } = await readJson(req);
     if (!validRecipe(recipe)) return send(res, 400, { error: 'Invalid recipe' });
     delete recipe.nutrition;
-    db.recipes.put(uid, recipe);
+    db.recipes.put(tid, recipe);
     db.activity.add(uid, 'recipe_saved');
     db.events.track(me, 'recipe_saved', { name: recipe.name, meals: recipe.meals, tags: recipe.tags, source: recipe.source?.url ? 'tiktok' : 'manual', creator: recipe.source?.author });
     return send(res, 200, { ok: true });
@@ -321,14 +384,15 @@ async function handle(req, res) {
 
   const del = p.match(/^\/api\/recipes\/([\w-]+)$/);
   if (del && req.method === 'DELETE') {
-    db.recipes.remove(uid, del[1]);
+    if (!may('recipes')) return noPerm('changing recipes');
+    db.recipes.remove(tid, del[1]);
     return send(res, 200, { ok: true });
   }
 
   if (p === '/api/plan' && req.method === 'POST') {
     const body = await readJson(req);
     if (!Array.isArray(body.people) || !body.people.length) return send(res, 400, { error: 'people required' });
-    const plan = buildPlan({ ...body, recipes: allRecipes(uid) });
+    const plan = buildPlan({ ...body, recipes: allRecipes(tid) });
     db.activity.add(uid, 'plan_built');
     db.events.track(me, 'plan_built', { budget: body.budget, days: body.days, meals: body.meals, vegetarian: !!body.vegetarian, people: body.people.length });
     return send(res, 200, plan);
@@ -342,6 +406,7 @@ async function handle(req, res) {
     const lat = url.searchParams.get('lat');
     const lon = url.searchParams.get('lon');
     const needsPlace = provider.live ? provider.live() : true; // receipt-priced chains don't need a location
+    if (!chainsOn && CHAIN_IDS.includes(provider.id)) return send(res, 404, { error: 'Unknown store' });
     if (needsPlace && !(zip && /^\d{5}$/.test(zip)) && !(lat && lon)) return send(res, 400, { error: 'Enter a 5-digit ZIP code' });
     try { return send(res, 200, await provider.findStores({ zip, lat, lon })); } catch (e) { return send(res, 502, { error: e.message }); }
   }
@@ -349,42 +414,45 @@ async function handle(req, res) {
   if (p === '/api/shopping-list' && req.method === 'POST') {
     const { plan, store, mode } = await readJson(req);
     if (!plan?.days) return send(res, 400, { error: 'plan required' });
-    const list = buildShoppingList(plan, allRecipes(uid), plan.people);
+    const list = buildShoppingList(plan, allRecipes(tid), plan.people);
     db.activity.add(uid, store?.provider ? 'list_priced' : 'list_built');
     if (!store?.provider) return send(res, 200, { ...list, source: 'estimate' });
     db.events.track(me, 'store_used', { chain: store.provider, store: store.name, zip3: String(store.zip || '').slice(0, 3) || undefined });
-    const priced = await stores.priceAtStore(list, store, mode, uid);
+    if (!chainsOn && CHAIN_IDS.includes(store.provider)) return send(res, 400, { error: 'Unknown store' });
+    const priced = await stores.priceAtStore(list, store, mode, tid);
     // Remember store and your own prices over time, so price changes can be shown.
     const key = pricebook.storeKey(store.provider, store.id, store.name);
-    for (const it of priced.items || []) if (it.priceSource !== 'estimate' && it.unitPrice > 0) db.priceHistory.record(uid, key, store.name, it.key, it.name, it.unitPrice, it.priceSource);
+    for (const it of priced.items || []) if (it.priceSource !== 'estimate' && it.unitPrice > 0) db.priceHistory.record(tid, key, store.name, it.key, it.name, it.unitPrice, it.priceSource);
     return send(res, 200, priced);
   }
 
   if (p === '/api/compare' && req.method === 'POST') {
     const { plan, zip, lat, lon, mode } = await readJson(req);
     if (!plan?.days) return send(res, 400, { error: 'plan required' });
-    const list = buildShoppingList(plan, allRecipes(uid), plan.people);
+    const list = buildShoppingList(plan, allRecipes(tid), plan.people);
     db.activity.add(uid, 'stores_compared');
-    return send(res, 200, { estimate: list.total, stores: await stores.compareStores(list, { zip, lat, lon, mode }, uid) });
+    return send(res, 200, { estimate: list.total, stores: await stores.compareStores(list, { zip, lat, lon, mode, skip: chainsOn ? [] : CHAIN_IDS }, tid) });
   }
 
-  if (p === '/api/pricebook' && req.method === 'GET') return send(res, 200, await pricebook.load(uid));
+  if (p === '/api/pricebook' && req.method === 'GET') return send(res, 200, await pricebook.load(tid));
 
   if (p === '/api/pricebook' && req.method === 'POST') {
+    if (!may('plan')) return noPerm('changing prices');
     const { store, entries } = await readJson(req);
     if (!store || !Array.isArray(entries)) return send(res, 400, { error: 'store and entries required' });
     const key = pricebook.storeKey(store.provider, store.id, store.name);
     const withGrams = entries.map((e) => ({ ...e, grams: +e.grams > 0 ? +e.grams : parseSize(e.label, INGREDIENTS[e.key]?.each) }));
-    for (const e of withGrams) db.priceHistory.record(uid, key, store.name, e.key, INGREDIENTS[e.key]?.name, e.price, e.source || 'manual');
+    for (const e of withGrams) db.priceHistory.record(tid, key, store.name, e.key, INGREDIENTS[e.key]?.name, e.price, e.source || 'manual');
     db.activity.add(uid, entries.some((e) => e.source === 'receipt') ? 'receipt_saved' : 'price_saved');
-    return send(res, 200, { storeKey: key, store: await pricebook.setPrices(uid, key, store.name || 'My prices', withGrams) });
+    return send(res, 200, { storeKey: key, store: await pricebook.setPrices(tid, key, store.name || 'My prices', withGrams) });
   }
 
   if (p === '/api/pricebook' && req.method === 'DELETE') {
+    if (!may('plan')) return noPerm('changing prices');
     const key = url.searchParams.get('store');
     const item = url.searchParams.get('item');
     if (!key) return send(res, 400, { error: 'store required' });
-    if (item) await pricebook.removePrice(uid, key, item); else await pricebook.removeStore(uid, key);
+    if (item) await pricebook.removePrice(tid, key, item); else await pricebook.removeStore(tid, key);
     return send(res, 200, { ok: true });
   }
 
@@ -403,6 +471,7 @@ async function handle(req, res) {
     }
   }
 
+  if ((p === '/api/tiktok' || p === '/api/tiktok/upload' || p === '/api/remix/create') && req.method === 'POST' && !may('recipes')) return noPerm('adding recipes');
   if (p === '/api/tiktok' && req.method === 'POST') {
     const { url: videoUrl, text } = await readJson(req);
     if (!videoUrl && !text) return send(res, 400, { error: 'Paste a TikTok link or the caption text' });
@@ -439,7 +508,7 @@ async function handle(req, res) {
       return { id, name: String(n).slice(0, 60) };
     });
     // Don't hand back the same book dish as the last couple of creations for this meal.
-    const avoid = db.recipes.list(uid).filter((r) => r.source?.bookDish && r.meals?.includes(meal)).slice(-2).map((r) => r.source.bookDish);
+    const avoid = db.recipes.list(tid).filter((r) => r.source?.bookDish && r.meals?.includes(meal)).slice(-2).map((r) => r.source.bookDish);
     const job = tiktok.startInvent({ userId: uid, meal, items: clean, pantry: staples, people: Math.max(1, Math.min(8, +people || 2)), vegetarian: !!vegetarian, mealKcal: Math.max(0, Math.min(3000, +mealKcal || 0)), avoid });
     db.events.track(me, 'remix_create', { meal });
     db.activity.add(uid, 'remix_create');
@@ -449,7 +518,7 @@ async function handle(req, res) {
   // ---- ordering: send the list to Instacart, a Walmart cart, or the member's Kroger cart
   if (p === '/api/order/options' && req.method === 'GET') {
     return send(res, 200, { instacart: order.instacartOn(), walmart: true, kroger: { configured: order.krogerOn(), linked: !!db.storeLinks.get(uid, 'kroger') },
-      fill: Object.keys(fill.FILL_SITES), orderTerms: { accepted: me.order_terms_version === auth.ORDER_TERMS_VERSION, version: auth.ORDER_TERMS_VERSION, html: me.order_terms_version === auth.ORDER_TERMS_VERSION ? null : auth.orderTermsBody() } });
+      fill: chainsOn && features.on('fill', me) ? Object.keys(fill.FILL_SITES) : [], chains: chainsOn, canOrder: may('order'), orderTerms: { accepted: me.order_terms_version === auth.ORDER_TERMS_VERSION, version: auth.ORDER_TERMS_VERSION, html: me.order_terms_version === auth.ORDER_TERMS_VERSION ? null : auth.orderTermsBody() } });
   }
   // The ordering & cart filler terms: accepted once per version, before any ordering feature is used.
   if (p === '/api/terms/ordering' && req.method === 'POST') {
@@ -458,6 +527,7 @@ async function handle(req, res) {
     db.activity.add(uid, 'order_terms_accepted');
     return send(res, 200, { ok: true, version: auth.ORDER_TERMS_VERSION });
   }
+  if ((p.startsWith('/api/order/') || p === '/api/fill') && req.method === 'POST' && !may('order')) return noPerm('ordering groceries');
   if ((p.startsWith('/api/order/') || p === '/api/fill') && req.method === 'POST' && me.order_terms_version !== auth.ORDER_TERMS_VERSION) {
     return send(res, 428, { error: 'Accept the ordering terms first.', orderTerms: true });
   }
@@ -499,7 +569,7 @@ async function handle(req, res) {
   if (p === '/api/fill' && req.method === 'POST') {
     if (auth.limited('fill:' + uid, 40, 60 * 60e3)) return send(res, 429, { error: 'Too many in an hour. Try again later.' });
     const { site, items } = await readJson(req);
-    if (!fill.isFillSite(site)) return send(res, 400, { error: 'That store can’t be filled automatically yet.' });
+    if (!fill.isFillSite(site) || !chainsOn || !features.on('fill', me)) return send(res, 400, { error: 'That store can’t be filled automatically yet.' });
     db.activity.add(uid, 'fill_' + site);
     db.events.track(me, 'order_sent', { service: 'fill-' + site, items: Math.max(0, Math.min(200, +items || 0)) });
     return send(res, 200, { ok: true });
@@ -511,22 +581,27 @@ async function handle(req, res) {
     const day = (d) => (/^\d{4}-\d\d-\d\d$/.test(d || '') ? d : null);
     const to = day(url.searchParams.get('to')) || new Date().toISOString().slice(0, 10);
     const from = day(url.searchParams.get('from')) || new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10);
-    return send(res, 200, { meals: db.foodLog.range(uid, from, to), weights: db.weights.all(uid), spending: db.spending.all(uid), priceChanges: db.priceHistory.changes(uid) });
+    return send(res, 200, { meals: db.foodLog.range(tid, from, to), weights: db.weights.all(tid), spending: db.spending.all(tid), priceChanges: db.priceHistory.changes(tid) });
   }
   if (p === '/api/log/meal' && req.method === 'PUT') {
     const body = await readJson(req);
     const list = Array.isArray(body.entries) ? body.entries.slice(0, 40) : [body];
-    for (const e of list) db.foodLog.set(uid, e);
+    // Without "log for everyone", a Table member logs only for the person they are in the plan.
+    if (!may('logAll') && list.some((e) => !tb.person || e?.person !== tb.person)) return send(res, 403, { error: tb.person ? `You can log meals for ${tb.person} only.` : `Ask ${tb.headName} to pick who you are in the plan first.`, viewOnly: true });
+    for (const e of list) db.foodLog.set(tid, e);
     db.activity.add(uid, 'meal_logged');
     return send(res, 200, { ok: true });
   }
   if (p === '/api/log/weight' && req.method === 'PUT') {
-    db.weights.set(uid, await readJson(req));
+    const w = await readJson(req);
+    if (!may('logAll') && (!tb.person || w?.person !== tb.person)) return send(res, 403, { error: tb.person ? `You can log weight for ${tb.person} only.` : `Ask ${tb.headName} to pick who you are in the plan first.`, viewOnly: true });
+    db.weights.set(tid, w);
     db.activity.add(uid, 'weight_logged');
     return send(res, 200, { ok: true });
   }
   if (p === '/api/log/spend' && req.method === 'PUT') {
-    db.spending.set(uid, await readJson(req));
+    if (!may('plan')) return noPerm('logging spending');
+    db.spending.set(tid, await readJson(req));
     db.activity.add(uid, 'spend_logged');
     return send(res, 200, { ok: true });
   }

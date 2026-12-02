@@ -39,11 +39,11 @@ export async function priceAtStore(list, store, mode, userId) {
  * Price the same list at several stores near a ZIP (first store of each chain,
  * plus every store in your price book) so you can see which is cheapest.
  */
-export async function compareStores(list, { zip, lat, lon, mode }, userId) {
+export async function compareStores(list, { zip, lat, lon, mode, skip = [] }, userId) {
   const jobs = [];
   const all = userId ? await book.load(userId) : { stores: {} };
   for (const p of Object.values(PROVIDERS)) {
-    if (!p.available()) continue;
+    if (!p.available() || skip.includes(p.id)) continue;
     jobs.push((async () => {
       try {
         // A chain without live prices only joins the comparison once you have prices of your own there.

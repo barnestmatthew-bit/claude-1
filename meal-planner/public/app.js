@@ -9,6 +9,7 @@ import { mountOrder } from '/order.js';
 import { offerTour } from '/intro.js';
 import { mountSphere } from '/sphere.js';
 import { markChannel } from '/channel.js';
+import { applyTable, canDo, sharedTable, tableKey, tableTag, tableWelcome, tableHtml, bindTable } from '/table.js';
 import { termsHtml, bindTerms, lockDialog, signInHtml, bindSignIn, ownerLinksHtml, returnMessage } from '/members.js';
 
 hydrateIcons();
@@ -51,7 +52,7 @@ let config = { kroger: false, claude: false };
 
 // Each account keeps a copy in this browser (opens instantly, works offline) and on the
 // server (follows you to your other devices). The newer of the two wins at start-up.
-const localKey = () => `mealplanner:${me?.id || 'anon'}`;
+const localKey = () => tableKey(me); // per Table, so joining one never mixes in your own plan
 const withDefaults = (s) => ({ ...structuredClone(DEFAULT_STATE), ...(s || {}) });
 
 function loadLocal() {
@@ -64,6 +65,7 @@ function loadLocal() {
 
 let syncTimer = null;
 function save() {
+  if (!canDo(me, 'plan')) return; // view-only at a shared Table: changes stay on screen, never saved
   state._savedAt = Date.now();
   try { localStorage.setItem(localKey(), JSON.stringify(state)); } catch { /* private mode */ }
   clearTimeout(syncTimer);
@@ -77,10 +79,10 @@ async function loadState() {
   const local = loadLocal();
   let remote = null;
   try { remote = (await api('/api/state')).state; } catch { /* offline: use this device's copy */ }
-  const newest = [local, remote].filter(Boolean).sort((a, b) => (b._savedAt || 0) - (a._savedAt || 0))[0];
+  const newest = !canDo(me, 'plan') && remote ? remote : [local, remote].filter(Boolean).sort((a, b) => (b._savedAt || 0) - (a._savedAt || 0))[0];
   state = withDefaults(newest);
   if (!newest && me?.name) state.people[0].name = me.name;
-  if (newest !== remote) pushState();
+  if (newest !== remote && canDo(me, 'plan')) pushState();
   try { localStorage.setItem(localKey(), JSON.stringify(state)); } catch { /* private mode */ }
 }
 
@@ -1187,11 +1189,12 @@ let sphere = null; // the mascot in the account button (sphere.js)
 function renderAccountButton() {
   if (!me) return;
   const letter = (me.name || '?').trim()[0].toUpperCase();
-  sphere ||= mountSphere($('#account'), letter);
-  sphere.setLetter(letter);
+  if (me.features?.sphere === false) { const a = $('#account .avatar'); if (a) a.textContent = letter; } // switched off on the dashboard
+  else { sphere ||= mountSphere($('#account'), letter); sphere.setLetter(letter); }
   markChannel(me);
   const h = new Date().getHours();
   $('#greeting').textContent = `${h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'}, ${me.name.split(' ')[0]}`;
+  $('#greeting').insertAdjacentHTML('beforeend', tableTag(me));
 }
 
 async function shareOrCopy(url, title) {
@@ -1213,6 +1216,7 @@ async function openAccount() {
       <div id="invite-out"></div>
     </div>
 
+    ${tableHtml(me, state.people.map((p) => p.name)) ? `<div class="modal-section" id="table-opts">${tableHtml(me, state.people.map((p) => p.name))}</div>` : ''}
     <div class="modal-section" id="signin-opts">${signInHtml(me)}</div>
     ${me.isAdmin ? `<div class="modal-section">${ownerLinksHtml(me)}</div>` : ''}
 
@@ -1260,6 +1264,7 @@ async function openAccount() {
   $('#phone-setup').onclick = () => openPhone();
   $('#watch-tour').onclick = async () => { $('#modal').close(); if (!(await offerTour({ me, toast }))) toast('The tour video is not on this server yet.'); };
   bindSignIn($('#signin-opts'), { api, toast });
+  bindTable($('#table-opts'), { api, toast, me, people: () => state.people.map((p) => p.name), share: shareOrCopy });
   $('#ads-consent').onchange = (e) => setConsent(e.target.checked);
   if ($('#delete-me')) $('#delete-me').onclick = async () => {
     const typed = prompt('This deletes your account, plan, recipes and prices for good. Type DELETE to confirm.');
@@ -1470,6 +1475,21 @@ function renderEngine() {
   $('#engine-status').innerHTML = `<span class="a-label">Engine</span><br><b>${esc(config.engine || 'Built-in parser')}</b> · on-screen text ${config.ocr ? 'on' : 'off (install Tesseract)'}. ${tips[config.engineName] || ''}`;
 }
 
+// ------------------------------------------------------------------ shared Table: pick up the others' changes
+// Coming back to the app fetches the Table's plan; the newer copy wins (the same rule as start-up).
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden || !sharedTable(me) || !state) return;
+  let remote = null;
+  try { remote = (await api('/api/state')).state; } catch { return; }
+  if (!remote || (remote._savedAt || 0) <= (state._savedAt || 0)) return;
+  state = withDefaults(remote);
+  try { localStorage.setItem(localKey(), JSON.stringify(state)); } catch { /* private mode */ }
+  await loadRecipes().then(renderRecipes).catch(() => {});
+  renderHeadcount(); renderPeople(); renderBudget(); renderOptions(); renderStores();
+  if (state.plan) { renderPlan(); if (state.list) renderList(); }
+  toast('Updated with the latest from your Table');
+});
+
 // ------------------------------------------------------------------ boot
 
 (async function init() {
@@ -1479,6 +1499,7 @@ function renderEngine() {
     toast('Could not reach the server: ' + e.message);
     return;
   }
+  applyTable(me);
   renderAccountButton();
   await loadState();
   renderHeadcount();
@@ -1497,7 +1518,7 @@ function renderEngine() {
     pendingWelcome = `Welcome, ${me.name}! Set your targets, then tap Build my week.`;
     isNewMember = true;
   }
-  const back = returnMessage();
+  const back = returnMessage() || tableWelcome(me);
   if (back) { history.replaceState(null, '', '/'); pendingWelcome = pendingWelcome || back; }
   if (!me.termsAccepted) askTerms();
   else welcomeOrTour();

@@ -22,9 +22,10 @@
 </head>
 <body class="a-app">
   <header class="db-top">
-    <div><span class="a-label">Owner dashboard</span><h1 class="a-title1">How the app is doing</h1></div>
+    <div><span class="a-label">Owner dashboard</span><h1 class="a-title1" id="db-title">How the app is doing</h1></div>
     <div class="db-actions">
-      <div class="db-range" role="group" aria-label="Time range"><button data-weeks="4">4 weeks</button><button data-weeks="12" aria-pressed="true">12 weeks</button><button data-weeks="26">26 weeks</button></div>
+      <div class="db-range db-tabs" role="tablist" aria-label="Dashboard"><button role="tab" data-tab="overview" aria-pressed="true">Overview</button><button role="tab" data-tab="experimental" aria-pressed="false">Experimental</button></div>
+      <div class="db-range" id="db-weeks" role="group" aria-label="Time range"><button data-weeks="4">4 weeks</button><button data-weeks="12" aria-pressed="true">12 weeks</button><button data-weeks="26">26 weeks</button></div>
       <a class="db-btn" href="/setup">Email and Google setup</a>
       <a class="db-btn" href="/">Back to the app</a>
     </div>

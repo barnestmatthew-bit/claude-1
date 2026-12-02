@@ -1,5 +1,6 @@
 // Owner dashboard: app usage, ad data (opted-in members only) and groceries.
 // Aggregates only; nobody's meals, weight or spending is shown on its own.
+// The Experimental tab switches new features Off, on for the owner only ("Just me"), or on for Everyone (server/features.js).
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -14,7 +15,8 @@ const KIND = {
   sign_in: 'Signed in', signup: 'Joined', plan_built: 'Built a plan', list_built: 'Built a grocery list', list_priced: 'Priced a list at a store',
   stores_compared: 'Compared stores', tiktok_import: 'Imported a TikTok', remix_create: 'Asked the AI chef', recipe_saved: 'Saved a recipe',
   receipt_saved: 'Scanned a receipt', price_saved: 'Typed a price', meal_logged: 'Logged a meal', weight_logged: 'Logged weight',
-  spend_logged: 'Logged spending', terms_accepted: 'Accepted terms', order_terms_accepted: 'Accepted ordering terms', fill_foodlion: 'Filled a Food Lion cart', fill_aldi: 'Filled an Aldi cart', 'fill_costco-sameday': 'Filled a Costco cart', email_added: 'Added an email', google_linked: 'Connected Google', setup_saved: 'Changed setup',
+  spend_logged: 'Logged spending', table_invite: 'Invited someone to their Table', table_joined: 'Joined a Table', table_left: 'Left a Table', table_removed: 'Removed someone from their Table',
+  feature_off: 'Turned a feature off', feature_owner: 'Turned a feature on for themselves', feature_all: 'Turned a feature on for everyone', terms_accepted: 'Accepted terms', order_terms_accepted: 'Accepted ordering terms', fill_foodlion: 'Filled a Food Lion cart', fill_aldi: 'Filled an Aldi cart', 'fill_costco-sameday': 'Filled a Costco cart', email_added: 'Added an email', google_linked: 'Connected Google', setup_saved: 'Changed setup',
 };
 const EVENT = { plan_built: 'Plans built', store_used: 'Stores used', recipe_saved: 'Recipes saved', tiktok_import: 'TikTok imports', remix_create: 'AI chef requests' };
 
@@ -24,7 +26,8 @@ async function load() {
   const res = await fetch(`/api/admin/stats?weeks=${weeks}`);
   if (res.status === 401) { location.href = '/login'; return; }
   if (res.status === 403) { $('#db').innerHTML = '<p class="db-loading">Only the app owner can see this page.</p>'; return; }
-  draw(await res.json());
+  const data = await res.json();
+  if (tab === 'overview') draw(data); // the tab may have changed while this loaded
 }
 
 function draw(s) {
@@ -114,11 +117,72 @@ function hbars(items) {
     <span class="db-track"><span class="db-fill" style="width:${Math.max(2, (i.n / max) * 100).toFixed(1)}%"></span><b class="num">${i.n}</b></span></li>`).join('')}</ul>`;
 }
 
-document.querySelector('.db-range').addEventListener('click', (e) => {
+// ---- Experimental: feature switches and the staging copy
+const MODE_LABEL = { off: 'Off', owner: 'Just me', all: 'Everyone' };
+const MODE_NOTE = { off: 'Hidden from everyone.', owner: 'Only you see it. Try it in the app.', all: 'Every member sees it.' };
+let tab = location.hash === '#experimental' ? 'experimental' : 'overview';
+
+async function loadExperimental() {
+  const res = await fetch('/api/admin/features');
+  if (res.status === 401) { location.href = '/login'; return; }
+  if (res.status === 403) { $('#db').innerHTML = '<p class="db-loading">Only the app owner can see this page.</p>'; return; }
+  drawExperimental(await res.json());
+}
+
+function drawExperimental(x) {
+  const staging = x.channel === 'staging';
+  $('#db').innerHTML = `
+    <section class="pg-card db-stage">
+      <div><span class="a-label">${staging ? 'You are on the staging copy' : 'You are on the live app'}</span>
+        <h2 class="a-title3">${staging ? 'Test here before it goes live' : 'Test new pages before you push'}</h2>
+        <p class="pg-note">${staging
+          ? 'This copy has the newest work and its own accounts and data, so nothing here touches members. When it looks right, ask Claude to ship it to the live app.'
+          : 'New work lands on the staging copy first: same app, separate data. Open it to try what is coming, then ask Claude to ship it. Below, switch features that are already live on for just you before everyone sees them.'}</p></div>
+      <div class="db-actions">
+        <a class="db-btn db-btn--go" href="${esc(staging ? x.liveUrl : x.stagingUrl)}" target="_blank" rel="noopener">${staging ? 'Open the live app' : 'Open the staging copy'}</a>
+      </div>
+    </section>
+    <h2 class="db-h">Features <span class="db-sub">Just me: only your account sees it, so you can try it in the real app first</span></h2>
+    <div class="db-grid">${x.features.map((f) => `
+      <article class="pg-card db-card db-flag" data-id="${esc(f.id)}">
+        <div class="pg-title"><span class="a-title3">${esc(f.label)}</span><span class="db-tag${f.mode === 'off' ? '' : ' on'}">${esc(MODE_LABEL[f.mode])}</span></div>
+        <p class="pg-note">${esc(f.about)}</p>
+        <div class="db-range db-modes" role="group" aria-label="Who sees ${esc(f.label)}">${x.modes.map((m) => `<button data-mode="${m}" aria-pressed="${m === f.mode}">${MODE_LABEL[m]}</button>`).join('')}</div>
+        <div class="db-flag-foot"><small>${esc(MODE_NOTE[f.mode])}</small>${f.mode !== 'off' ? `<a class="db-btn" href="${esc(f.try)}" target="_blank" rel="noopener">Try it</a>` : ''}</div>
+      </article>`).join('')}</div>
+    <p class="db-foot">New features start as Just me. Members see a feature only when it is set to Everyone.</p>`;
+}
+
+$('#db').addEventListener('click', async (e) => {
+  const b = e.target.closest('.db-flag [data-mode]');
+  if (!b || b.getAttribute('aria-pressed') === 'true') return;
+  const id = b.closest('.db-flag').dataset.id;
+  b.closest('.db-modes').querySelectorAll('button').forEach((x) => { x.disabled = true; });
+  const res = await fetch('/api/admin/features', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, mode: b.dataset.mode }) });
+  if (!res.ok) { alert((await res.json().catch(() => ({}))).error || 'Could not save that.'); }
+  loadExperimental();
+});
+
+function showTab() {
+  document.querySelectorAll('.db-tabs button').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.tab === tab)));
+  $('#db-weeks').hidden = tab !== 'overview';
+  $('#db-title').textContent = tab === 'overview' ? 'How the app is doing' : 'Experimental';
+  $('#db').innerHTML = '<p class="db-loading">Loading…</p>';
+  if (tab === 'overview') load(); else loadExperimental();
+}
+document.querySelector('.db-tabs').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-tab]');
+  if (!b || b.dataset.tab === tab) return;
+  tab = b.dataset.tab;
+  history.replaceState(null, '', tab === 'overview' ? location.pathname : '#experimental');
+  showTab();
+});
+
+document.querySelector('#db-weeks').addEventListener('click', (e) => {
   const b = e.target.closest('[data-weeks]');
   if (!b) return;
   weeks = +b.dataset.weeks;
-  document.querySelectorAll('.db-range button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+  document.querySelectorAll('#db-weeks button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
   load();
 });
-load();
+showTab();

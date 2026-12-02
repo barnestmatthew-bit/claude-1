@@ -175,6 +175,11 @@ https://<your host>:8443 (port 3001, Tailscale Funnel on 8443). It lives in a se
 merges them into the live branch, pushes and restarts the live app. See the top of `scripts/staging.sh`.
 Set `CHANNEL=staging` and `COOKIE_NAME=mp_sess_staging` in the staging copy's `.env`.
 
+**Experimental tab.** The owner dashboard (`/dashboard#experimental`) links to the staging copy and has a switch for each
+new feature: *Off*, *Just me* (only the owner's account sees it, so you can try it in the real app) or *Everyone*.
+New features start as *Just me*. The switches live in `server/features.js` (sphere mascot, more stores, Fill my cart,
+shared Tables); the server checks them too, not just the screens.
+
 ## Tests
 
 ```bash
@@ -200,6 +205,7 @@ The live store websites and a real Ollama model weren't reachable from the envir
 The app has real accounts. Everyone gets their own targets, plan, saved recipes and price book; plans sync between their devices.
 
 - **Invite a friend:** account menu (your initial, top right) → *Invite a friend* → share the link. It works once, for 14 days. Your friend picks a name and is in.
+- **Shared Tables:** account menu → *Your Table* → *Invite a partner* or *Invite view only*. Everyone at a Table shares the head's week, recipe book, prices and food log. The head picks, per person, who can change the week, add recipes, order groceries and log for everyone, and which person in the plan they are. View-only members (good for kids) see the week and log their own meals. A member's own plan is kept and comes back if they leave. Changes sync when the app is opened again; the newest save wins. See `server/tables.js`.
 - **Another device:** account menu → *Create sign-in link* (one-time, 30 minutes).
 - **Owner:** the first account. Signs in with `APP_PASSWORD`, sees *Members* and can remove people.
 - **Email links and Google sign-in** turn on when their keys are in `.env` (see `.env.example`).

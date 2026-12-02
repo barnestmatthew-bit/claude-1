@@ -13,6 +13,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { users, sessions, invites, loginTokens, token, activity, settings, SETTING_KEYS } from './db.js';
 import { gmailOn, sendGmail } from './mail.js';
+import { joinFromInvite } from './tables.js';
 
 // The staging copy sets COOKIE_NAME so signing in there doesn't sign you out of the live app (cookies ignore the port).
 const cookieName = () => process.env.COOKIE_NAME || 'mp_sess';
@@ -173,12 +174,27 @@ const nameForm = (code) => `<form method="post" action="/join/${encodeURICompone
 function joinPage(code, inv, error = '') {
   const ways = [googleOn() && g(code), emailOn() && emailForm(code)].filter(Boolean);
   const from = inv.created_by ? users.get(inv.created_by)?.name : null;
-  return page('Join', `<h1>You're invited</h1><p>${from ? `${esc(from)} invited you to` : 'Join'} ${esc(APP_NAME)}: weekly meal plans, grocery lists and TikTok recipes.</p>
+  const intro = inv.table_id
+    ? `${esc(from || 'Someone')} invited you to their Table on ${esc(APP_NAME)}: you'll share their weekly plan and recipe book${inv.table_role === 'kid' ? ' (view only: see the week and log what you eat)' : ''}.`
+    : `${from ? `${esc(from)} invited you to` : 'Join'} ${esc(APP_NAME)}: weekly meal plans, grocery lists and TikTok recipes.`;
+  return page('Join', `<h1>You're invited</h1><p>${intro}</p>
 ${error ? `<div class="err">${esc(error)}</div>` : ''}
 ${ways.join('<div class="or a-label">or</div>')}
 ${ways.length ? `<details class="just-name"${error ? ' open' : ''}><summary>Continue with just a name</summary>${nameForm(code)}
 <p>You'll stay signed in on this device only. Add an email or Google from your account later to use other devices.</p></details>` : nameForm(code)}
 ${agree}${oneTap({ invite: code })}`);
+}
+
+/** For someone already signed in who opens a Table invite. */
+function joinTablePage(code, inv, me, error = '') {
+  const head = users.get(inv.table_id)?.name || 'their';
+  const kid = inv.table_role === 'kid';
+  return page('Join a Table', `<h1>Join ${esc(head)}'s Table</h1>
+<p>You'll share ${esc(head)}'s weekly plan and recipe book${kid ? ' as a view-only member: you can see the week and log what you eat' : ' as a partner: you can both change the week, add recipes and order groceries'}. ${esc(head)} can change what you can do.</p>
+<p style="font-size:13px">Signed in as ${esc(me.name)}. Your own plan and recipes stay saved, out of sight, and come back if you leave the Table.</p>
+${error ? `<div class="err">${esc(error)}</div>` : ''}
+<form method="post" action="/join/${encodeURIComponent(code)}"><button>Join the Table</button></form>
+<a class="btn" href="/" style="background:transparent;color:inherit">Not now</a>`);
 }
 
 // Plain-language privacy notice. Set PRIVACY_CONTACT (an email) and review it with a lawyer before advertising.
@@ -309,7 +325,7 @@ function googleAccount(info, invite) {
   if (!inv && !SIGNUP_OPEN) return { error: 'No account for that Google login yet. Ask a member for an invite link.' };
   user = users.create({ name: info.given_name || info.name || 'Friend', email: info.email_verified ? info.email : null, googleSub: info.sub, invitedBy: inv?.created_by || null });
   activity.add(user.id, 'signup');
-  if (inv) invites.use(inv.code_hash);
+  if (inv) { invites.use(inv.code_hash); if (inv.table_id && !joinFromInvite(user, inv)) activity.add(user.id, 'table_joined'); }
   return { user, isNew: true };
 }
 
@@ -376,10 +392,19 @@ export async function handleAuth(req, res, url, { send, readBody }) {
     const code = join[1];
     const inv = invites.valid(code);
     if (!inv) { send(res, 410, page('Invite', '<h1>Invite expired</h1><p>This invite link has been used or has expired. Ask for a new one.</p><a class="btn" href="/login">Sign in</a>'), HTML); return true; }
+    const me = currentUser(req, res);
     if (req.method === 'GET') {
-      const me = currentUser(req, res);
+      if (me && inv.table_id) { send(res, 200, joinTablePage(code, inv, me), HTML); return true; } // a member joining someone's Table
       if (me) { redirect(res, '/'); return true; } // already a member
       send(res, 200, joinPage(code, inv), HTML); return true;
+    }
+    if (req.method === 'POST' && me) {
+      if (!inv.table_id) { redirect(res, '/'); return true; }
+      const err = joinFromInvite(me, inv);
+      if (err) { send(res, 409, joinTablePage(code, inv, me, err), HTML); return true; }
+      invites.use(inv.code_hash);
+      activity.add(me.id, 'table_joined');
+      redirect(res, '/?table=joined'); return true;
     }
     if (req.method === 'POST') {
       if (limited('join:' + ip(req), 10, 60 * 60e3)) { send(res, 429, joinPage(code, inv, 'Too many tries. Wait a bit.'), HTML); return true; }
@@ -388,6 +413,7 @@ export async function handleAuth(req, res, url, { send, readBody }) {
       const user = users.create({ name, invitedBy: inv.created_by });
       activity.add(user.id, 'signup');
       invites.use(inv.code_hash);
+      if (inv.table_id && !joinFromInvite(user, inv)) activity.add(user.id, 'table_joined');
       startSession(req, res, user, '/?welcome=1'); return true;
     }
   }
@@ -409,7 +435,7 @@ export async function handleAuth(req, res, url, { send, readBody }) {
       if (!inv && !SIGNUP_OPEN) { send(res, 403, loginPage({ error: 'No account for that email. Ask a member for an invite link.' }), HTML); return true; }
       user = users.create({ name: row.email.split('@')[0], email: row.email, invitedBy: inv?.created_by || null });
       activity.add(user.id, 'signup');
-      if (inv) invites.use(inv.code_hash);
+      if (inv) { invites.use(inv.code_hash); if (inv.table_id && !joinFromInvite(user, inv)) activity.add(user.id, 'table_joined'); }
     }
     startSession(req, res, user); return true;
   }

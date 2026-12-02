@@ -33,7 +33,8 @@ export function mountOrder(el, ctx) {
 
   function draw() {
     const s = ctx.state();
-    if (!s.list || !opts) { el.innerHTML = ''; return; }
+    // Hidden for Table members the head hasn't let order (server/tables.js).
+    if (!s.list || !opts || opts.canOrder === false) { el.innerHTML = ''; return; }
     const items = remaining();
     const wm = items.filter((i) => walmartId(i.product)).length;
     const kr = items.filter((i) => krogerUpc(i.product)).length;
@@ -53,7 +54,7 @@ export function mountOrder(el, ctx) {
           !opts.kroger.linked ? '<a class="od-btn" href="/auth/kroger">Connect Kroger</a>'
             : `<span class="od-kr"><span class="od-seg" role="group" aria-label="Pickup or delivery"><button data-mod="PICKUP" aria-pressed="${modality === 'PICKUP'}">Pickup</button><button data-mod="DELIVERY" aria-pressed="${modality === 'DELIVERY'}">Delivery</button></span>
                <button class="od-btn" data-order="kroger" ${kr ? '' : 'disabled'}>Send to Kroger</button></span>`, !opts.kroger.linked || kr > 0) : ''}
-        ${shopAt(items)}
+        ${opts.chains === false ? '' : shopAt(items)}
         <p class="od-note" id="od-note" role="status"></p>
       </section>`;
   }

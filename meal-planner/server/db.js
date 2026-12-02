@@ -146,6 +146,14 @@ db.exec(`
     linked_at INTEGER NOT NULL,
     PRIMARY KEY (user_id, provider)
   );
+  CREATE TABLE IF NOT EXISTS table_members (      -- shared "Tables": a member uses the head's plan, recipes and logs
+    user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    table_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, -- the head's user id
+    role TEXT NOT NULL,                          -- partner | kid
+    perms TEXT NOT NULL,                         -- JSON: {plan, recipes, order, logAll}
+    person TEXT,                                 -- which person in the plan they are
+    joined_at INTEGER NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS settings (           -- server settings saved from the owner's setup page (sign-in keys)
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL,
@@ -160,6 +168,9 @@ if (!userCols.includes('ads_consent_at')) db.exec('ALTER TABLE users ADD COLUMN 
 if (!userCols.includes('terms_version')) db.exec('ALTER TABLE users ADD COLUMN terms_version TEXT');       // which Terms they accepted
 if (!userCols.includes('terms_at')) db.exec('ALTER TABLE users ADD COLUMN terms_at INTEGER');
 if (!userCols.includes('order_terms_version')) db.exec('ALTER TABLE users ADD COLUMN order_terms_version TEXT'); // the separate ordering & cart filler terms
+const inviteCols = db.prepare('PRAGMA table_info(invites)').all().map((c) => c.name);
+if (!inviteCols.includes('table_id')) db.exec('ALTER TABLE invites ADD COLUMN table_id TEXT');     // a Table invite: joins this head's Table
+if (!inviteCols.includes('table_role')) db.exec('ALTER TABLE invites ADD COLUMN table_role TEXT');
 if (!userCols.includes('order_terms_at')) db.exec('ALTER TABLE users ADD COLUMN order_terms_at INTEGER');
 
 export const now = () => Date.now();
@@ -212,10 +223,10 @@ export const sessions = {
 
 // ------------------------------------------------------------------ invites
 export const invites = {
-  create({ createdBy, note = '', maxUses = 1, days = 14 }) {
+  create({ createdBy, note = '', maxUses = 1, days = 14, tableId = null, tableRole = null }) {
     const code = token(12);
-    db.prepare('INSERT INTO invites (code_hash, code_hint, created_by, note, max_uses, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .run(hash(code), code.slice(0, 4), createdBy, String(note).slice(0, 80), Math.max(1, Math.min(+maxUses || 1, 100)), now() + days * 864e5, now());
+    db.prepare('INSERT INTO invites (code_hash, code_hint, created_by, note, max_uses, expires_at, created_at, table_id, table_role) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(hash(code), code.slice(0, 4), createdBy, String(note).slice(0, 80), Math.max(1, Math.min(+maxUses || 1, 100)), now() + days * 864e5, now(), tableId, tableRole);
     return code;
   },
   /** The invite if it can still be used, else null. */
@@ -229,8 +240,36 @@ export const invites = {
     return row && !row.revoked && row.uses < row.max_uses && row.expires_at > now() ? row : null;
   },
   use(codeHash) { db.prepare('UPDATE invites SET uses = uses + 1 WHERE code_hash = ?').run(codeHash); },
-  list: (createdBy) => db.prepare('SELECT code_hash AS id, code_hint, note, max_uses, uses, expires_at, created_at, revoked FROM invites WHERE created_by = ? ORDER BY created_at DESC LIMIT 50').all(createdBy),
+  list: (createdBy) => db.prepare('SELECT code_hash AS id, code_hint, note, max_uses, uses, expires_at, created_at, revoked, table_role FROM invites WHERE created_by = ? ORDER BY created_at DESC LIMIT 50').all(createdBy),
   revoke: (id, createdBy) => db.prepare('UPDATE invites SET revoked = 1 WHERE code_hash = ? AND created_by = ?').run(id, createdBy),
+};
+
+// ------------------------------------------------------------------ shared Tables
+// A Table is a head account plus its members. Members read and write the head's plan, recipes, prices and logs
+// (server/index.js swaps in the head's id), within the permissions the head gives them. Their own account data
+// stays put, untouched, and comes back if they leave.
+const memberRow = (r) => r && { ...r, perms: JSON.parse(r.perms || '{}') };
+export const tables = {
+  membership: (userId) => memberRow(db.prepare('SELECT * FROM table_members WHERE user_id = ?').get(userId)),
+  members: (tableId) => db.prepare('SELECT m.*, u.name, u.last_seen FROM table_members m JOIN users u ON u.id = m.user_id WHERE m.table_id = ? ORDER BY m.joined_at').all(tableId).map(memberRow),
+  join(userId, tableId, role, perms, person = null) {
+    db.prepare('INSERT INTO table_members (user_id, table_id, role, perms, person, joined_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET table_id = excluded.table_id, role = excluded.role, perms = excluded.perms, person = excluded.person, joined_at = excluded.joined_at')
+      .run(userId, tableId, role, JSON.stringify(perms), person, now());
+  },
+  update(userId, tableId, { role, perms, person }) {
+    const m = tables.membership(userId);
+    if (!m || m.table_id !== tableId) return null;
+    db.prepare('UPDATE table_members SET role = ?, perms = ?, person = ? WHERE user_id = ?')
+      .run(role ?? m.role, JSON.stringify(perms ?? m.perms), person === undefined ? m.person : person, userId);
+    return tables.membership(userId);
+  },
+  leave: (userId) => db.prepare('DELETE FROM table_members WHERE user_id = ?').run(userId),
+};
+
+// ------------------------------------------------------------------ feature switches (owner dashboard, Experimental)
+export const flags = {
+  get: (name) => db.prepare('SELECT value FROM settings WHERE key = ?').get('flag:' + name)?.value ?? null,
+  set: (name, value) => db.prepare('INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at').run('flag:' + name, String(value), now()),
 };
 
 // ------------------------------------------------------------------ email sign-in links
@@ -496,6 +535,7 @@ export function exportUser(userId) {
     spending: spending.all(userId),
     priceHistory: priceHistory.all(userId),
     activity: activity.forUser(userId),
+    table: (() => { const m = tables.membership(userId); return m ? { headName: users.get(m.table_id)?.name, role: m.role, person: m.person, joinedAt: new Date(m.joined_at).toISOString() } : null; })(),
     storeAccounts: db.prepare('SELECT provider, linked_at FROM store_links WHERE user_id = ?').all(userId), // which stores are connected (never the tokens)
   };
 }

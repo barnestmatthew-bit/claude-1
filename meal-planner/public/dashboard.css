@@ -33,6 +33,19 @@ main { max-width: 1180px; margin: 0 auto; padding: 14px var(--screen-pad) 60px; 
 .db-scroll { overflow-x: auto; }
 .db-tag { font: 600 10px var(--font-mono); letter-spacing: .1em; text-transform: uppercase; padding: 3px 6px; border-radius: var(--r-pill); border: 1px solid var(--c-border); color: var(--c-muted); }
 .db-foot { color: var(--c-muted); font-size: var(--fs-caption); }
+/* Experimental tab */
+.db-range[hidden] { display: none; }
+.db-stage { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 14px; }
+.db-stage > div:first-child { display: grid; gap: 4px; max-width: 640px; }
+.db-stage h2 { margin: 0; }
+.db-btn--go { background: var(--c-inverse); color: var(--c-on-inverse); }
+.db-flag { display: grid; gap: 10px; }
+.db-flag .pg-title { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.db-tag.on { color: var(--c-text); border-color: var(--c-accent); background: color-mix(in srgb, var(--c-accent) 14%, transparent); }
+.db-modes { justify-self: start; }
+.db-modes button:disabled { opacity: .5; }
+.db-flag-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: var(--size-tap); }
+.db-flag-foot small { color: var(--c-muted); font-size: var(--fs-caption); }
 @media (max-width: 700px) {
   .db-hero { grid-template-columns: 1fr; }
   .db-grid { grid-template-columns: 1fr; }

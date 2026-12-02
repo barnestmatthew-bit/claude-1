@@ -18,6 +18,7 @@ import { mountOrder } from '/order.js';
 import { offerTour } from '/intro.js';
 import { mountSphere } from '/sphere.js';
 import { markChannel } from '/channel.js';
+import { applyTable, canDo, sharedTable, tableKey, tableTag, tableWelcome, tableHtml, bindTable } from '/table.js';
 import { termsHtml, bindTerms, lockDialog, signInHtml, bindSignIn, ownerLinksHtml, returnMessage } from '/members.js';
 
 hydrateIcons();
@@ -54,7 +55,7 @@ const cap = (s) => s[0].toUpperCase() + s.slice(1);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const ui = () => window.AtlasUI;
 
-const localKey = () => `mealplanner:${me?.id || 'anon'}`;
+const localKey = () => tableKey(me); // per Table, so joining one never mixes in your own plan
 const withDefaults = (s) => ({ ...structuredClone(DEFAULT_STATE), ...(s || {}) });
 
 async function api(path, opts = {}) {
@@ -67,6 +68,7 @@ async function api(path, opts = {}) {
 
 let syncTimer = null;
 function save() {
+  if (!canDo(me, 'plan')) return; // view-only at a shared Table: changes stay on screen, never saved
   state._savedAt = Date.now();
   try { localStorage.setItem(localKey(), JSON.stringify(state)); } catch { /* private mode */ }
   clearTimeout(syncTimer);
@@ -77,10 +79,10 @@ async function loadState() {
   try { local = JSON.parse(localStorage.getItem(localKey()) || 'null'); } catch { /* ignore */ }
   let remote = null;
   try { remote = (await api('/api/state')).state; } catch { /* offline */ }
-  const newest = [local, remote].filter(Boolean).sort((a, b) => (b._savedAt || 0) - (a._savedAt || 0))[0];
+  const newest = !canDo(me, 'plan') && remote ? remote : [local, remote].filter(Boolean).sort((a, b) => (b._savedAt || 0) - (a._savedAt || 0))[0];
   state = withDefaults(newest);
   if (!newest && me?.name) state.people[0].name = me.name;
-  if (newest && newest !== remote) api('/api/state', { method: 'PUT', body: JSON.stringify({ state }) }).catch(() => {});
+  if (newest && newest !== remote && canDo(me, 'plan')) api('/api/state', { method: 'PUT', body: JSON.stringify({ state }) }).catch(() => {});
 }
 
 function toast(msg) {
@@ -126,6 +128,7 @@ let station = 'pass';
 
 function go(name) {
   if (!STATIONS.includes(name)) name = 'pass';
+  if ((name === 'desk' && !canDo(me, 'plan')) || (name === 'printer' && !canDo(me, 'recipes'))) name = 'pass'; // not theirs to change
   station = name;
   $$('.stations [data-station]').forEach((b) => (b.dataset.station === name ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
   $$('.station').forEach((s) => s.classList.toggle('on', s.id === `st-${name}`));
@@ -1078,6 +1081,7 @@ async function shareOrCopy(url, title) {
 async function openAccount() {
   const body = sheet(`
     ${sheetHead(`${me.isAdmin ? 'Owner' : 'Member'}${me.email ? ' · ' + esc(me.email) : ''}`, esc(me.name))}
+    ${tableHtml(me, state.people.map((p) => p.name)) ? `<div id="a-table">${tableHtml(me, state.people.map((p) => p.name))}</div>` : ''}
     <h3 class="menu-h">Invite a friend</h3>
     <p class="muted small">A link for one person to make their own account, with their own plan and recipes. Works for 14 days.</p>
     <button class="btn primary wide" id="a-invite">Create invite link</button><div id="a-invite-out"></div>
@@ -1096,6 +1100,7 @@ async function openAccount() {
     <form method="post" action="/logout"><button class="btn danger wide">Sign out</button></form>`);
   const linkBox = (url, note) => `<div class="row-btns"><input readonly value="${esc(url)}" onclick="this.select()" aria-label="Link"><button class="btn primary" data-share="${esc(url)}">Share</button></div><p class="muted small">${note}</p>`;
   bindSignIn($('#a-signin-opts'), { api, toast });
+  bindTable($('#a-table'), { api, toast, me, people: () => state.people.map((p) => p.name), share: shareOrCopy });
   body.onclick = async (e) => {
     const t = e.target.closest('button');
     if (!t) return;
@@ -1204,12 +1209,27 @@ $('#look-btn').addEventListener('click', openLook);
 let sphere = null; // the mascot in the account button (sphere.js)
 function drawMe() {
   const letter = (me.name || '?').trim()[0].toUpperCase();
-  sphere ||= mountSphere($('#me-btn'), letter);
-  sphere.setLetter(letter);
+  if (me.features?.sphere === false) $('#me-btn').textContent = letter; // switched off on the dashboard
+  else { sphere ||= mountSphere($('#me-btn'), letter); sphere.setLetter(letter); }
   markChannel(me);
   const h = new Date().getHours();
   $('#service-line').textContent = `${h < 11 ? 'Breakfast' : h < 15 ? 'Lunch' : h < 17 ? 'Afternoon' : 'Dinner'} service · ${me.name.split(' ')[0]}`;
+  $('#service-line').insertAdjacentHTML('beforeend', tableTag(me));
 }
+
+// ================================================================== shared Table: pick up the others' changes
+// Coming back to the app fetches the Table's plan; the newer copy wins (the same rule as start-up).
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden || !sharedTable(me) || !state) return;
+  let remote = null;
+  try { remote = (await api('/api/state')).state; } catch { return; }
+  if (!remote || (remote._savedAt || 0) <= (state._savedAt || 0)) return;
+  state = withDefaults(remote);
+  try { localStorage.setItem(localKey(), JSON.stringify(state)); } catch { /* private mode */ }
+  await loadRecipes().catch(() => {});
+  render();
+  toast('Updated with the latest from your Table');
+});
 
 // ================================================================== boot
 
@@ -1217,12 +1237,13 @@ if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWor
 
 (async function init() {
   try { me = await api('/api/me'); } catch (e) { toast('Could not reach the kitchen: ' + e.message); return; }
+  applyTable(me);
   drawMe();
   await loadState();
   try { [config] = await Promise.all([api('/api/config'), loadRecipes(), loadBook()]); } catch (e) { toast('Could not reach the kitchen: ' + e.message); return; }
   const params = new URLSearchParams(location.search);
   if (params.get('welcome')) { pendingWelcome = `Welcome to the kitchen, ${me.name}! Set your targets at the desk, then fire the week.`; isNewMember = true; }
-  const back = returnMessage();
+  const back = returnMessage() || tableWelcome(me);
   if (back) pendingWelcome = pendingWelcome || back;
   if (!me.termsAccepted) askTerms();
   else welcomeOrTour();
