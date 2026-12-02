@@ -325,6 +325,10 @@ export async function handleAuth(req, res, url, { send, readBody }) {
         const v = (f.get(k) || '').trim();
         if (v && !(process.env[k] && !settings.get(k)) && !(k === 'INSTACART_ENV' && !['production', 'development'].includes(v))) settings.set(k, v); // blank = keep; values from .env stay put
       }
+      if (process.env.GOOGLE_CLIENT_SECRET && process.env.GOOGLE_CLIENT_SECRET === process.env.GOOGLE_CLIENT_ID) {
+        settings.set('GOOGLE_CLIENT_SECRET', '');
+        send(res, 200, setupPage(req, { error: 'That is the Client ID, not the secret. The Client secret starts with GOCSPX-. In Google Cloud → Clients → Meal Planner web, add a secret and paste it here.' }), HTML); return true;
+      }
       if (process.env.GMAIL_USER && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(process.env.GMAIL_USER)) { settings.set('GMAIL_USER', ''); send(res, 200, setupPage(req, { error: 'That Gmail address does not look right.' }), HTML); return true; }
       activity.add(me.id, 'setup_saved');
       send(res, 200, setupPage(req, { notice: `Saved. Email links are ${gmailOn() ? 'on' : 'off'}, Google sign-in is ${googleOn() ? 'on' : 'off'}.` }), HTML); return true;
