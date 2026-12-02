@@ -33,6 +33,9 @@ main { max-width: 1180px; margin: 0 auto; padding: 14px var(--screen-pad) 60px; 
 .db-scroll { overflow-x: auto; }
 .db-tag { font: 600 10px var(--font-mono); letter-spacing: .1em; text-transform: uppercase; padding: 3px 6px; border-radius: var(--r-pill); border: 1px solid var(--c-border); color: var(--c-muted); }
 .db-foot { color: var(--c-muted); font-size: var(--fs-caption); }
+/* Overview | Experimental, pinned top right */
+.db-head { flex: 1 0 100%; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.db-top h1#db-title { margin: 0; }
 /* Experimental tab */
 .db-range[hidden] { display: none; }
 .db-stage { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 14px; }
