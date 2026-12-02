@@ -6,6 +6,7 @@ import { INGREDIENTS } from '/lib/ingredients.js';
 import { icon, hydrateIcons } from '/icons.js';
 import { mountProgress } from '/progress.js';
 import { mountOrder } from '/order.js';
+import { offerTour } from '/intro.js';
 import { termsHtml, bindTerms, lockDialog, signInHtml, bindSignIn, ownerLinksHtml, returnMessage } from '/members.js';
 
 hydrateIcons();
@@ -1170,7 +1171,7 @@ async function openAccount() {
 
     <div class="modal-section">
       <div><span class="a-title3">Use on another device</span><p class="a-small a-muted">A one-time link that signs this account in on another phone or computer, good for 30 minutes.</p></div>
-      <div class="fields"><button class="a-btn a-btn--soft" id="mk-signin">Create sign-in link</button> <button class="a-btn a-btn--ghost" id="phone-setup">${icon('phone')}Phone setup and TikTok sharing</button></div>
+      <div class="fields"><button class="a-btn a-btn--soft" id="mk-signin">Create sign-in link</button> <button class="a-btn a-btn--ghost" id="phone-setup">${icon('phone')}Phone setup and TikTok sharing</button> <button class="a-btn a-btn--ghost" id="watch-tour">${icon('video')}Watch the tour</button></div>
       <div id="signin-out"></div>
     </div>
 
@@ -1210,6 +1211,7 @@ async function openAccount() {
     if (b) shareOrCopy(b.dataset.share, 'Meal Planner');
   });
   $('#phone-setup').onclick = () => openPhone();
+  $('#watch-tour').onclick = async () => { $('#modal').close(); if (!(await offerTour({ me, toast }))) toast('The tour video is not on this server yet.'); };
   bindSignIn($('#signin-opts'), { api, toast });
   $('#ads-consent').onchange = (e) => setConsent(e.target.checked);
   if ($('#delete-me')) $('#delete-me').onclick = async () => {
@@ -1365,11 +1367,18 @@ function askTerms() {
   bindTerms($('#modal-body'), { api, toast, onDone: (ads) => {
     me.termsAccepted = true; me.adsConsent = ads;
     unlock(); $('#modal').classList.remove('locked'); $('#modal').close();
-    if (pendingWelcome) { toast(pendingWelcome); pendingWelcome = null; }
+    welcomeOrTour();
   } });
 }
 
 let pendingWelcome = null;
+let isNewMember = false;
+/** New members get the tour (once); everyone else just gets any pending message. */
+async function welcomeOrTour() {
+  const msg = pendingWelcome; pendingWelcome = null;
+  if (isNewMember && await offerTour({ me, toast, auto: true })) return;
+  if (msg) toast(msg);
+}
 
 // Links shared from TikTok (Android share sheet / iPhone Shortcut) arrive as /?import=…
 function handleSharedLink() {
@@ -1439,11 +1448,12 @@ function renderEngine() {
   if (new URLSearchParams(location.search).get('welcome')) {
     history.replaceState(null, '', '/');
     pendingWelcome = `Welcome, ${me.name}! Set your targets, then tap Build my week.`;
+    isNewMember = true;
   }
   const back = returnMessage();
   if (back) { history.replaceState(null, '', '/'); pendingWelcome = pendingWelcome || back; }
   if (!me.termsAccepted) askTerms();
-  else if (pendingWelcome) { toast(pendingWelcome); pendingWelcome = null; }
+  else welcomeOrTour();
   if (location.hash === '#progress') showTab('progress');
   renderStores();
   renderEngine();

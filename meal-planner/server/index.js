@@ -6,9 +6,9 @@
 // (see .env.example).
 
 import http from 'node:http';
-import { readFile, writeFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir, networkInterfaces, hostname } from 'node:os';
-import { existsSync } from 'node:fs';
+import { existsSync, createReadStream } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -63,7 +63,7 @@ function validRecipe(r) {
 
 // ------------------------------------------------------------------ http helpers
 
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
+const TYPES = { '.mp4': 'video/mp4', '.jpg': 'image/jpeg', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
 
 function send(res, status, body, type = 'application/json') {
   res.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store' });
@@ -86,6 +86,30 @@ function readBody(req, limit) {
 async function readJson(req) {
   const buf = await readBody(req, MAX_JSON);
   try { return JSON.parse(buf.toString('utf8') || '{}'); } catch { throw Object.assign(new Error('Invalid JSON'), { status: 400 }); }
+}
+
+/** Big media (the tour video): streamed with Range support, which iPhones need to play video. */
+async function serveMedia(req, res, urlPath) {
+  const base = path.join(ROOT, 'public', 'media');
+  const file = path.normalize(path.join(ROOT, 'public', urlPath));
+  if (!file.startsWith(base + path.sep)) return send(res, 403, { error: 'Forbidden' });
+  let size;
+  try { size = (await stat(file)).size; } catch { return send(res, 404, { error: 'Not found' }); }
+  const type = TYPES[path.extname(file)] || 'application/octet-stream';
+  const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+  const head = { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Cache-Control': 'private, max-age=86400' };
+  if (!m || (m[1] === '' && m[2] === '')) {
+    res.writeHead(200, { ...head, 'Content-Length': size });
+    if (req.method === 'HEAD') return res.end();
+    return createReadStream(file).pipe(res);
+  }
+  let start = m[1] === '' ? size - +m[2] : +m[1];
+  let end = m[1] === '' || m[2] === '' ? size - 1 : Math.min(+m[2], size - 1);
+  if (start < 0) start = 0;
+  if (start > end || start >= size) { res.writeHead(416, { 'Content-Range': `bytes */${size}` }); return res.end(); }
+  res.writeHead(206, { ...head, 'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': end - start + 1 });
+  if (req.method === 'HEAD') return res.end();
+  createReadStream(file, { start, end }).pipe(res);
 }
 
 async function serveStatic(res, urlPath) {
@@ -172,6 +196,7 @@ async function handle(req, res) {
     return res.end();
   }
 
+  if (p.startsWith('/media/')) return serveMedia(req, res, p);
   if (!p.startsWith('/api/')) return serveStatic(res, p);
 
   if (p === '/api/phone' && req.method === 'GET') {

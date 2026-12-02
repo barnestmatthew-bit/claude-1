@@ -1,8 +1,8 @@
 // Service worker: lets the app open instantly and show your last plan and
 // grocery list even when your phone can't reach the computer (e.g. in the store).
 // Only runs over HTTPS (e.g. through Tailscale) or on localhost.
-const CACHE = 'meal-planner-v8';
-const SHELL = ['/', '/app.js', '/styles.css', '/icons.js', '/atlas/tokens.css', '/atlas/atlas-ui.css', '/atlas/atlas-ui.js', '/designs/signal.css', '/designs/panel.css', '/designs/poster.css', '/designs/console.css', '/pass', '/pass.js', '/pass.css', '/progress.js', '/progress.css', '/members.js', '/order.js', '/manifest.webmanifest', '/lib/planner.js', '/lib/ingredients.js', '/icons/icon-192.png'];
+const CACHE = 'meal-planner-v9';
+const SHELL = ['/', '/app.js', '/styles.css', '/icons.js', '/atlas/tokens.css', '/atlas/atlas-ui.css', '/atlas/atlas-ui.js', '/designs/signal.css', '/designs/panel.css', '/designs/poster.css', '/designs/console.css', '/pass', '/pass.js', '/pass.css', '/progress.js', '/progress.css', '/members.js', '/order.js', '/intro.js', '/manifest.webmanifest', '/lib/planner.js', '/lib/ingredients.js', '/icons/icon-192.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -12,7 +12,7 @@ self.addEventListener('activate', (e) => {
 });
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
-  if (e.request.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/api/') || url.pathname === '/share') return;
+  if (e.request.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/media/') || url.pathname === '/share') return;
   // Network first so updates show up; fall back to the cached copy when offline.
   e.respondWith(
     fetch(e.request).then((res) => {

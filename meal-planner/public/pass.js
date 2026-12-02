@@ -15,6 +15,7 @@ import { INGREDIENTS } from '/lib/ingredients.js';
 import { icon, hydrateIcons } from '/icons.js';
 import { mountProgress } from '/progress.js';
 import { mountOrder } from '/order.js';
+import { offerTour } from '/intro.js';
 import { termsHtml, bindTerms, lockDialog, signInHtml, bindSignIn, ownerLinksHtml, returnMessage } from '/members.js';
 
 hydrateIcons();
@@ -1077,7 +1078,7 @@ async function openAccount() {
     ${me.isAdmin ? ownerLinksHtml(me) : ''}
     <h3 class="menu-h">Use on another device</h3>
     <p class="muted small">A one-time sign-in link, good for 30 minutes.</p>
-    <div class="row-btns"><button class="btn" id="a-signin">Create sign-in link</button><button class="btn" id="a-phone">${icon('phone')}Phone setup</button></div><div id="a-signin-out"></div>
+    <div class="row-btns"><button class="btn" id="a-signin">Create sign-in link</button><button class="btn" id="a-phone">${icon('phone')}Phone setup</button><button class="btn" id="a-tour">${icon('video')}Watch the tour</button></div><div id="a-signin-out"></div>
     <h3 class="menu-h">Your name</h3>
     <div class="row-btns"><input id="a-name" value="${esc(me.name)}" maxlength="60" aria-label="Your name"><button class="btn" id="a-name-save">Save</button></div>
     <h3 class="menu-h">Privacy</h3>
@@ -1096,6 +1097,7 @@ async function openAccount() {
       if (t.id === 'a-invite') { const r = await api('/api/invites', { method: 'POST', body: '{}' }); $('#a-invite-out').innerHTML = linkBox(r.url, `Works once, for ${r.days} days.`); }
       if (t.id === 'a-signin') { const r = await api('/api/signin-link', { method: 'POST', body: '{}' }); $('#a-signin-out').innerHTML = linkBox(r.url, `Works once, for ${r.minutes} minutes. Don't send it to anyone else.`); }
       if (t.id === 'a-phone') openPhone();
+      if (t.id === 'a-tour') { closeSheet(); if (!(await offerTour({ me, toast }))) toast('The tour video is not on this server yet.'); }
       if (t.id === 'a-name-save') { const name = $('#a-name').value.trim(); if (!name) return; await api('/api/me', { method: 'PATCH', body: JSON.stringify({ name }) }); me.name = name; drawMe(); toast('Saved'); }
       if (t.id === 'a-ads') { const on = t.getAttribute('aria-pressed') !== 'true'; await setConsent(on); t.setAttribute('aria-pressed', String(on)); }
       if (t.id === 'a-delete') {
@@ -1136,10 +1138,16 @@ function askTerms() {
   bindTerms($('#sheet-body'), { api, toast, onDone: (ads) => {
     me.termsAccepted = true; me.adsConsent = ads;
     unlock(); d.classList.remove('locked'); closeSheet();
-    if (pendingWelcome) { toast(pendingWelcome); pendingWelcome = null; }
+    welcomeOrTour();
   } });
 }
 let pendingWelcome = null;
+let isNewMember = false;
+async function welcomeOrTour() {
+  const msg = pendingWelcome; pendingWelcome = null;
+  if (isNewMember && await offerTour({ me, toast, auto: true })) return;
+  if (msg) toast(msg);
+}
 
 async function openPhone() {
   let info;
@@ -1202,11 +1210,11 @@ if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWor
   await loadState();
   try { [config] = await Promise.all([api('/api/config'), loadRecipes(), loadBook()]); } catch (e) { toast('Could not reach the kitchen: ' + e.message); return; }
   const params = new URLSearchParams(location.search);
-  if (params.get('welcome')) pendingWelcome = `Welcome to the kitchen, ${me.name}! Set your targets at the desk, then fire the week.`;
+  if (params.get('welcome')) { pendingWelcome = `Welcome to the kitchen, ${me.name}! Set your targets at the desk, then fire the week.`; isNewMember = true; }
   const back = returnMessage();
   if (back) pendingWelcome = pendingWelcome || back;
   if (!me.termsAccepted) askTerms();
-  else if (pendingWelcome) { toast(pendingWelcome); pendingWelcome = null; }
+  else welcomeOrTour();
   // TikToks shared from the phone arrive as ?import=…
   const shared = params.get('import');
   const start = (location.hash || '').slice(1);
