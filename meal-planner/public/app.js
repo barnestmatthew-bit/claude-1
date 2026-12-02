@@ -7,6 +7,8 @@ import { icon, hydrateIcons } from '/icons.js';
 import { mountProgress } from '/progress.js';
 import { mountOrder } from '/order.js';
 import { offerTour } from '/intro.js';
+import { mountSphere } from '/sphere.js';
+import { markChannel } from '/channel.js';
 import { termsHtml, bindTerms, lockDialog, signInHtml, bindSignIn, ownerLinksHtml, returnMessage } from '/members.js';
 
 hydrateIcons();
@@ -1176,9 +1178,13 @@ $('#share-help').addEventListener('click', (e) => { e.preventDefault(); openPhon
 
 // ------------------------------------------------------------------ account
 
+let sphere = null; // the mascot in the account button (sphere.js)
 function renderAccountButton() {
   if (!me) return;
-  $('#account .avatar').textContent = (me.name || '?').trim()[0].toUpperCase();
+  const letter = (me.name || '?').trim()[0].toUpperCase();
+  sphere ||= mountSphere($('#account'), letter);
+  sphere.setLetter(letter);
+  markChannel(me);
   const h = new Date().getHours();
   $('#greeting').textContent = `${h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'}, ${me.name.split(' ')[0]}`;
 }

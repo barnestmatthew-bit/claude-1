@@ -14,7 +14,8 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { users, sessions, invites, loginTokens, token, activity, settings, SETTING_KEYS } from './db.js';
 import { gmailOn, sendGmail } from './mail.js';
 
-const COOKIE = 'mp_sess';
+// The staging copy sets COOKIE_NAME so signing in there doesn't sign you out of the live app (cookies ignore the port).
+const cookieName = () => process.env.COOKIE_NAME || 'mp_sess';
 const PASSWORD = process.env.APP_PASSWORD || '';
 const SIGNUP_OPEN = process.env.SIGNUP === 'open';
 const APP_NAME = process.env.APP_NAME || 'Meal Planner';
@@ -56,7 +57,7 @@ function redirect(res, to) { res.writeHead(303, { Location: to }); res.end(); }
 function createSession(req, res, user) {
   const s = sessions.create(user.id, req.headers['user-agent']);
   activity.add(user.id, 'sign_in');
-  setCookie(res, req, COOKIE, s.token, s.maxAge);
+  setCookie(res, req, cookieName(), s.token, s.maxAge);
   setCookie(res, req, 'mp_auth', '', 0); // drop the old single-password cookie
   users.update(user.id, { last_seen: Date.now() });
 }
@@ -85,14 +86,14 @@ const legacyToken = () => createHmac('sha256', PASSWORD).update('meal-planner-au
 /** The signed-in user for this request, or null. Upgrades the old password cookie to an owner session. */
 export function currentUser(req, res) {
   const c = cookies(req);
-  const u = sessions.user(c[COOKIE]);
+  const u = sessions.user(c[cookieName()]);
   if (u) return u;
   if (PASSWORD && c.mp_auth && /^[a-f0-9]{64}$/.test(c.mp_auth)) {
     const a = Buffer.from(c.mp_auth); const b = Buffer.from(legacyToken());
     const owner = users.admin();
     if (owner && a.length === b.length && timingSafeEqual(a, b)) {
       const s = sessions.create(owner.id, req.headers['user-agent']);
-      setCookie(res, req, COOKIE, s.token, s.maxAge);
+      setCookie(res, req, cookieName(), s.token, s.maxAge);
       return owner;
     }
   }
@@ -347,8 +348,8 @@ export async function handleAuth(req, res, url, { send, readBody }) {
   }
 
   if (p === '/logout' && req.method === 'POST') {
-    sessions.remove(cookies(req)[COOKIE]);
-    setCookie(res, req, COOKIE, '', 0);
+    sessions.remove(cookies(req)[cookieName()]);
+    setCookie(res, req, cookieName(), '', 0);
     redirect(res, '/login?out=1'); return true; // ?out: One Tap must not sign straight back in
   }
 

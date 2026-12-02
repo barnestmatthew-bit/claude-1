@@ -110,6 +110,8 @@ To teach the chef a new dish, add a page to `MORE` in `book-more.js`; the tests 
 
 ## Design
 
+The mascot is a glossy sphere in the account button (`public/sphere.js`): it rolls on the spot to face your finger or pointer, with your initial printed on its front, hops when tapped and glances around when idle. Reduced-motion turns the following off.
+
 The look comes from the Atlas design system. `public/atlas/` holds copies of its tokens, components and helpers (from the `atlas-design` skill's `dist/` and `components/`). Re-copy them there after changing the skill. The app uses the **Almanac** palette by day and **Almanac Night** in dark mode. `public/styles.css` only adds layout, built from those tokens. Each screen has one hero number: the week's grocery cost, the list total, or the recipe count. Copper (mustard at night) is kept for what's live or tappable. Icons are line icons from `public/icons.js`, not emoji.
 
 Layout and colours are two separate choices, made with the palette button in the top bar or by link: `/?layout=tracker|signal|panel|poster|console&colors=almanac|lichen|stroll|cinnabar`. Both are saved per device. The five layouts are the bible's screen patterns: tracker home, signal grid, instrument panel, gallery list and control screen. Each alternate layout is one stylesheet in `public/designs/` built only from tokens, so any layout works with any colours. Almanac and Cinnabar switch to their night palettes in dark mode, Lichen is always dark and Stroll is always light. Older `?design=almanac|lichen|stroll` links still open their original pairings.
@@ -143,6 +145,14 @@ Checkout and payment always happen on the store's own site; the app never handle
 ## The tour video
 
 New members see a "Take the tour" card right after they join and accept the Terms. It plays a 100-second vertical intro, offered once per device, and anyone can rewatch it from the account menu. The video file is too big for git, so it lives on the server's disk at `public/media/intro.mp4`, with its poster at `public/media/intro-poster.jpg`. If the file is missing, the card simply doesn't appear. The server streams `/media/` files with HTTP range requests, which iPhones need for video. They are public (no sign-in), because the iPhone media player often leaves out the sign-in cookie; keep nothing private in `public/media/`. The video project itself is in `~/3d/meal_planner_video/`.
+
+## Staging (try ideas before members see them)
+
+A second copy runs beside the live app with its own data, its own sign-in cookie and a purple STAGING tag:
+https://<your host>:8443 (port 3001, Tailscale Funnel on 8443). It lives in a separate git worktree on the
+`meal-planner-staging` branch, so changes land there first. When they look right, `scripts/staging.sh ship`
+merges them into the live branch, pushes and restarts the live app. See the top of `scripts/staging.sh`.
+Set `CHANNEL=staging` and `COOKIE_NAME=mp_sess_staging` in the staging copy's `.env`.
 
 ## Tests
 

@@ -216,6 +216,7 @@ async function handle(req, res) {
       signIn: { google: auth.googleOn(), email: auth.emailOn() },
       adsConsent: me.ads_consent === 1 ? true : me.ads_consent === 0 ? false : null,
       termsAccepted: me.terms_version === auth.TERMS_VERSION, termsVersion: auth.TERMS_VERSION,
+      channel: process.env.CHANNEL || 'live',
     });
   }
   // Terms of use (with the health disclaimer), accepted once per version. The offers switch (on by default) rides along.

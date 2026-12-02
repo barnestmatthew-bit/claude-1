@@ -16,6 +16,8 @@ import { icon, hydrateIcons } from '/icons.js';
 import { mountProgress } from '/progress.js';
 import { mountOrder } from '/order.js';
 import { offerTour } from '/intro.js';
+import { mountSphere } from '/sphere.js';
+import { markChannel } from '/channel.js';
 import { termsHtml, bindTerms, lockDialog, signInHtml, bindSignIn, ownerLinksHtml, returnMessage } from '/members.js';
 
 hydrateIcons();
@@ -1194,8 +1196,12 @@ function openLook() {
 }
 $('#look-btn').addEventListener('click', openLook);
 
+let sphere = null; // the mascot in the account button (sphere.js)
 function drawMe() {
-  $('#me-btn').textContent = (me.name || '?').trim()[0].toUpperCase();
+  const letter = (me.name || '?').trim()[0].toUpperCase();
+  sphere ||= mountSphere($('#me-btn'), letter);
+  sphere.setLetter(letter);
+  markChannel(me);
   const h = new Date().getHours();
   $('#service-line').textContent = `${h < 11 ? 'Breakfast' : h < 15 ? 'Lunch' : h < 17 ? 'Afternoon' : 'Dinner'} service · ${me.name.split(' ')[0]}`;
 }
