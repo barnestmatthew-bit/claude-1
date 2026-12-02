@@ -252,6 +252,42 @@ function renderBudget() {
 $('#budget').addEventListener('input', (e) => { state.budget = +e.target.value; renderBudget(); save(); });
 $('#budget').addEventListener('change', () => { if (state.plan) buildPlan(); });
 
+// Panel layout: touch and drag the budget dial itself (the slider still works too). A drag only starts on
+// the ring, not the number in the middle, so the page still scrolls from there. Geometry matches
+// AtlasUI.dial: centre (100,100) in a 200×172 box, a 240° sweep with 0° straight up.
+(function dragBudgetDial() {
+  const dial = $('#budget-dial');
+  const on = () => document.documentElement.dataset.layout === 'panel';
+  const angleAt = (x, y) => {
+    const box = dial.querySelector('svg')?.getBoundingClientRect();
+    if (!box) return null;
+    const k = box.width / 200, dx = (x - box.left) / k - 100, dy = (y - box.top) / k - 100;
+    return { deg: Math.atan2(dx, -dy) * 180 / Math.PI, r: Math.hypot(dx, dy) };
+  };
+  const onRing = (x, y) => { const a = angleAt(x, y); return a && a.r > 58 && a.r < 112 && Math.abs(a.deg) <= 132; };
+  const setFrom = (x, y) => {
+    const a = angleAt(x, y);
+    if (!a) return;
+    const { min, max, step } = budgetRange();
+    const t = (Math.max(-120, Math.min(120, a.deg)) + 120) / 240;
+    const v = Math.min(max, Math.max(min, Math.round((min + t * (max - min)) / step) * step));
+    if (v !== state.budget) { state.budget = v; renderBudget(); save(); }
+  };
+  let dragging = false;
+  const start = (x, y) => { if (!on() || !onRing(x, y)) return false; dragging = true; dial.classList.add('dragging'); setFrom(x, y); return true; };
+  const end = () => { if (!dragging) return; dragging = false; dial.classList.remove('dragging'); if (state.plan) buildPlan(); };
+  // Touch: cancel the page scroll only when the finger lands on the ring.
+  dial.addEventListener('touchstart', (e) => { const t = e.touches[0]; if (e.touches.length === 1 && start(t.clientX, t.clientY)) e.preventDefault(); }, { passive: false });
+  dial.addEventListener('touchmove', (e) => { if (dragging) { e.preventDefault(); setFrom(e.touches[0].clientX, e.touches[0].clientY); } }, { passive: false });
+  dial.addEventListener('touchend', end);
+  dial.addEventListener('touchcancel', end);
+  // Mouse and pen.
+  dial.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'touch' && start(e.clientX, e.clientY)) { dial.setPointerCapture(e.pointerId); e.preventDefault(); } });
+  dial.addEventListener('pointermove', (e) => { if (dragging && e.pointerType !== 'touch') setFrom(e.clientX, e.clientY); });
+  dial.addEventListener('pointerup', (e) => { if (e.pointerType !== 'touch') end(); });
+  dial.addEventListener('pointercancel', (e) => { if (e.pointerType !== 'touch') end(); });
+})();
+
 function renderOptions() {
   $('#meal-checks').innerHTML = MEALS.map((m) =>
     `<button type="button" class="a-chip" data-meal="${m}" aria-pressed="${state.meals.includes(m)}">${cap(m)}</button>`).join('');

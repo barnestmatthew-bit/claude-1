@@ -96,3 +96,9 @@ ol.steps li::before { font-family: var(--font-display); font-size: 15px; backgro
   .gauge { order: 0; width: 100%; max-width: 260px; }
   .day-meals { padding: 0 var(--space-4); }
 }
+
+/* The budget dial is draggable here (app.js dragBudgetDial): a grab cursor on the ring, a bigger knob while dragging. */
+.budget-dial svg { cursor: grab; }
+.budget-dial.dragging svg { cursor: grabbing; }
+.budget-dial.dragging svg circle { r: 8; }
+.budget-dial { user-select: none; -webkit-user-select: none; }
