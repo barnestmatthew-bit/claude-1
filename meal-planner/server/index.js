@@ -223,7 +223,7 @@ async function handle(req, res) {
     let { accept, ads } = await readJson(req);
     if (accept !== true) return send(res, 400, { error: 'Accept the Terms to continue.' });
     db.users.update(uid, { terms_version: auth.TERMS_VERSION, terms_at: Date.now() });
-    // Offers default to on for new members (they can switch it off on the Terms screen or in the account menu);
+    // Offers default to on for new members (they can switch it off in the account menu);
     // with no choice sent, an earlier answer is kept, and Global Privacy Control (Sec-GPC: 1) starts it off.
     if (typeof ads !== 'boolean' && me.ads_consent == null) ads = req.headers['sec-gpc'] !== '1';
     if (typeof ads === 'boolean') {
@@ -231,7 +231,7 @@ async function handle(req, res) {
       if (!ads) db.events.clear(uid);
     }
     db.activity.add(uid, 'terms_accepted');
-    return send(res, 200, { ok: true });
+    return send(res, 200, { ok: true, adsConsent: db.users.get(uid).ads_consent === 1 });
   }
   // Add an email to this account (so it can sign in on other devices). Sends a link to prove the address.
   if (p === '/api/me/email' && req.method === 'POST') {

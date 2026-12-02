@@ -88,9 +88,6 @@
 .tm-check input { width: 22px; height: 22px; margin: 0; flex: none; accent-color: var(--c-inverse); }
 .tm-go { min-height: var(--size-button); border: 0; border-radius: var(--r-pill); background: var(--c-inverse); color: var(--c-on-inverse); font: 600 var(--fs-body)/1 var(--font-sans); cursor: pointer; }
 .tm-go:disabled { opacity: .4; cursor: not-allowed; }
-.tm-offers { display: flex; gap: 12px; align-items: flex-start; font-size: var(--fs-caption); color: var(--c-muted); cursor: pointer; }
-.tm-offers .a-toggle { transform: scale(.8); transform-origin: left top; flex: none; }
-.tm-offers small { display: block; margin-top: 2px; line-height: 1.4; }
 .tm a, .si a { color: inherit; text-underline-offset: 3px; }
 .si { display: grid; gap: var(--space-2); }
 .si-title { font: 600 var(--fs-title3)/1.25 var(--font-sans); }

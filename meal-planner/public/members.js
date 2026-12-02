@@ -5,12 +5,10 @@
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-/** The Terms screen. It can't be dismissed without accepting. Offers start on for new members (off if they said no
- *  before, or the browser sends Global Privacy Control), and can be switched off right here or later in the account menu. */
+/** The Terms screen. It can't be dismissed without accepting. It has no offers switch: the server turns offers on for
+ *  new members (keeping an earlier no, and starting off under Global Privacy Control); members change it in account settings. */
 export function termsHtml(me) {
   const updated = me.adsConsent !== null; // they've used the app before: this is a Terms update
-  const gpc = typeof navigator !== 'undefined' && navigator.globalPrivacyControl === true;
-  const adsOn = me.adsConsent === true || (me.adsConsent === null && !gpc);
   return `
   <div class="tm">
     <span class="a-label">${updated ? 'Updated terms' : 'Before you start'}</span>
@@ -21,8 +19,6 @@ export function termsHtml(me) {
       <li><b>Numbers can be wrong.</b> Nutrition, prices and recipes are estimates. Always check labels for allergens.</li>
     </ul>
     <label class="tm-check"><input type="checkbox" id="tm-agree"> <span>I agree to the <a href="/terms" target="_blank">Terms of use</a> and <a href="/privacy" target="_blank">Privacy notice</a>.</span></label>
-    <label class="tm-offers"><input type="checkbox" class="a-toggle" id="tm-ads" ${adsOn ? 'checked' : ''}>
-      <span>Personalized offers <small>Uses your app activity, never health info, to tailor grocery deals. You can turn this off here or any time in your account settings.</small></span></label>
     <button class="tm-go" id="tm-go" disabled>Continue</button>
   </div>`;
 }
@@ -34,8 +30,8 @@ export function bindTerms(root, { api, onDone, toast }) {
   go.addEventListener('click', async () => {
     go.disabled = true;
     try {
-      await api('/api/terms', { method: 'POST', body: JSON.stringify({ accept: true, ads: root.querySelector('#tm-ads').checked }) });
-      onDone(root.querySelector('#tm-ads').checked);
+      const r = await api('/api/terms', { method: 'POST', body: JSON.stringify({ accept: true }) });
+      onDone(r.adsConsent);
     } catch (e) { toast(e.message); go.disabled = false; }
   });
 }

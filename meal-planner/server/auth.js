@@ -130,6 +130,7 @@ button:active,.btn:active{transform:scale(.97)}
 .btn.google{background:transparent;color:var(--c-text);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--c-text) 25%,transparent)}
 .or{display:flex;align-items:center;gap:10px}.or::before,.or::after{content:"";flex:1;height:1px;background:var(--c-border)}
 details{font-size:14px;color:var(--c-muted)}summary{cursor:pointer;margin-bottom:10px}
+.just-name{font-size:13px;display:grid;gap:10px}.just-name summary{list-style:none;margin:2px 0 0;text-decoration:underline;text-underline-offset:3px}.just-name summary::-webkit-details-marker{display:none}.just-name[open] summary{margin-bottom:0}.just-name p{font-size:12.5px}
 .err{color:var(--c-danger);font-size:14px}.ok{color:var(--c-success);font-size:15px}a{color:inherit}</style></head>
 <body class="a-app"><div class="box"><div class="sky a-sky a-grain" aria-hidden="true"><div class="a-orb a-orb--blob"></div></div><div class="panel"><span class="a-label">Meal planner</span>${body}</div></div></body></html>`;
 }
@@ -166,14 +167,15 @@ ${!ways.length && !pw ? '<p>Ask a member for an invite link to get started.</p>'
 ${agree}${oneTap({ auto: !signedOut })}`);
 }
 
+const nameForm = (code) => `<form method="post" action="/join/${encodeURIComponent(code)}"><input name="name" placeholder="Your first name" required maxlength="40" autocomplete="given-name"><button>Join</button></form>`;
 function joinPage(code, inv, error = '') {
   const ways = [googleOn() && g(code), emailOn() && emailForm(code)].filter(Boolean);
   const from = inv.created_by ? users.get(inv.created_by)?.name : null;
   return page('Join', `<h1>You're invited</h1><p>${from ? `${esc(from)} invited you to` : 'Join'} ${esc(APP_NAME)}: weekly meal plans, grocery lists and TikTok recipes.</p>
 ${error ? `<div class="err">${esc(error)}</div>` : ''}
-${ways.join('<div class="or a-label">or</div>')}${ways.length ? '<div class="or a-label">or just</div>' : ''}
-<form method="post" action="/join/${encodeURIComponent(code)}"><input name="name" placeholder="Your first name" required maxlength="40" autocomplete="given-name"><button>Join</button></form>
-${ways.length ? '<p style="font-size:13px">With just a name, you stay signed in on this device. Add an email or Google from your account later to use other devices.</p>' : ''}
+${ways.join('<div class="or a-label">or</div>')}
+${ways.length ? `<details class="just-name"${error ? ' open' : ''}><summary>Continue with just a name</summary>${nameForm(code)}
+<p>You'll stay signed in on this device only. Add an email or Google from your account later to use other devices.</p></details>` : nameForm(code)}
 ${agree}${oneTap({ invite: code })}`);
 }
 
@@ -186,7 +188,7 @@ function privacyPage() {
 <div><b>If you track your progress.</b> Meals you mark as eaten, your weight, and what you spent on groceries are kept only so you can see your own progress. The app owner's dashboard shows counts (for example, how many members log meals), never your meals, weight or spending on their own.</div>
 <div><b>How the app is used.</b> To keep it working well, we note which features each account uses and when (for example "built a plan" or "imported a recipe"). This never includes health details or what you eat, and it is not used for ads if you turn personalized offers off.</div>
 <div><b>Health details stay out of advertising.</b> Calorie and macro targets, meals you log, your weight and anything else about your health are used only for your plan and progress. They are never used for ads or shared.</div>
-<div><b>Personalized offers are on unless you turn them off.</b> While they are on, we record what you do in the app (for example: budgets, store chains, kinds of recipes you save, recipe creators you import from) to choose ads and offers that fit. You can turn them off on the Terms screen or any time in your account menu, and turning them off deletes what was recorded. If your browser sends a Global Privacy Control signal, they start off. We do not sell your personal information.</div>
+<div><b>Personalized offers are on unless you turn them off.</b> While they are on, we record what you do in the app (for example: budgets, store chains, kinds of recipes you save, recipe creators you import from) to choose ads and offers that fit. You can turn them off any time in your account menu, and turning them off deletes what was recorded. If your browser sends a Global Privacy Control signal, they start off. We do not sell your personal information.</div>
 <div><b>Your choices.</b> Download everything we have about you, or delete your account and all its data, from the account menu. Questions: ${contact}.</div>
 <div><b>Where it lives.</b> On the app owner's own computer, with daily backups kept for 14 days.</div></div>
 <a class="btn" href="/">Back to the app</a>`);
