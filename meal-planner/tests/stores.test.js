@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import { parseSize, chooseProduct, priceList, StoreBlockedError } from '../server/stores/pricing.js';
 import * as target from '../server/stores/target.js';
 import * as walmart from '../server/stores/walmart.js';
-import * as aldi from '../server/stores/aldi.js';
 import { parseReceipt, expandLine } from '../server/stores/receipt.js';
 
 test('parses package sizes from size fields and product titles', () => {
@@ -52,12 +51,6 @@ test('Walmart search page JSON is read, and bot checks are detected', () => {
   assert.equal(p.url, 'https://www.walmart.com/ip/x/10450114');
   assert.equal(Math.round(parseSize(p.description)), 1892);
   assert.throws(() => walmart.parseSearchPage('<html>Robot or human? Activate and hold the button</html>'), StoreBlockedError);
-});
-
-test('Aldi product search results normalise', () => {
-  const p = aldi.toProduct({ sku: '0000000000001', name: 'Greek Nonfat Plain Yogurt', brandName: 'Friendly Farms', sellingSize: '32 oz', urlSlugText: 'friendly-farms-greek-yogurt', price: { amount: 349, amountRelevantDisplay: '$3.49' } });
-  assert.equal(p.price, 3.49);
-  assert.equal(Math.round(parseSize(p.size)), 907);
 });
 
 test('a blocked store stops after the first failure and falls back to estimates', async () => {

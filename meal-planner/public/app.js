@@ -708,7 +708,10 @@ const CHAIN_HINTS = {
   kroger: 'Official Kroger API: exact shelf and sale prices at the store you pick (Kroger, Ralphs, Fred Meyer, King Soopers, Smith’s, Fry’s, Harris Teeter, QFC…).',
   target: 'Reads target.com’s own product search, so prices are for the Target store you pick. Unofficial: if Target changes its site, the app falls back to your prices and estimates.',
   walmart: 'Reads walmart.com search pages, so these are Walmart’s pickup prices for your ZIP. Walmart often blocks this. If it does, scan a Walmart receipt below instead.',
-  aldi: 'Reads aldi.us product search (experimental). Aldi prices are nearly identical across a region.',
+  harristeeter: 'Harris Teeter is in the Kroger family: with Kroger keys you get exact shelf and sale prices for the store you pick. Until then, prices come from your Harris Teeter receipts plus estimates.',
+  costco: 'Costco has no public price feed, so prices come from your Costco receipts (scan one below) plus estimates. Order below through Costco Same-Day, Instacart, DoorDash, Uber Eats or Costco.com.',
+  aldi: 'Aldi’s site moved onto Instacart and no longer has a public price feed, so prices come from your Aldi receipts (scan one below) plus estimates.',
+  foodlion: 'Food Lion has no public price feed, so prices come from your Food Lion receipts (scan one below) plus estimates. Order below through Food Lion To Go, Instacart, DoorDash or Uber Eats.',
   custom: 'Uses only prices from your price book (receipts and prices you type in), plus estimates for anything missing. Works for any store.',
 };
 
@@ -728,7 +731,8 @@ function renderStores() {
     `<option value="custom" ${state.provider === 'custom' ? 'selected' : ''}>Another store (my prices)</option>`;
   const custom = state.provider === 'custom';
   $('#zip').value = state.zip;
-  $$('#find-stores, #geo, #store').forEach((el) => el.classList.toggle('hidden', custom || !state.provider));
+  const receiptOnly = providers.find((x) => x.id === state.provider)?.live === false; // no locations to pick
+  $$('#find-stores, #geo, #store').forEach((el) => el.classList.toggle('hidden', custom || !state.provider || receiptOnly));
   $('#custom-store').classList.toggle('hidden', !custom);
   $('#custom-store').value = state.customStore || '';
   $('#custom-stores').innerHTML = Object.entries(book.stores || {}).filter(([k]) => k.startsWith('custom:')).map(([, s]) => `<option value="${esc(s.name)}">`).join('');
@@ -764,7 +768,8 @@ $('#chain').addEventListener('change', (e) => {
   const first = state.stores.find((s) => s.provider === state.provider);
   state.store = first?.id ?? '';
   state.list = null; save(); renderStores();
-  if (state.provider && state.provider !== 'custom' && !first && /^\d{5}$/.test(state.zip)) findStores({ zip: state.zip });
+  const receiptOnly = (config.providers || []).find((x) => x.id === state.provider)?.live === false;
+  if (state.provider && state.provider !== 'custom' && !first && (receiptOnly || /^\d{5}$/.test(state.zip))) findStores({ zip: state.zip });
 });
 $('#find-stores').addEventListener('click', () => {
   state.zip = $('#zip').value.trim();

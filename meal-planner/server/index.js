@@ -340,8 +340,9 @@ async function handle(req, res) {
     const zip = url.searchParams.get('zip');
     const lat = url.searchParams.get('lat');
     const lon = url.searchParams.get('lon');
-    if (!(zip && /^\d{5}$/.test(zip)) && !(lat && lon)) return send(res, 400, { error: 'Enter a 5-digit ZIP code' });
-    return send(res, 200, await provider.findStores({ zip, lat, lon }));
+    const needsPlace = provider.live ? provider.live() : true; // receipt-priced chains don't need a location
+    if (needsPlace && !(zip && /^\d{5}$/.test(zip)) && !(lat && lon)) return send(res, 400, { error: 'Enter a 5-digit ZIP code' });
+    try { return send(res, 200, await provider.findStores({ zip, lat, lon })); } catch (e) { return send(res, 502, { error: e.message }); }
   }
 
   if (p === '/api/shopping-list' && req.method === 'POST') {

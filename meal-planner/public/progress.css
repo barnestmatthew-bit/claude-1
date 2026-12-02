@@ -119,6 +119,39 @@
 .od-note:empty { display: none; }
 .od-note a { color: var(--c-text); }
 
+/* "Shop at": every pickup and delivery route for a store (order.js, lib/shop-links.js) */
+.od-shop { display: grid; gap: 10px; padding: var(--space-3) 0; border-top: 1px solid var(--c-border); }
+.od-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.od-chips button { min-height: 38px; padding: 0 14px; border-radius: var(--r-pill); border: 1px solid var(--c-border); background: transparent; color: var(--c-text); font: 600 13px var(--font-sans); cursor: pointer; }
+.od-chips button[aria-pressed="true"] { background: var(--c-inverse); color: var(--c-on-inverse); border-color: transparent; }
+.od-ways { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0; }
+.od-way { padding: 2px 8px; border-radius: var(--r-pill); background: var(--c-surface-2); color: var(--c-muted); font: 600 10.5px/1.5 var(--font-mono, ui-monospace, monospace); letter-spacing: .06em; text-transform: uppercase; }
+.od-way.tag { background: color-mix(in srgb, var(--c-accent) 16%, transparent); color: var(--c-text); }
+.od-btn.ghost { background: var(--c-surface-2); color: var(--c-text); }
+.od-sheet { width: min(560px, 100vw); max-height: min(88dvh, 820px); margin: auto auto 0; padding: 0; border: 0; border-radius: 22px 22px 0 0; background: var(--c-surface); color: var(--c-text);
+  display: none; grid-template-rows: auto auto 1fr auto; box-shadow: 0 -12px 40px rgba(0,0,0,.3); }
+.od-sheet[open] { display: grid; }
+@media (min-width: 700px) { .od-sheet { margin: auto; border-radius: 22px; } }
+.od-sheet::backdrop { background: color-mix(in srgb, #0b0d0c 60%, transparent); }
+.ods-head { display: flex; justify-content: space-between; gap: 12px; padding: 20px 20px 10px; }
+.ods-head > div { display: grid; gap: 3px; }
+.ods-head b { font: 600 var(--fs-title3, 20px)/1.2 var(--font-sans); }
+.ods-head small { color: var(--c-muted); font-size: var(--fs-caption); line-height: 1.4; }
+.ods-k { font: 600 10.5px/1.4 var(--font-mono, ui-monospace, monospace); letter-spacing: .12em; text-transform: uppercase; color: var(--c-muted); }
+.ods-x { flex: none; width: 40px; height: 40px; border-radius: 50%; border: 0; background: var(--c-surface-2); color: var(--c-text); cursor: pointer; }
+.ods-bar { display: grid; gap: 6px; padding: 0 20px 10px; font-size: var(--fs-caption); color: var(--c-muted); }
+.ods-meter { height: 6px; border-radius: 99px; background: var(--c-surface-2); overflow: hidden; }
+.ods-meter i { display: block; height: 100%; background: var(--c-accent); transition: width .25s ease; }
+.ods-list { list-style: none; margin: 0; padding: 0 20px; overflow-y: auto; overscroll-behavior: contain; }
+.ods-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; border-top: 1px solid var(--c-border); }
+.ods-list label { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; cursor: pointer; }
+.ods-list input { width: 22px; height: 22px; accent-color: var(--c-accent); flex: none; }
+.ods-list label span { display: grid; min-width: 0; }
+.ods-list small { color: var(--c-muted); font-size: var(--fs-caption); }
+.ods-list li.done label span { color: var(--c-muted); text-decoration: line-through; }
+.ods-find { min-height: 38px; padding: 0 16px; }
+.ods-foot { display: flex; gap: 8px; justify-content: flex-end; padding: 12px 20px calc(14px + env(safe-area-inset-bottom)); border-top: 1px solid var(--c-border); }
+
 /* ---------- the tour (intro.js): a card, then the vertical video full screen ---------- */
 .tour { position: fixed; inset: 0; z-index: 200; display: grid; place-items: center; padding: 20px;
   background: color-mix(in srgb, #0b0d0c 78%, transparent); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); animation: tour-in .3s ease; }

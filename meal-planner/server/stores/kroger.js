@@ -42,8 +42,8 @@ async function api(path, params, retried = false) {
   return res.json();
 }
 
-export async function findStores({ zip, lat, lon, radius = 15 }) {
-  const params = { 'filter.limit': 12, 'filter.radiusInMiles': radius };
+export async function findStores({ zip, lat, lon, radius = 15, limit = 12 }) {
+  const params = { 'filter.limit': limit, 'filter.radiusInMiles': radius };
   if (lat && lon) params['filter.latLong.near'] = `${lat},${lon}`;
   else params['filter.zipCode.near'] = zip;
   const j = await api('/locations', params);

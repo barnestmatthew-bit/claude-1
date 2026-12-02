@@ -142,6 +142,13 @@ The grocery list (and Kitchen Pass's receipt) has an **Order it** panel:
 
 Checkout and payment always happen on the store's own site; the app never handles payment.
 
+**Costco, Harris Teeter, Aldi and Food Lion** (`lib/shop-links.js`, `server/stores/{costco,harristeeter,aldi,foodlion}.js`):
+none has a public price feed (Aldi's `api.aldi.us` shut down when aldi.us moved onto Instacart in March 2026; Costco,
+Food Lion and Harris Teeter block automated requests), so they're priced from your receipts plus estimates. Harris
+Teeter switches to exact shelf prices through the Kroger API once Kroger keys are added. "Order it → Shop at" lists every
+pickup and delivery route each store has (own site, Costco Same-Day, Instacart, DoorDash, Uber Eats, Costco.com 2-Day);
+routes with item search open a shop-along sheet with a Find link per item, and the rest copy the list and open the store.
+
 ## The tour video
 
 New members see a "Take the tour" card right after they join and accept the Terms. It plays a 100-second vertical intro, offered once per device, and anyone can rewatch it from the account menu. The video file is too big for git, so it lives on the server's disk at `public/media/intro.mp4`, with its poster at `public/media/intro-poster.jpg`. If the file is missing, the card simply doesn't appear. The server streams `/media/` files with HTTP range requests, which iPhones need for video. They are public (no sign-in), because the iPhone media player often leaves out the sign-in cookie; keep nothing private in `public/media/`. The video project itself is in `~/3d/meal_planner_video/`.

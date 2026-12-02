@@ -1,6 +1,11 @@
 // "Order it": send the grocery list to Instacart, a Walmart cart, or the member's own Kroger cart,
 // then check out there for delivery or pickup. Shared by the classic Groceries tab and Kitchen Pass's Receipt.
+// "Shop at" adds every pickup and delivery route for Costco, Harris Teeter, Aldi and Food Lion
+// (lib/shop-links.js): a shop-along sheet opens each item's search on the service you pick, and ticks
+// what's in your cart; services without item search open the store and copy the list.
 //   const panel = mountOrder(el, { state(), api, toast, icon, isOwner })   panel.refresh() after the list changes
+
+import { CHAINS, WAY_LABEL, searchTerm, listText } from '/lib/shop-links.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const walmartId = (p) => p && (/^\d{4,15}$/.test(String(p.productId || '')) || /walmart\.com\/ip\/(?:[^/?#]+\/)?\d{4,15}/.test(String(p.url || '')));
@@ -9,6 +14,9 @@ const krogerUpc = (p) => p && /^\d{12,14}$/.test(String(p.upc || p.productId || 
 export function mountOrder(el, ctx) {
   let opts = null;
   let modality = localStorage.getItem('mp-kroger-modality') || 'PICKUP';
+  let picked = localStorage.getItem('mp-order-chain') || ''; // the "Shop at" store you last chose
+  // The store whose routes to show: the one you picked here, else the one the list was priced at.
+  const chainNow = () => picked || (CHAINS[ctx.state().list?.provider] ? ctx.state().list.provider : '');
 
   const remaining = () => {
     const s = ctx.state();
@@ -42,11 +50,92 @@ export function mountOrder(el, ctx) {
           !opts.kroger.linked ? '<a class="od-btn" href="/auth/kroger">Connect Kroger</a>'
             : `<span class="od-kr"><span class="od-seg" role="group" aria-label="Pickup or delivery"><button data-mod="PICKUP" aria-pressed="${modality === 'PICKUP'}">Pickup</button><button data-mod="DELIVERY" aria-pressed="${modality === 'DELIVERY'}">Delivery</button></span>
                <button class="od-btn" data-order="kroger" ${kr ? '' : 'disabled'}>Send to Kroger</button></span>`, !opts.kroger.linked || kr > 0) : ''}
+        ${shopAt(items)}
         <p class="od-note" id="od-note" role="status"></p>
       </section>`;
   }
 
+  function shopAt(items) {
+    const cur = chainNow(), chain = CHAINS[cur];
+    const chips = Object.entries(CHAINS).map(([id, c]) => `<button data-chain="${id}" aria-pressed="${id === cur}">${esc(c.label)}</button>`).join('');
+    const ways = (svc) => svc.ways.map((w) => `<span class="od-way">${WAY_LABEL[w]}</span>`).join('') + (svc.tag ? `<span class="od-way tag">${esc(svc.tag)}</span>` : '');
+    return `
+      <div class="od-shop">
+        <div class="od-text"><b>Shop at</b><small>${chain ? esc(chain.note || 'Every way to get it picked up or delivered. Availability depends on your address.') : 'Pick a store to see every way to get it picked up or delivered.'}</small></div>
+        <div class="od-chips" role="group" aria-label="Store">${chips}</div>
+      </div>
+      ${chain ? chain.services.map((svc) => `
+      <div class="od-row">
+        <span class="od-text"><b>${esc(svc.name)}</b><span class="od-ways">${ways(svc)}</span>${svc.note ? `<small>${esc(svc.note)}</small>` : ''}</span>
+        ${svc.find
+          ? `<button class="od-btn" data-shop="${svc.id}" ${items.length ? '' : 'disabled'}>Shop the list</button>`
+          : `<button class="od-btn" data-open="${svc.id}" ${items.length ? '' : 'disabled'}>Copy list &amp; open</button>`}
+      </div>`).join('') : ''}`;
+  }
+
+  // ---- the shop-along sheet: every item with a Find link into the service, ticked off as you add them
+  const tickKey = (cur, svc, items) => `mp-shop:${cur}:${svc}:${items.map((i) => i.key).join('|').length}:${items.length}`;
+  function shopAlong(cur, svc) {
+    const items = remaining();
+    const key = tickKey(cur, svc.id, items);
+    let ticks = {};
+    try { ticks = JSON.parse(localStorage.getItem(key) || '{}'); } catch { /* fresh */ }
+    document.querySelector('.od-sheet')?.remove();
+    const d = document.createElement('dialog');
+    d.className = 'od-sheet';
+    d.setAttribute('aria-label', `Shop the list on ${svc.name}`);
+    const draw = () => {
+      const done = items.filter((i) => ticks[i.key]).length;
+      d.innerHTML = `
+        <div class="ods-head">
+          <div><span class="ods-k">${esc(CHAINS[cur].label)} · ${svc.ways.map((w) => WAY_LABEL[w]).join(' or ')}</span><b>${esc(svc.name)}</b>
+            <small>Tap <em>Find</em>, add it to your cart there, then tick it here. Check out on ${esc(svc.name)} when you’re done.</small></div>
+          <button class="ods-x" aria-label="Close">✕</button>
+        </div>
+        <div class="ods-bar"><span>${done} of ${items.length} in your cart</span><span class="ods-meter"><i style="width:${items.length ? (done / items.length) * 100 : 0}%"></i></span></div>
+        <ul class="ods-list">${items.map((i) => `
+          <li class="${ticks[i.key] ? 'done' : ''}">
+            <label><input type="checkbox" data-k="${esc(i.key)}" ${ticks[i.key] ? 'checked' : ''}><span>${esc(String(i.name).split(',')[0])}${i.amount ? `<small>${esc(i.amount)}</small>` : ''}</span></label>
+            <a class="od-btn ods-find" href="${esc(svc.find(searchTerm(i)))}" target="_blank" rel="noopener">Find</a>
+          </li>`).join('')}</ul>
+        <div class="ods-foot"><button class="od-btn ghost" data-copy>Copy list</button><a class="od-btn" href="${esc(svc.home)}" target="_blank" rel="noopener">Go to checkout</a></div>`;
+    };
+    draw();
+    d.addEventListener('change', (e) => {
+      const k = e.target.dataset?.k;
+      if (!k) return;
+      if (e.target.checked) ticks[k] = 1; else delete ticks[k];
+      localStorage.setItem(key, JSON.stringify(ticks));
+      const y = d.querySelector('.ods-list').scrollTop;
+      draw(); d.querySelector('.ods-list').scrollTop = y;
+    });
+    d.addEventListener('click', async (e) => {
+      if (e.target === d || e.target.closest('.ods-x')) return d.close();
+      if (e.target.closest('[data-copy]')) { await copy(listText(items)); }
+    });
+    d.addEventListener('close', () => d.remove());
+    document.body.append(d);
+    d.showModal();
+  }
+
+  async function copy(text) {
+    try { await navigator.clipboard.writeText(text); ctx.toast('List copied'); return true; } catch { ctx.toast('Could not copy the list on this device'); return false; }
+  }
+
   el.onclick = async (e) => {
+    const c = e.target.closest('[data-chain]');
+    if (c) { picked = c.dataset.chain === chainNow() ? 'none' : c.dataset.chain; localStorage.setItem('mp-order-chain', picked); return draw(); }
+    const sh = e.target.closest('[data-shop], [data-open]');
+    if (sh) {
+      const cur = chainNow(), svc = CHAINS[cur]?.services.find((x) => x.id === (sh.dataset.shop || sh.dataset.open));
+      if (!svc) return;
+      if (sh.dataset.shop) return shopAlong(cur, svc);
+      // No item search on this service: copy the list, then open the store there.
+      const win = window.open(svc.home, '_blank', 'noopener');
+      await copy(`${CHAINS[cur].label} list\n${listText(remaining())}`);
+      if (!win) location.href = svc.home;
+      return;
+    }
     const m = e.target.closest('[data-mod]');
     if (m) { modality = m.dataset.mod; localStorage.setItem('mp-kroger-modality', modality); return draw(); }
     const b = e.target.closest('[data-order]');

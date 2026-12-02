@@ -603,7 +603,10 @@ const CHAIN_HINTS = {
   kroger: 'Official Kroger API: exact shelf and sale prices at the store you pick.',
   target: 'Reads target.com product search for the Target you pick. Unofficial, so it can break.',
   walmart: 'Reads walmart.com pickup prices for your ZIP. Walmart sometimes blocks this; scan a receipt instead.',
-  aldi: 'Reads aldi.us product search (experimental).',
+  harristeeter: 'Kroger family: exact shelf prices once Kroger keys are added; until then your receipts plus estimates.',
+  costco: 'No public price feed: your Costco receipts plus estimates. Order it from the receipt.',
+  aldi: 'Aldi’s site moved onto Instacart: your Aldi receipts plus estimates.',
+  foodlion: 'No public price feed: your Food Lion receipts plus estimates. Order it from the receipt.',
   custom: 'Only your own prices (receipts and prices you type), plus estimates for anything missing.',
 };
 
@@ -737,7 +740,7 @@ function openStores() {
         ${providers.map((p) => `<option value="${p.id}" ${p.id === state.provider ? 'selected' : ''} ${p.available ? '' : 'disabled'}>${esc(p.label)}${p.available ? '' : ' (needs setup)'}</option>`).join('')}
         <option value="custom" ${custom ? 'selected' : ''}>Another store (my prices)</option></select></label>
       ${custom ? `<label class="field"><span class="a-label">Store name</span><input id="s-custom" value="${esc(state.customStore || '')}" placeholder="e.g. Costco Eastgate" list="s-custom-list"><datalist id="s-custom-list">${Object.entries(book.stores || {}).filter(([k]) => k.startsWith('custom:')).map(([, s]) => `<option value="${esc(s.name)}">`).join('')}</datalist></label>`
-        : state.provider ? `
+        : state.provider && providers.find((x) => x.id === state.provider)?.live !== false ? `
       <div class="field"><span class="a-label">Find stores</span><div class="row-btns"><input id="s-zip" inputmode="numeric" maxlength="5" placeholder="ZIP code" value="${esc(state.zip)}"><button class="btn" id="s-find">Find</button><button class="btn" id="s-geo">${icon('pin')}Near me</button></div></div>
       <label class="field"><span class="a-label">Store</span><select id="s-store">${stores.length ? stores.map((s) => `<option value="${esc(s.id)}" ${s.id === state.store ? 'selected' : ''}>${esc(s.name)}${s.address ? ` (${esc(s.address)})` : ''}</option>`).join('') : '<option value="">Find stores first</option>'}</select></label>` : ''}
       <p class="muted small">${esc(CHAIN_HINTS[state.provider] || 'Pick a chain to get real prices, or compare every chain near your ZIP from the receipt.')}</p>
@@ -750,6 +753,8 @@ function openStores() {
       state.provider = e.target.value;
       state.store = state.stores.find((s) => s.provider === state.provider)?.id ?? '';
       state.list = null; save(); draw();
+      // Receipt-priced chains (Costco, Food Lion…) have one "store": fetch it straight away.
+      if (providers.find((x) => x.id === state.provider)?.live === false && !state.stores.some((s) => s.provider === state.provider)) find({ zip: state.zip });
     }
     if (e.target.id === 's-store') { state.store = e.target.value; state.list = null; save(); }
     if (e.target.id === 's-custom') { state.customStore = e.target.value.trim(); state.list = null; save(); }
