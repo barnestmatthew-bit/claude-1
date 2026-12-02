@@ -53,7 +53,7 @@ export function mountOrder(el, ctx) {
         ${opts.kroger.configured ? row('kroger', 'Kroger family', !opts.kroger.linked ? 'Connect your Kroger account to fill your own cart' : kr ? `${kr} of ${items.length} items, for` : 'Price the list at a Kroger-family store first',
           !opts.kroger.linked ? '<a class="od-btn" href="/auth/kroger">Connect Kroger</a>'
             : `<span class="od-kr"><span class="od-seg" role="group" aria-label="Pickup or delivery"><button data-mod="PICKUP" aria-pressed="${modality === 'PICKUP'}">Pickup</button><button data-mod="DELIVERY" aria-pressed="${modality === 'DELIVERY'}">Delivery</button></span>
-               <button class="od-btn" data-order="kroger" ${kr ? '' : 'disabled'}>Send to Kroger</button></span>`, !opts.kroger.linked || kr > 0) : ''}
+               <button class="od-btn" data-order="kroger" ${kr ? '' : 'disabled'}>Send to ${s.list?.provider === 'harristeeter' ? 'Harris Teeter' : 'Kroger'}</button></span>`, !opts.kroger.linked || kr > 0) : ''}
         ${opts.chains === false ? '' : shopAt(items)}
         <p class="od-note" id="od-note" role="status"></p>
       </section>`;
@@ -255,10 +255,11 @@ export function mountOrder(el, ctx) {
     const label = b.textContent;
     b.textContent = 'Sending…';
     try {
-      const r = await ctx.api(`/api/order/${service}`, { method: 'POST', body: JSON.stringify({ items: remaining(), modality, title: `Groceries for the week of ${new Date().toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}${s.list?.storeName ? ` · ${s.list.storeName}` : ''}` }) });
+      const r = await ctx.api(`/api/order/${service}`, { method: 'POST', body: JSON.stringify({ items: remaining(), modality, banner: s.list?.provider, title: `Groceries for the week of ${new Date().toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}${s.list?.storeName ? ` · ${s.list.storeName}` : ''}` }) });
       const note = el.querySelector('#od-note');
       if (service === 'kroger') {
-        note.innerHTML = `Added ${r.added} items to your Kroger cart for ${r.modality === 'DELIVERY' ? 'delivery' : 'pickup'}${r.skipped.length ? ` (${r.skipped.length} without a Kroger product were left off)` : ''}. <a href="${esc(r.url)}" target="_blank" rel="noopener">Open your Kroger cart</a> to pick a time and check out.`;
+        const st = r.store || 'Kroger';
+        note.innerHTML = `Added ${r.added} items to your ${st} cart for ${r.modality === 'DELIVERY' ? 'delivery' : 'pickup'}${r.skipped.length ? ` (${r.skipped.length} without a ${st} product were left off)` : ''}. <a href="${esc(r.url)}" target="_blank" rel="noopener">Open your ${st} cart</a> to pick a time and check out.`;
       } else {
         if (win) win.location = r.url; else location.href = r.url;
         note.textContent = service === 'walmart'

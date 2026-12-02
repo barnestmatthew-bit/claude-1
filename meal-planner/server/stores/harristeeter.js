@@ -12,13 +12,15 @@ export const available = () => true;
 export const live = () => kroger.available();
 export const note = 'Official Kroger API once Kroger keys are added (exact shelf and sale prices); until then, your receipts plus estimates.';
 
-export const isHT = (s) => /harris\s*teeter/i.test(`${s.chain || ''} ${s.name || ''}`) || /^HT$/i.test(s.chain || '');
+// Kroger's location data tags Harris Teeter stores with the chain code HART.
+export const isHT = (s) => /harris\s*teeter/i.test(`${s.chain || ''} ${s.name || ''}`) || /^(HT|HART)$/i.test(s.chain || '');
 
 export async function findStores(q) {
   if (!live()) return book.findStores(q);
-  const all = await kroger.findStores({ ...q, radius: 30, limit: 50 });
-  const ht = all.filter(isHT);
-  if (!ht.length) throw new Error('No Harris Teeter within 30 miles of that ZIP.');
+  // Up to 100 miles: Harris Teeters cluster in a few areas, and Kroger lists the nearest stores first.
+  const all = await kroger.findStores({ ...q, radius: 100, limit: 200 });
+  const ht = all.filter(isHT).slice(0, 12);
+  if (!ht.length) throw new Error('No Harris Teeter within 100 miles of that ZIP.');
   return ht;
 }
 

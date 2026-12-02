@@ -562,7 +562,9 @@ async function handle(req, res) {
         if (e.expired || /sign-in failed/.test(e.message)) { db.storeLinks.remove(uid, 'kroger'); return send(res, 409, { error: 'Your Kroger connection expired. Connect it again.', connect: '/auth/kroger' }); }
         throw e;
       }
-      return send(res, 200, { added: cart.length, skipped, modality: cart[0].modality, url: 'https://www.kroger.com/cart' });
+      // Same Kroger account and cart, shown on the store's own site.
+      const ht = body.banner === 'harristeeter';
+      return send(res, 200, { added: cart.length, skipped, modality: cart[0].modality, store: ht ? 'Harris Teeter' : 'Kroger', url: ht ? 'https://www.harristeeter.com/cart' : 'https://www.kroger.com/cart' });
     }
     return send(res, 404, { error: 'Unknown store' });
   }
