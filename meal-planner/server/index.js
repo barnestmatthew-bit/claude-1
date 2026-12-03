@@ -31,6 +31,8 @@ const order = await import('./order.js');
 const fill = await import('./fill.js');
 const features = await import('./features.js');
 const tables = await import('./tables.js');
+const camera = await import('./camera.js');
+const { normalisePerson } = await import('../lib/planner.js');
 // The store chains behind the "More stores" switch (server/features.js).
 const CHAIN_IDS = ['costco', 'harristeeter', 'aldi', 'foodlion'];
 const { randomBytes } = await import('node:crypto');
@@ -577,6 +579,47 @@ async function handle(req, res) {
     return send(res, 200, { ok: true });
   }
   if (p === '/api/order/kroger' && req.method === 'DELETE') { db.storeLinks.remove(uid, 'kroger'); return send(res, 200, { ok: true }); }
+
+  // ---- camera: barcodes, meal photos, menus (server/camera.js), behind the "camera" switch
+  if (p.startsWith('/api/camera/')) {
+    if (!features.on('camera', me)) return send(res, 403, { error: 'The camera features are not turned on yet.' });
+    const bc = p.match(/^\/api\/camera\/barcode\/(\d{8,14})$/);
+    if (bc && req.method === 'GET') {
+      if (auth.limited('barcode:' + uid, 120, 60 * 60e3)) return send(res, 429, { error: 'Lots of scans in an hour. Try again in a bit.' });
+      db.activity.add(uid, 'barcode_scanned');
+      return send(res, 200, await camera.lookupBarcode(bc[1]));
+    }
+    // Photos come as the raw image body; the browser shrinks them first. Never stored.
+    if (p === '/api/camera/meal' && req.method === 'POST') {
+      if (auth.limited('photo:' + uid, 40, 864e5)) return send(res, 429, { error: 'That is a lot of photos for one day. Try again tomorrow.' });
+      const img = await readBody(req, 8 * 1024 * 1024);
+      if (img.length < 2000) return send(res, 400, { error: 'That photo did not come through.' });
+      const job = await camera.startMealPhoto(uid, img);
+      db.activity.add(uid, 'meal_photo');
+      return send(res, 202, { id: job.id });
+    }
+    if (p === '/api/camera/menu' && req.method === 'POST') {
+      if (auth.limited('photo:' + uid, 40, 864e5)) return send(res, 429, { error: 'That is a lot of photos for one day. Try again tomorrow.' });
+      const isImage = /^image\//.test(req.headers['content-type'] || '');
+      const body = isImage ? null : await readJson(req);
+      const image = isImage ? await readBody(req, 8 * 1024 * 1024) : null;
+      // What's left of the day for this person: their target minus what's logged today.
+      const q = isImage ? Object.fromEntries(url.searchParams) : body;
+      const day = /^\d{4}-\d\d-\d\d$/.test(q.day || '') ? q.day : new Date().toISOString().slice(0, 10);
+      const people = (db.state.get(tid).state?.people || []).map(normalisePerson);
+      const who = people.find((x) => x.name === q.person) || people[0] || normalisePerson({});
+      const eaten = db.foodLog.range(tid, day, day).filter((m) => m.person === who.name && m.status !== 'skipped').reduce((t, m) => ({ kcal: t.kcal + (m.kcal || 0), p: t.p + (m.p || 0) }), { kcal: 0, p: 0 });
+      const left = Math.max(0, who.kcal - eaten.kcal);
+      const target = Math.min(left || who.kcal * 0.35, who.kcal * 0.45); // one meal: what's left, at most a big dinner's share
+      const job = await camera.startMenu(uid, { image, text: body?.text, target, protein: Math.max(0, who.p - eaten.p), vegetarian: q.vegetarian === true || q.vegetarian === '1' });
+      db.activity.add(uid, 'menu_scanned');
+      return send(res, 202, { id: job.id, person: who.name, kcalLeft: Math.round(left), target: Math.round(target) });
+    }
+    const cj = p.match(/^\/api\/camera\/job\/([\w-]{36})$/);
+    if (cj && req.method === 'GET') { const j = camera.getJob(cj[1], uid); return j ? send(res, 200, j) : send(res, 404, { error: 'Unknown job' }); }
+    if (p === '/api/camera/status' && req.method === 'GET') return send(res, 200, { vision: await camera.visionModel(), ocr: await ocrAvailable() });
+    return send(res, 404, { error: 'Not found' });
+  }
 
   // ---- progress tracking (your own data only)
   if (p === '/api/log' && req.method === 'GET') {

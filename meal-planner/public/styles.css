@@ -368,3 +368,6 @@ dialog::backdrop { background: color-mix(in srgb, var(--c-shade) 45%, transparen
   body::before { display: none; }
   .item { border: 0; border-bottom: 1px solid #ccc; border-radius: 0; break-inside: avoid; }
 }
+
+/* camera button (camera.js) shows only when the Camera switch is on for you */
+#cam-btn[hidden] { display: none !important; }

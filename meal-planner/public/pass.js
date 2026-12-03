@@ -18,6 +18,7 @@ import { mountOrder } from '/order.js';
 import { offerTour } from '/intro.js';
 import { mountSphere } from '/sphere.js';
 import { markChannel } from '/channel.js';
+import { openCamera } from '/camera.js';
 import { applyTable, canDo, sharedTable, tableKey, tableTag, tableWelcome, tableHtml, bindTable } from '/table.js';
 import { termsHtml, bindTerms, lockDialog, signInHtml, bindSignIn, ownerLinksHtml, returnMessage } from '/members.js';
 
@@ -1205,6 +1206,8 @@ function openLook() {
   };
 }
 $('#look-btn').addEventListener('click', openLook);
+// Camera: barcodes, meal photos, menus (camera.js), behind the "camera" switch.
+$('#cam-btn').addEventListener('click', () => openCamera({ api, toast, me, state: () => state, save, people, onLogged: () => { if (station === 'log') render(); } }));
 
 let sphere = null; // the mascot in the account button (sphere.js)
 function drawMe() {
@@ -1238,6 +1241,7 @@ if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWor
 (async function init() {
   try { me = await api('/api/me'); } catch (e) { toast('Could not reach the kitchen: ' + e.message); return; }
   applyTable(me);
+  $('#cam-btn').hidden = !me.features?.camera;
   drawMe();
   await loadState();
   try { [config] = await Promise.all([api('/api/config'), loadRecipes(), loadBook()]); } catch (e) { toast('Could not reach the kitchen: ' + e.message); return; }

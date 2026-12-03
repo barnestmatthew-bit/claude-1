@@ -51,6 +51,16 @@ Whichever engine is used, nutrition and prices for recognized ingredients come f
 
 **How it reads a video:** `yt-dlp` downloads the video, caption and any subtitles. If there are no subtitles, Whisper transcribes the speech locally. `ffmpeg` grabs 24 frames and Tesseract reads on-screen text from them, because many creators show amounts as overlays and never say them. If a link won't download, upload the saved video or paste the caption.
 
+## Camera (barcodes, meal photos, eating out)
+
+Switch it on under the dashboard's Experimental tab (`camera`). The camera button in the header opens three tabs:
+
+- **Scan**: point the camera at a barcode (or type the digits). The product comes from [Open Food Facts](https://world.openfoodfacts.org), which gets only the barcode. Pick which ingredient it is, mark it as in the kitchen, and optionally save the price, package size and store to the price book. Phones without the built-in `BarcodeDetector` (iPhone Safari) use ZXing, vendored at `public/vendor/zxing.min.js` from `@zxing/library` (Apache-2.0, see `zxing.LICENSE`).
+- **Meal photo**: a local vision model guesses the foods, portions, calories and macros; you edit the list and log it as an extra meal.
+- **Eating out**: photograph a menu or paste its text. Tesseract reads the photo, the local text model estimates each dish, and the app ranks them against what's left of today's calories and protein. Restaurant portions are floored at typical chain-restaurant sizes because small models guess low.
+
+Photos never leave the computer. It needs a vision model in Ollama: `ollama pull qwen2.5vl:3b` (3.2 GB; set `OLLAMA_VISION_MODEL` to use another). On an 8 GB Mac a photo takes roughly 30 s to 4 min, longest when the model first loads. Recipe imports never use the vision model. All numbers are estimates.
+
 ## Store prices (no API key)
 
 Pick a chain under **Groceries → Where are you shopping?**, enter your ZIP, and choose a store.

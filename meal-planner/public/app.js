@@ -9,6 +9,7 @@ import { mountOrder } from '/order.js';
 import { offerTour } from '/intro.js';
 import { mountSphere } from '/sphere.js';
 import { markChannel } from '/channel.js';
+import { openCamera } from '/camera.js';
 import { applyTable, canDo, sharedTable, tableKey, tableTag, tableWelcome, tableHtml, bindTable } from '/table.js';
 import { termsHtml, bindTerms, lockDialog, signInHtml, bindSignIn, ownerLinksHtml, returnMessage } from '/members.js';
 
@@ -1401,6 +1402,8 @@ function openDesigns() {
   };
 }
 $('#design-btn').addEventListener('click', openDesigns);
+// Camera: barcodes, meal photos, menus (camera.js), behind the "camera" switch.
+$('#cam-btn').addEventListener('click', () => openCamera({ api, toast, me, state: () => state, save, people, onLogged: () => progressView?.refresh() }));
 
 async function setConsent(ads) {
   try {
@@ -1500,6 +1503,7 @@ document.addEventListener('visibilitychange', async () => {
     return;
   }
   applyTable(me);
+  $('#cam-btn').hidden = !me.features?.camera;
   renderAccountButton();
   await loadState();
   renderHeadcount();

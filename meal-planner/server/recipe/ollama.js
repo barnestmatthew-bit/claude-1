@@ -17,7 +17,8 @@ export async function ollamaModel() {
   try {
     const res = await fetch(`${HOST()}/api/tags`, { signal: AbortSignal.timeout(1500) });
     if (!res.ok) return null;
-    const names = ((await res.json()).models || []).map((m) => m.name);
+    // Vision models (for photos, server/camera.js) are skipped: they're bigger and slower at plain text.
+    const names = ((await res.json()).models || []).map((m) => m.name).filter((n) => !/vl\b|vl:|vision|llava|moondream|minicpm-v/i.test(n));
     if (!names.length) return null;
     if (process.env.OLLAMA_MODEL) return names.find((n) => n === process.env.OLLAMA_MODEL || n.startsWith(process.env.OLLAMA_MODEL + ':')) || null;
     for (const p of PREFERRED) {
