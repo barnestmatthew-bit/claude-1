@@ -59,7 +59,7 @@ Switch it on under the dashboard's Experimental tab (`camera`). The camera butto
 - **Meal photo**: a local vision model guesses the foods, portions, calories and macros; you edit the list and log it as an extra meal.
 - **Eating out**: photograph a menu or paste its text. Tesseract reads the photo, the local text model estimates each dish, and the app ranks them against what's left of today's calories and protein. Restaurant portions are floored at typical chain-restaurant sizes because small models guess low.
 
-Photos never leave the computer. It needs a vision model in Ollama: `ollama pull qwen2.5vl:3b` (3.2 GB; set `OLLAMA_VISION_MODEL` to use another). On an 8 GB Mac a photo takes roughly 30 s to 4 min, longest when the model first loads. Recipe imports never use the vision model. All numbers are estimates.
+Photos never leave the computer. It needs a vision model in Ollama: `ollama pull qwen2.5vl:3b` (3.2 GB; set `OLLAMA_VISION_MODEL` to use another). On an 8 GB Mac a meal photo takes about 45 s to 1½ min (longer when the model first loads). The photo model lists the foods in plain words, then writes the numbers; common cooked foods use USDA values. Barcode nutrition shows the label's serving size first. Recipe imports never use the vision model. All numbers are estimates.
 
 ## Store prices (no API key)
 

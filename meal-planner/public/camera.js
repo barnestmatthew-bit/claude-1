@@ -32,6 +32,8 @@ const CSS = `
 .cam-view { position: relative; border-radius: 18px; overflow: hidden; background: #000; aspect-ratio: 4 / 3; }
 .cam-view video { width: 100%; height: 100%; object-fit: cover; display: block; }
 .cam-aim { position: absolute; inset: 30% 12%; border: 2px solid rgba(255,255,255,.85); border-radius: 12px; box-shadow: 0 0 0 999px rgba(0,0,0,.25); pointer-events: none; }
+.cam-facts b { font-weight: 600; color: var(--c-text); }
+.cam-link { padding: 0; border: 0; background: none; color: var(--c-accent); font: inherit; text-decoration: underline; cursor: pointer; }
 .cam-note { margin: 0; color: var(--c-muted); font-size: var(--fs-caption, 12.5px); line-height: 1.45; }
 .cam-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .cam-row > * { flex: 1 1 140px; min-width: 0; }
@@ -193,6 +195,17 @@ export function openCamera(ctx, start = 'scan') {
     };
   }
 
+  // Nutrition line: the label's serving size first, with a switch to per 100 g.
+  const line = (x) => `${Math.round(x.kcal)} kcal · ${x.p ?? '?'} g protein · ${x.c ?? '?'} g carbs · ${x.f ?? '?'} g fat`;
+  function facts(r) {
+    const n = r.per100 || {}, sv = r.serving;
+    if (sv?.kcal != null) {
+      return `<small class="cam-facts" data-facts><b>Per serving</b> · ${esc(sv.label)}<br>${line(sv)}${n.kcal != null ? ` · <button type="button" class="cam-link" data-per="100">per 100 g</button>` : ''}</small>`
+        + (n.kcal != null ? `<small class="cam-facts" data-facts hidden><b>Per 100 g</b><br>${line(n)} · <button type="button" class="cam-link" data-per="serving">per serving</button></small>` : '');
+    }
+    return n.kcal != null ? `<small class="cam-facts"><b>Per 100 g</b> (no serving size on the label): ${line(n)}</small>` : '';
+  }
+
   async function lookup(code) {
     body.innerHTML = `<div class="cam-wait"><span class="cam-spin"></span>Looking up ${esc(code)}…</div>`;
     let r;
@@ -204,7 +217,7 @@ export function openCamera(ctx, start = 'scan') {
       <div class="cam-card">
         <h3>${r.found ? esc(r.name) : 'Not in the product database'}</h3>
         <small>${r.found ? [r.brand, r.size].filter(Boolean).map(esc).join(' · ') : `Barcode ${esc(code)}. Pick what it is below.`}</small>
-        ${n.kcal != null ? `<small>Per 100 g: ${n.kcal} kcal · ${n.p ?? '?'} g protein · ${n.c ?? '?'} g carbs · ${n.f ?? '?'} g fat</small>` : ''}
+        ${facts(r)}
       </div>
       <form id="cam-save" class="cam-card">
         <label class="cam-f">This is<select name="key">
@@ -368,6 +381,7 @@ export function openCamera(ctx, start = 'scan') {
     const t = e.target.closest('[data-tab]');
     if (t) return show(t.dataset.tab);
     if (e.target.closest('[data-again]')) return drawScan();
+    if (e.target.closest('[data-per]')) { for (const x of body.querySelectorAll('[data-facts]')) x.hidden = !x.hidden; return; }
     const r = e.target.closest('[data-retry]');
     if (r) { body.onclick = null; return show(r.dataset.retry); }
   });
