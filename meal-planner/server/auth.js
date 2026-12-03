@@ -66,13 +66,13 @@ function createSession(req, res, user) {
 function startSession(req, res, user, to = '/') {
   createSession(req, res, user);
   // A TikTok was shared to the planner while signed out (rememberShare): carry on with it now.
-  const shared = cookies(req).mp_share;
-  if (shared && to === '/') { setCookie(res, req, 'mp_share', '', 0); to = '/share' + (shared.startsWith('?') ? shared : ''); }
+  const back = cookies(req).mp_share;
+  if (back && to === '/' && /^\/(share\?|claim\/)/.test(back)) { setCookie(res, req, 'mp_share', '', 0); to = back; }
   redirect(res, to);
 }
-/** Keep a /share query (the TikTok link) for 30 minutes while the member signs in. */
-export function rememberShare(req, res, search) {
-  if (search && search.length < 2000) setCookie(res, req, 'mp_share', search, 1800);
+/** Keep where a share was headed (/share?url=… or /claim/<code>) for 30 minutes while the member signs in. */
+export function rememberReturn(req, res, to) {
+  if (to && to.length < 2000) setCookie(res, req, 'mp_share', to, 1800);
 }
 
 // Simple in-memory rate limit: at most `max` hits per `windowMs` per key.

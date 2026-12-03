@@ -1,18 +1,23 @@
 // The "Meal Planner" iPhone shortcut. In TikTok: Share → Save video, and in the "Share to" pop-up TikTok shows next,
-// More → Meal Planner. The shortcut receives that saved video file (only video files: a shared link never offers it),
-// sends it to this planner, and opens the import's progress. The video comes from TikTok's own Save button and the
-// member picks it by sharing it, so nothing is downloaded from TikTok and nothing else from Photos is ever touched.
-// A video shared from the Photos app works the same way.
+// More → Meal Planner. A video saved earlier can be shared from Photos the same way.
 //
-// Each member gets their own copy with their personal key built in, so setting it up is one tap: the setup sheet asks
-// for a short-lived link (/shortcut/<one-time id>.shortcut) that Shortcuts can fetch without a browser cookie.
-// The file is signed on this Mac with Apple's `shortcuts sign` so an iPhone can add it.
+// One shared shortcut for everyone (so it can be handed out as a normal iCloud shortcut link), with no keys in it:
+//   1. it sends the shared video to /api/shortcut/drop, which keeps it for 15 minutes under a one-time pickup code;
+//   2. it opens /claim/<code> in Safari, where the member's own sign-in picks it up and starts the import.
+// An unclaimed video is deleted after 15 minutes. The video comes from TikTok's own Save button and the member picks
+// it by sharing it, so nothing is downloaded from TikTok and nothing else in Photos is touched. It only accepts video
+// files, so it never shows up for a link.
 import { execFile } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, writeFileSync, readdirSync, statSync, rmSync } from 'node:fs';
+import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { randomUUID, randomBytes } from 'node:crypto';
+import { createHash, randomUUID, randomBytes } from 'node:crypto';
+import { DATA_DIR } from './db.js';
+
+const VERSION = 'v3';
+const DIR = path.join(DATA_DIR, 'shortcuts');
+const DROPS = path.join(DATA_DIR, 'drops');
+export const DROP_MINUTES = 15;
 
 // ---- a tiny XML plist writer (dicts, arrays, strings, integers, booleans)
 const x = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -24,27 +29,21 @@ function plist(v, ind = '') {
   return `${ind}<dict>\n${Object.entries(v).map(([k, val]) => `${ind}\t<key>${x(k)}</key>\n${plist(val, ind + '\t')}`).join('\n')}\n${ind}</dict>`;
 }
 const attach = (value) => ({ Value: value, WFSerializationType: 'WFTextTokenAttachment' });
-const text = (string) => ({ Value: { string, attachmentsByRange: {} }, WFSerializationType: 'WFTextTokenString' });
 const act = (id, params) => ({ WFWorkflowActionIdentifier: `is.workflow.actions.${id}`, WFWorkflowActionParameters: params });
 
-/** The shortcut as a plist (unsigned) for a planner at `origin`, carrying one member's key. */
-export function shortcutPlist(origin, key) {
+/** The shortcut as a plist (unsigned) for a planner at `origin`. */
+export function shortcutPlist(origin) {
   const SENT = randomUUID().toUpperCase(), OPEN = randomUUID().toUpperCase();
   const actions = [
-    // 1: send the shared video to the planner, signed in by this member's key
+    // 1: hand the shared video to the planner; it answers with where to go next
     act('downloadurl', {
       UUID: SENT,
-      WFURL: `${origin}/api/shortcut/upload`,
+      WFURL: `${origin}/api/shortcut/drop`,
       WFHTTPMethod: 'POST',
       WFHTTPBodyType: 'File',
       WFRequestVariable: attach({ Type: 'ExtensionInput' }),
-      ShowHeaders: true,
-      WFHTTPHeaders: {
-        Value: { WFDictionaryFieldValueItems: [{ WFItemType: 0, WFKey: text('Authorization'), WFValue: text(`Bearer ${key}`) }] },
-        WFSerializationType: 'WFDictionaryFieldValue',
-      },
     }),
-    // 2–3: open what the planner says to open (the import's progress, or a short note)
+    // 2–3: open it (the pickup page, which starts the import once you're signed in)
     act('getvalueforkey', { UUID: OPEN, WFDictionaryKey: 'open', WFInput: attach({ OutputUUID: SENT, Type: 'ActionOutput', OutputName: 'Contents of URL' }) }),
     act('openurl', { WFInput: attach({ OutputUUID: OPEN, Type: 'ActionOutput', OutputName: 'Dictionary Value' }) }),
   ];
@@ -57,7 +56,7 @@ ${plist({
     WFWorkflowClientVersion: '2302.0.4',
     WFWorkflowIcon: { WFWorkflowIconStartColor: 4271458815, WFWorkflowIconGlyphNumber: 59446 },
     WFWorkflowTypes: ['ActionExtension'],
-    // Videos only, so the shortcut shows up for a saved video and never for a link or a page
+    // Videos only, so it shows up for a saved video and never for a link or a page
     WFWorkflowInputContentItemClasses: ['WFAVAssetContentItem', 'WFPhotoMediaContentItem', 'WFGenericFileContentItem'],
     WFWorkflowOutputContentItemClasses: [],
     WFWorkflowHasOutputFallback: false,
@@ -72,33 +71,45 @@ ${plist({
 
 const run = (cmd, args) => new Promise((resolve, reject) => execFile(cmd, args, { timeout: 60_000 }, (e, so, se) => (e ? reject(Object.assign(e, { stderr: se })) : resolve(so))));
 
-/** Sign one member's shortcut. Nothing is kept on disk: the file carries their key. */
-export async function signedShortcut(origin, key) {
-  const dir = mkdtempSync(path.join(tmpdir(), 'mp-shortcut-'));
-  try {
-    const raw = path.join(dir, 'unsigned.shortcut'), signed = path.join(dir, 'Meal Planner.shortcut');
-    writeFileSync(raw, shortcutPlist(origin, key));
+/** The signed shortcut for this planner's address (built once, then kept: there's nothing private in it). */
+export async function signedShortcut(origin) {
+  mkdirSync(DIR, { recursive: true });
+  const name = createHash('sha256').update(`${origin}|${VERSION}`).digest('hex').slice(0, 16);
+  const signed = path.join(DIR, `${name}.shortcut`);
+  if (!existsSync(signed)) {
+    const raw = path.join(DIR, `${name}-unsigned.shortcut`);
+    writeFileSync(raw, shortcutPlist(origin));
     await run('/usr/bin/plutil', ['-convert', 'binary1', raw]); // `shortcuts sign` only reads a binary plist named .shortcut
     await run('/usr/bin/shortcuts', ['sign', '--mode', 'anyone', '--input', raw, '--output', signed]);
-    return await readFile(signed);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
   }
+  return readFile(signed);
 }
 
-// ---- one-time setup links: the sheet asks for one, Shortcuts (or Safari) fetches it within 10 minutes.
-// The same link may be fetched twice (Shortcuts' import, then the plain download if that didn't open) and gives the
-// same key both times.
-const LINKS = new Map();
-const LINK_MS = 10 * 60e3;
-export function setupLink(userId, key) {
-  for (const [k, v] of LINKS) if (v.exp < Date.now()) LINKS.delete(k);
-  const id = randomBytes(18).toString('base64url');
-  LINKS.set(id, { userId, key, exp: Date.now() + LINK_MS });
-  return id;
+// ---- drops: a shared video waiting (15 minutes at most) for its member to pick it up
+const dropPath = (code) => path.join(DROPS, `${code}.mp4`);
+export function sweepDrops() {
+  if (!existsSync(DROPS)) return;
+  for (const f of readdirSync(DROPS)) {
+    try { if (Date.now() - statSync(path.join(DROPS, f)).mtimeMs > DROP_MINUTES * 60e3) rmSync(path.join(DROPS, f), { force: true }); } catch { /* gone */ }
+  }
 }
-export function useLink(id) {
-  const v = LINKS.get(id);
-  if (!v || v.exp < Date.now()) { LINKS.delete(id); return null; }
-  return v;
+setInterval(sweepDrops, 60e3).unref();
+
+export async function saveDrop(buf) {
+  mkdirSync(DROPS, { recursive: true });
+  sweepDrops();
+  const code = randomBytes(18).toString('base64url');
+  await writeFile(dropPath(code), buf);
+  return code;
+}
+/** The dropped video for this code, once: it's removed as it's handed over. Null if unknown or too old. */
+export async function takeDrop(code) {
+  if (!/^[\w-]{20,}$/.test(String(code || ''))) return null;
+  const f = dropPath(code);
+  try {
+    if (Date.now() - statSync(f).mtimeMs > DROP_MINUTES * 60e3) { rmSync(f, { force: true }); return null; }
+    const buf = await readFile(f);
+    rmSync(f, { force: true });
+    return buf;
+  } catch { return null; }
 }

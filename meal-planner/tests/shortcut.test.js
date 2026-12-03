@@ -1,5 +1,5 @@
-// The iPhone shortcut: the file each member gets (their key inside, videos only), its one-time setup link, the
-// /api/shortcut/upload door, the watermark credit, and /share kept through sign-in. Real server, throwaway database;
+// The iPhone shortcut: the shared file (videos only, no key), the drop door, the one-time pickup page, the owner's
+// iCloud link, the watermark credit, and shares kept through sign-in. Real server, throwaway database;
 // no import job is ever run.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -22,14 +22,13 @@ const TT = 'https://www.tiktok.com/@cook/video/7300000000000000000';
 const MP4 = Buffer.concat([Buffer.from([0, 0, 0, 0x20]), Buffer.from('ftypisom'), Buffer.alloc(4000)]);
 let server, member, owner;
 
-test('the shortcut: sends the shared video with the member’s key, opens the answer, takes videos only', () => {
-  const x = shortcutPlist('https://planner.example', 'mpk_example_key_0123456789');
-  assert.match(x, /https:\/\/planner\.example\/api\/shortcut\/upload/);
-  assert.match(x, /Bearer mpk_example_key_0123456789/);
+test('the shortcut: drops the shared video off, opens the pickup page, takes videos only, carries no key', () => {
+  const x = shortcutPlist('https://planner.example');
+  assert.match(x, /https:\/\/planner\.example\/api\/shortcut\/drop/);
   assert.equal(x.match(/WFWorkflowActionIdentifier/g).length, 3);
   for (const id of ['downloadurl', 'getvalueforkey', 'openurl']) assert.match(x, new RegExp(`is\\.workflow\\.actions\\.${id}`));
   assert.match(x, /WFAVAssetContentItem/);
-  assert.doesNotMatch(x, /WFURLContentItem|WFStringContentItem|filter\.photos/); // never a link, never a Photos search
+  assert.doesNotMatch(x, /WFURLContentItem|WFStringContentItem|filter\.photos|Bearer|mpk_/);
   if (process.platform === 'darwin') {
     const f = path.join(DATA, 'check.plist');
     writeFileSync(f, x);
@@ -44,7 +43,8 @@ test('watermark credit: the creator’s @name seen most often, not an email', ()
 });
 
 const asUser = (who, p, opts = {}) => fetch(`${BASE}${p}`, { redirect: 'manual', ...opts, headers: { cookie: `mp_sess=${who.token}`, ...(opts.headers || {}) } });
-const upload = (key, body = MP4) => fetch(`${BASE}/api/shortcut/upload`, { method: 'POST', body, headers: { 'content-type': 'video/mp4', ...(key ? { authorization: `Bearer ${key}` } : {}) } });
+const drop = (body = MP4) => fetch(`${BASE}/api/shortcut/drop`, { method: 'POST', body, headers: { 'content-type': 'video/mp4' } });
+const code = (open) => open.split('/claim/')[1];
 
 before(async () => {
   const o = db.users.create({ name: 'Owner', isAdmin: true }), m = db.users.create({ name: 'Member' });
@@ -60,38 +60,49 @@ before(async () => {
 });
 after(() => { server?.kill(); rmSync(DATA, { recursive: true, force: true }); });
 
-test('switch is Just me: a member can’t get a shortcut', async () => {
-  assert.equal((await asUser(member, '/api/shortcut/link', { method: 'POST' })).status, 403);
+test('the drop door takes a video without sign-in and answers with a one-time pickup page', async () => {
+  const r = await drop();
+  assert.equal(r.status, 200);
+  assert.match((await r.json()).open, /^https:\/\/planner\.example\/claim\/[\w-]{20,}$/);
+  assert.equal((await (await drop(Buffer.from('https://www.tiktok.com/@cook/video/1'.padEnd(2000, ' ')))).json()).open, 'https://planner.example/?shortcut=notvideo#import');
 });
 
-test('a missing, wrong or old key opens a note instead of importing', async () => {
-  for (const key of [null, 'mpk_' + 'x'.repeat(32)]) {
-    const r = await upload(key);
-    assert.equal(r.status, 200);
-    assert.equal((await r.json()).open, 'https://planner.example/?shortcut=oldkey#import');
-  }
+test('pickup: switch is Just me, so a member gets the note and the video stays for its owner', async () => {
+  const c = code((await (await drop()).json()).open);
+  const r = await asUser(member, `/claim/${c}`);
+  assert.equal(r.headers.get('location'), '/?shortcut=off#import');
 });
 
-test('owner: the setup link gives a signed file with a working key, twice within its 10 minutes', { skip: process.platform !== 'darwin' }, async () => {
-  const { url } = await (await asUser(owner, '/api/shortcut/link', { method: 'POST' })).json();
-  const local = url.replace('https://planner.example', BASE);
-  assert.match(url, /^https:\/\/planner\.example\/shortcut\/[\w-]{20,}\.shortcut$/);
-  for (let i = 0; i < 2; i++) {
-    const r = await fetch(local);
-    assert.equal(r.status, 200);
-    assert.equal(Buffer.from(await r.arrayBuffer()).toString('latin1', 0, 4), 'AEA1'); // Apple's signed archive
-  }
-  assert.equal((await fetch(`${BASE}/shortcut/${'y'.repeat(24)}.shortcut`)).status, 410);
-  assert.ok(db.users.get(owner.id).shortcut_key, 'only the key’s hash is kept');
+test('pickup signed out: kept through sign-in, then picked up', async () => {
+  const c = code((await (await drop()).json()).open);
+  const r = await fetch(`${BASE}/claim/${c}`, { redirect: 'manual' });
+  assert.equal(r.headers.get('location'), '/login');
+  const kept = r.headers.getSetCookie().find((x) => x.startsWith('mp_share='));
+  const login = await fetch(`${BASE}/login`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: kept.split(';')[0] }, body: new URLSearchParams({ password: PASSWORD }) });
+  assert.equal(login.headers.get('location'), `/claim/${c}`);
 });
 
-test('owner key: something that isn’t a video, or no imports left, opens the right note', async () => {
-  const key = db.users.newShortcutKey(owner.id);
-  const open = async (body) => (await (await upload(key, body)).json()).open;
-  assert.equal(await open(Buffer.from('https://www.tiktok.com/@cook/video/1'.padEnd(2000, ' '))), 'https://planner.example/?shortcut=notvideo#import');
+test('pickup: a code works once, an unknown one says expired, and the daily limit applies', async () => {
+  assert.equal((await asUser(owner, `/claim/${'q'.repeat(24)}`)).headers.get('location'), '/?shortcut=expired#import');
   const ins = db.db.prepare("INSERT INTO jobs (id, user_id, status, input, created_at, updated_at) VALUES (?, ?, 'done', '{}', ?, ?)");
   for (let i = 0; i < 15; i++) ins.run(`limit-${i}`, owner.id, Date.now(), Date.now());
-  assert.equal(await open(MP4), 'https://planner.example/?shortcut=limit#import');
+  const c = code((await (await drop()).json()).open);
+  assert.equal((await asUser(owner, `/claim/${c}`)).headers.get('location'), '/?shortcut=limit#import');
+});
+
+test('the owner saves the iCloud link; members can’t, and odd links are refused', async () => {
+  const put = (who, link) => asUser(who, '/api/admin/shortcut-link', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ link }) });
+  assert.equal((await put(member, 'https://www.icloud.com/shortcuts/' + 'a'.repeat(32))).status, 403);
+  assert.equal((await put(owner, 'https://evil.example/x')).status, 400);
+  const ok = await put(owner, 'https://www.icloud.com/shortcuts/' + 'b'.repeat(32));
+  assert.equal((await ok.json()).link, 'https://www.icloud.com/shortcuts/' + 'b'.repeat(32));
+  assert.equal((await (await asUser(owner, '/api/shortcut')).json()).link, 'https://www.icloud.com/shortcuts/' + 'b'.repeat(32));
+});
+
+test('the shortcut file is served signed, without signing in', { skip: process.platform !== 'darwin' }, async () => {
+  const r = await fetch(`${BASE}/shortcut/meal-planner.shortcut`);
+  assert.equal(r.status, 200);
+  assert.equal(Buffer.from(await r.arrayBuffer()).toString('latin1', 0, 4), 'AEA1');
 });
 
 test('a link shared while signed out survives sign-in', async () => {

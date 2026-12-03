@@ -109,13 +109,18 @@ If the shopping list (whole packages) is over budget, it plans again with more w
 
 ## iPhone shortcut (Just me)
 
-On an iPhone, in TikTok: **Share → Save video**. In the "Share to" pop-up TikTok shows next, tap **More → Meal Planner**. The recipe opens in the planner.
+On an iPhone, in TikTok: **Share → Save video**. In the "Share to" pop-up TikTok shows next, tap **More → Meal Planner**. The recipe opens in the planner. A saved video shared from Photos works too.
 
-- **What gets sent:** only the video the member shares to it. That's TikTok's own saved file; nothing is downloaded from TikTok and nothing else in Photos is looked at. The shortcut only appears for video files, never for links. Sharing a saved video from the Photos app works too.
-- **The shortcut** (`server/shortcut.js`) has three steps: POST the shared video to `/api/shortcut/upload`, then open the `open` address the planner answers with. That's the import's progress (`/?job=…`), or a short note (`/?shortcut=notvideo|limit|off|oldkey`).
-- **Setup, one tap:** Phone setup → **Set up the one-tap shortcut** → **Add the Meal Planner shortcut**. The planner makes the member a new key and builds their own copy with the key inside. It signs that copy on this Mac (`shortcuts sign --mode anyone`) and hands it to Shortcuts through a one-time link that's good for 10 minutes. Only the key's hash is kept (`users.shortcut_key`). A new copy replaces the old one, and the old one then opens the "old copy" note.
-- **Credit:** a shared video has no link, so the creator's @name is read from TikTok's watermark in the on-screen text. The local-AI engine does this; with Claude as the engine there's no on-screen text reading, and no credit.
-- **Also:** a TikTok link shared to `/share` while signed out is kept through sign-in (`mp_share` cookie). When a TikTok download fails, the server updates yt-dlp (at most once a day) and retries.
+- **Install:** one iCloud shortcut link for everyone. The Phone sheet's **Add the Meal Planner shortcut** opens it, and you tap Add Shortcut.
+  - **Making the link (owner, once per planner address):** open `/shortcut/meal-planner.shortcut` on the Mac, add it, then in Shortcuts right-click → Share → Copy iCloud Link. Paste it into the owner box in the same sheet. It's saved as the `SHORTCUT_LINK` setting.
+  - The server builds that file for its own address and signs it with `shortcuts sign --mode anyone` (`server/shortcut.js`).
+- **How it signs in without a key:** the shortcut POSTs the shared video to `/api/shortcut/drop` (no sign-in), which keeps it under a one-time code for 15 minutes. The shortcut then opens `/claim/<code>` in Safari, where the member's own session turns it into their import and deletes the drop.
+  - Signed out, the pickup is kept through sign-in (`mp_share` cookie).
+  - Unclaimed drops are deleted after 15 minutes.
+  - The drop door takes only MP4/MOV files, 30 an hour per address.
+- **Nothing downloaded from TikTok:** the video is TikTok's own saved file, picked by the member. The shortcut only takes video files, so it never appears for a link.
+- **Credit:** the creator's @name is read from TikTok's watermark in the on-screen text (the local-AI engine does this).
+- **Also:** when a TikTok link download fails, the server updates yt-dlp (at most once a day) and retries.
 
 Switch: `shortcut` on the dashboard's Experimental tab.
 
