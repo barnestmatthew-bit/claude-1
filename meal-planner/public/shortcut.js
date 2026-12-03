@@ -35,7 +35,7 @@ export function openShortcut({ api, toast }) {
   d.innerHTML = `<div class="sc-in">
     <div class="sc-head"><div><span class="sc-k">iPhone · one-time</span><b>Send TikTok recipes here</b></div><button class="sc-x" aria-label="Close">✕</button></div>
     <button class="sc-btn" data-add>Add the Meal Planner shortcut</button>
-    <p class="sc-small" data-after hidden>Tap <b>Add Shortcut</b> in the Shortcuts app. If it didn’t open, <a data-file download="Meal Planner.shortcut">get the file instead</a> and open it from Downloads.</p>
+    <p class="sc-small" data-after hidden>If Safari asks, tap <b>Download</b>, then open it (the ⬇ button in the address bar, or Files → Downloads) and tap <b>Add Shortcut</b>. <a data-file download="Meal Planner.shortcut">Download it again</a></p>
     <p class="sc-use"><b>Using it:</b> on a TikTok recipe tap <b>Share → Save video</b>. When TikTok pops up “Share to”, tap <b>More → Meal Planner</b>. The recipe opens here.</p>
     <p class="sc-small">It only ever gets the video you share to it. A saved video in Photos works too: Share → Meal Planner.</p>
   </div>`;
@@ -52,7 +52,9 @@ export function openShortcut({ api, toast }) {
       d.querySelector('[data-file]').href = url;
       d.querySelector('[data-after]').hidden = false;
       b.textContent = 'Add the Meal Planner shortcut'; b.disabled = false;
-      b.onclick = () => { location.href = `shortcuts://import-shortcut?url=${encodeURIComponent(url)}&name=${encodeURIComponent('Meal Planner')}`; };
+      // A direct download: Safari hands a .shortcut file to the Shortcuts app. (Shortcuts' own import-by-link
+      // only takes iCloud links now, so it fails for a file from this planner.)
+      b.onclick = () => { location.href = url; };
       b.onclick();
     } catch (err) { toast(err.message); b.disabled = false; b.textContent = 'Add the Meal Planner shortcut'; }
   };
