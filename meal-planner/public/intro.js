@@ -54,4 +54,26 @@ export async function offerTour({ me, toast = () => {}, auto = false } = {}) {
   return true;
 }
 
+/** Plays a how-to video full screen with the tour's player. Resolves false if the file isn't on the server. */
+export async function playHowTo(src, label = 'How-to video') {
+  try { if (!(await fetch(src, { method: 'HEAD' })).ok) return false; } catch { return false; }
+  document.querySelector('.tour')?.remove();
+  const el = document.createElement('div');
+  el.className = 'tour playing';
+  el.setAttribute('role', 'dialog');
+  el.setAttribute('aria-modal', 'true');
+  el.setAttribute('aria-label', label);
+  el.innerHTML = `<video class="tour-video" src="${escapeHtml(src)}" playsinline controls autoplay preload="auto"></video>
+    <button class="tour-close" aria-label="Close the video">✕ <span>Close</span></button>`;
+  document.body.append(el);
+  const v = el.querySelector('video');
+  const close = () => { v.pause(); el.remove(); };
+  v.play().catch(() => {});
+  v.addEventListener('ended', close);
+  el.querySelector('.tour-close').onclick = close;
+  el.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+  el.querySelector('.tour-close').focus();
+  return true;
+}
+
 function escapeHtml(s) { return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }

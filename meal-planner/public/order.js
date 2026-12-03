@@ -8,6 +8,7 @@
 //   const panel = mountOrder(el, { state(), api, toast, icon, isOwner })   panel.refresh() after the list changes
 
 import { CHAINS, WAY_LABEL, searchTerm, listText, fillCode } from '/lib/shop-links.js';
+import { playHowTo } from '/intro.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const walmartId = (p) => p && (/^\d{4,15}$/.test(String(p.productId || '')) || /walmart\.com\/ip\/(?:[^/?#]+\/)?\d{4,15}/.test(String(p.url || '')));
@@ -152,8 +153,14 @@ export function mountOrder(el, ctx) {
       <div class="ods-head"><div><span class="ods-k">${fillOutdated() ? 'Bookmark update' : 'One-time setup'}</span><b>${fillOutdated() ? 'Replace your Fill my cart bookmark' : 'Add the Fill my cart bookmark'}</b>
         <small>It runs on the store’s own site, in your own browser, and adds your whole list to your cart there. You check out yourself.</small></div>
         <button class="ods-x" aria-label="Close">✕</button></div>
+      <button class="od-link" data-howto hidden>▶ Watch how (40 seconds)</button>
       <ol class="ods-steps">${steps}</ol>
       <div class="ods-foot">${ios || android ? '<button class="od-btn ghost" data-copybm>Copy bookmark code</button>' : ''}<button class="od-btn" data-go>It’s set up: fill my ${esc(CHAINS[cur].label)} cart</button></div>`);
+    // A short how-to video for this device, if it's on the server (public/media/fill-*.mp4; not in git).
+    const howto = `/media/fill-${ios ? 'iphone' : android ? 'android' : 'computer'}.mp4`;
+    const hb = d.querySelector('[data-howto]');
+    fetch(howto, { method: 'HEAD' }).then((r) => { if (r.ok) hb.hidden = false; }).catch(() => {});
+    hb.onclick = () => playHowTo(howto, 'How to set up Fill my cart');
     d.querySelector('.od-bm')?.addEventListener('click', (e) => { e.preventDefault(); ctx.toast('Drag it to your bookmarks bar instead of clicking it'); });
     d.querySelector('[data-copybm]')?.addEventListener('click', () => copy(bookmarklet(), 'Bookmark code copied'));
     d.querySelector('[data-go]').onclick = () => { localStorage.setItem('mp-fill-ready', String(bmVersion)); d.close(); fillCart(cur, svc); };
