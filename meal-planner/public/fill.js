@@ -11,7 +11,7 @@
 // These are the sites' private requests, so a site redesign can break a store here; each adapter fails loudly.
 (() => {
   if (window.__mpFill) return window.__mpFill.focus();
-  const VERSION = 4; // shown in the panel; bump when the bookmark needs reinstalling
+  const VERSION = 5; // shown in the panel; bump when the bookmark needs reinstalling
   const host = location.hostname.replace(/^www\./, '');
 
   // ------------------------------------------------------------------ panel
@@ -173,12 +173,28 @@
       }));
     },
     async add(ctx, picks) {
-      // One request for the whole list.
-      const cartItemUpdates = picks.map(({ item, match }) => ({ itemId: match.id, quantity: match.qtyType === 'weight' ? 1 : Math.min(item.qty, match.max), quantityType: match.qtyType, trackingParams: {} }));
-      const r = await json('/graphql?operationName=UpdateCartItemsMutation', { method: 'POST', body: JSON.stringify({ operationName: 'UpdateCartItemsMutation', variables: { cartItemUpdates, cartType: ctx.cartType, requestTimestamp: Date.now(), cartId: ctx.cartId }, extensions: { persistedQuery: { version: 1, sha256Hash: ctx.hash.update } } }) });
-      const inCart = new Set((r.data?.updateCartItems?.cart?.cartItemCollection?.cartItems || []).map((c) => c.basketProduct?.id));
-      if (r.data?.updateCartItems?.__typename === 'CartsCartItemUpdateActionRequiredResponse') throw new Error('The site wants you to sign in or choose delivery/pickup first. Do that, then tap the bookmark again.');
-      return picks.map(({ match }) => inCart.has(match.id));
+      const send = async (batch) => {
+        const cartItemUpdates = batch.map(({ item, match }) => ({ itemId: match.id, quantity: match.qtyType === 'weight' ? 1 : Math.min(item.qty, match.max), quantityType: match.qtyType, trackingParams: {} }));
+        const r = await json('/graphql?operationName=UpdateCartItemsMutation', { method: 'POST', body: JSON.stringify({ operationName: 'UpdateCartItemsMutation', variables: { cartItemUpdates, cartType: ctx.cartType, requestTimestamp: Date.now(), cartId: ctx.cartId }, extensions: { persistedQuery: { version: 1, sha256Hash: ctx.hash.update } } }) });
+        const u = r.data?.updateCartItems;
+        if (u?.__typename === 'CartsCartItemUpdateActionRequiredResponse') throw new Error('The site wants you to sign in or choose delivery/pickup first. Do that, then tap the bookmark again.');
+        // The site names a product several ways (items_<shop>-<id>, item_<n>, the bare product id), and the phone and
+        // computer sites don't always use the same one, so any of them counts. updatedItemIds echoes what was sent.
+        const seen = new Set();
+        for (const c of u?.cart?.cartItemCollection?.cartItems || []) { const b = c.basketProduct || {}; [b.id, b.v4ItemId, b.legacyV3Id, b.productId].forEach((x) => x && seen.add(String(x))); }
+        for (const x of u?.updatedItemIds || []) if (x?.itemId && !x.cartItemUpdatePostUpdateAction) seen.add(String(x.itemId));
+        const ok = batch.map(({ match }) => seen.has(String(match.id)) || seen.has(String(match.id).split('-').pop()));
+        const why = r.errors?.[0]?.message || (u && !/Success/.test(u.__typename || '') ? u.__typename : '') || (!u ? 'no answer from the cart' : '');
+        return { ok, why };
+      };
+      // The whole list at once, as the site's own "add all" does; if none of it shows up, try smaller batches.
+      let { ok, why } = await send(picks);
+      if (!ok.some(Boolean)) {
+        ok = [];
+        for (let i = 0; i < picks.length; i += 8) { const b = await send(picks.slice(i, i + 8)); ok.push(...b.ok); why = why || b.why; }
+      }
+      if (!ok.some(Boolean)) throw new Error(`The store didn’t accept the items${why ? ` (${why})` : ''}. Open the cart to check, pick delivery or pickup, then tap the bookmark again.`);
+      return ok;
     },
   };
 
