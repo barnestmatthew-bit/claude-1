@@ -262,7 +262,34 @@ function run(cmd, args, { timeout = 180_000 } = {}) {
   });
 }
 
+// TikTok changes its site every so often and yt-dlp catches up within days. When a download fails, update yt-dlp
+// (at most once a day) and try once more, so a TikTok change fixes itself instead of breaking every import.
+let lastUpdate = 0;
+async function updateYtdlp() {
+  if (Date.now() - lastUpdate < 864e5) return false;
+  lastUpdate = Date.now();
+  const bin = process.env.YTDLP_PATH || (await run('/bin/sh', ['-c', 'command -v yt-dlp']).catch(() => '')).trim();
+  try {
+    if (/homebrew|Cellar|\/usr\/local\//.test(bin)) await run(existsSync('/opt/homebrew/bin/brew') ? '/opt/homebrew/bin/brew' : 'brew', ['upgrade', 'yt-dlp'], { timeout: 300_000 });
+    else if (bin) await run(bin, ['-U'], { timeout: 300_000 });
+    else await run('python3', ['-m', 'pip', 'install', '-U', 'yt-dlp'], { timeout: 300_000 });
+    console.log('[yt-dlp] updated after a failed download');
+    return true;
+  } catch (e) {
+    // "already up-to-date" also lands here on some installs; either way, retry once
+    console.warn('[yt-dlp] update:', (e.stderr || e.message).split('\n').filter(Boolean).pop());
+    return true;
+  }
+}
+
 async function ytdlp(url, dir) {
+  try { await ytdlpOnce(url, dir); } catch (e) {
+    if (/not installed/.test(e.message) || !(await updateYtdlp())) throw e;
+    await ytdlpOnce(url, dir);
+  }
+}
+
+async function ytdlpOnce(url, dir) {
   const args = [
     '--no-playlist', '--no-warnings', '--no-progress',
     '-f', 'b[ext=mp4]/b',

@@ -109,13 +109,15 @@ If the shopping list (whole packages) is over budget, it plans again with more w
 
 ## iPhone shortcut (Just me)
 
-Share a TikTok straight to the planner from an iPhone, without the server downloading anything from TikTok:
+On an iPhone, in TikTok: **Share → More → Meal Planner**. That's the whole thing for the member.
 
-1. In TikTok, tap **Share → Save video** (TikTok's own button; it only appears when the creator allows saving).
-2. Tap **Share → Meal Planner**. The shortcut takes the newest video in Photos saved in the last 15 minutes, never anything older, and sends it with the link to `POST /api/shortcut/upload`. The recipe is read from it like any upload (local Whisper and on-screen text) and credits the link.
-3. The planner opens on that import's progress (`/?job=…`). If there was no fresh video, it opens with a note instead (`/?shortcut=nosave`).
+The shortcut has three plain steps (`server/shortcut.js`): it takes what TikTok shared, adds it to this planner's `/share?url=…`, and opens that in Safari. The planner then imports the link exactly like a pasted one. It needs no key, no Photos access and no upload, and nothing in it can break on the phone, because the real work happens on the server.
 
-Setup: Phone setup → **Set up the one-tap shortcut**. **Copy my key** makes a personal key, which is shown once; only its hash is kept in `users.shortcut_key`, and a new key replaces the old one. **Add the shortcut** downloads `/shortcut/meal-planner.shortcut`. The server builds that file for its own address (`server/shortcut.js`), signs it on this Mac with `shortcuts sign --mode anyone`, and keeps it in `data/shortcuts/`. The shortcut asks for the key when it's added and sends it as `Authorization: Bearer mpk_…`, because Shortcuts has no browser cookies. Switch: `shortcut` on the dashboard's Experimental tab.
+- **Setup:** Phone setup → **Set up the one-tap shortcut** → **Add the Meal Planner shortcut** (a `shortcuts://import-shortcut` link to `/shortcut/meal-planner.shortcut`, with a plain download as the fallback). The server builds the file for its own address, signs it on this Mac with `shortcuts sign --mode anyone`, and keeps it in `data/shortcuts/`.
+- **Signed out in Safari:** `/share` remembers the link in an `mp_share` cookie for 30 minutes, and the sign-in finishes by importing it.
+- **Self-repair:** when a TikTok download fails, the server updates yt-dlp (at most once a day) and tries again.
+
+Switch: `shortcut` on the dashboard's Experimental tab.
 
 ## Recipe Ears (Chrome extension, Just me)
 

@@ -191,12 +191,11 @@ async function handle(req, res) {
     }
   }
 
-  // The iPhone shortcut signs in with the member's own key instead of a cookie (Shortcuts has no browser cookies).
-  const viaKey = p === '/api/shortcut/upload' && req.method === 'POST';
-  const me = viaKey ? db.users.byShortcutKey((req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim()) : auth.currentUser(req, res);
-  if (viaKey && !me) return send(res, 401, { error: 'That shortcut key isn’t right. In the planner: Account → iPhone shortcut → New key, then add the shortcut again.' });
+  const me = auth.currentUser(req, res);
   if (!me) {
     if (p.startsWith('/api/')) return send(res, 401, { error: 'Not signed in' });
+    // A TikTok shared from the phone while this browser is signed out: keep it, and import it right after sign-in.
+    if (p === '/share') auth.rememberShare(req, res, url.search);
     res.writeHead(303, { Location: '/login' });
     return res.end();
   }
@@ -526,33 +525,12 @@ async function handle(req, res) {
     }
   }
 
-  if ((p === '/api/tiktok' || p === '/api/tiktok/upload' || p === '/api/tiktok/audio' || p === '/api/shortcut/upload' || p === '/api/remix/create') && req.method === 'POST' && !may('recipes')) return noPerm('adding recipes');
+  if ((p === '/api/tiktok' || p === '/api/tiktok/upload' || p === '/api/tiktok/audio' || p === '/api/remix/create') && req.method === 'POST' && !may('recipes')) return noPerm('adding recipes');
 
-  // ---- iPhone shortcut: share a TikTok after tapping its Save video; the saved video comes here (server/shortcut.js)
+  // ---- iPhone shortcut (server/shortcut.js): one-tap setup info for the Phone sheet
   if (p === '/api/shortcut' && req.method === 'GET') {
     if (!features.on('shortcut', me)) return send(res, 403, { error: 'The iPhone shortcut is not switched on for you yet.' });
-    return send(res, 200, { hasKey: !!me.shortcut_key, keyAt: me.shortcut_key_at || null, file: '/shortcut/meal-planner.shortcut', freshMinutes: shortcut.FRESH_MINUTES });
-  }
-  if (p === '/api/shortcut/key' && req.method === 'POST') {
-    if (!features.on('shortcut', me)) return send(res, 403, { error: 'The iPhone shortcut is not switched on for you yet.' });
-    db.events.track(me, 'shortcut_key');
-    return send(res, 200, { key: db.users.newShortcutKey(uid) }); // shown once; only its hash is kept
-  }
-  if (p === '/api/shortcut/upload' && req.method === 'POST') {
-    const home = auth.publicOrigin(req);
-    const help = (why) => send(res, 200, { open: `${home}/?shortcut=${why}#import` });
-    if (!features.on('shortcut', me)) return help('off');
-    const link = url.searchParams.get('url') || '';
-    const credit = (link.match(/https?:\/\/\S*tiktok\.com\S*/i) || [])[0] || '';
-    if (!credit || !tiktok.isTikTokUrl(credit)) return help('notiktok');
-    if (tiktok.importsToday(uid) >= tiktok.IMPORTS_PER_DAY) return help('limit');
-    const buf = await readBody(req, MAX_VIDEO);
-    if (buf.length < 1000) return help('nosave'); // no video saved in the last few minutes
-    const author = (credit.match(/tiktok\.com\/@([\w.-]+)/i) || [])[1] || null;
-    const job = await tiktok.startImport({ userId: uid, videoBuffer: buf, creditUrl: credit, creditAuthor: author });
-    db.activity.add(uid, 'tiktok_import');
-    db.events.track(me, 'tiktok_import', { via: 'shortcut' });
-    return send(res, 202, { id: job.id, open: `${home}/?job=${job.id}` });
+    return send(res, 200, { file: '/shortcut/meal-planner.shortcut' });
   }
   if (p === '/api/tiktok' && req.method === 'POST') {
     const { url: videoUrl, text } = await readJson(req);

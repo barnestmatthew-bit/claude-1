@@ -23,7 +23,7 @@ import { openCamera } from '/camera.js';
 import { applyTable, canDo, sharedTable, tableKey, tableTag, tableWelcome, tableHtml, bindTable } from '/table.js';
 import { termsHtml, bindTerms, lockDialog, signInHtml, bindSignIn, ownerLinksHtml, returnMessage } from '/members.js';
 import { syncLook, saveLook, carrySearch } from '/look.js';
-import { openShortcut, shortcutNote } from '/shortcut.js';
+import { openShortcut } from '/shortcut.js';
 
 hydrateIcons();
 
@@ -1175,7 +1175,7 @@ async function openPhone() {
       <p><b>1. Open it.</b> Scan the code with your phone's camera, or type:</p>
       <p>${info.urls.map((u) => `<code>${esc(u)}</code>`).join('<br>')}</p></div></div>
     <p><b>2. Add it to your home screen.</b> iPhone: Share → Add to Home Screen. Android: ⋮ → Add to Home screen.</p>
-    ${me?.features?.shortcut ? '<p><b>3. Send TikToks to it.</b> iPhone: <button type="button" class="btn" id="sc-open">Set up the one-tap shortcut</button>, then in TikTok tap Share → Save video, and Share → Meal Planner. Android: once installed, the app shows up in TikTok\'s Share menu.</p>' : ''}
+    ${me?.features?.shortcut ? '<p><b>3. Send TikToks to it.</b> iPhone: <button type="button" class="btn" id="sc-open">Set up the one-tap shortcut</button>, then in TikTok tap Share → More → Meal Planner. Android: once installed, the app shows up in TikTok\'s Share menu.</p>' : ''}
     <p${me?.features?.shortcut ? ' hidden' : ''}><b>3. Send TikToks to it.</b> iPhone: make a Shortcut that opens <code>${esc(info.url)}/share?url=</code> followed by the Shortcut Input, and turn on Show in Share Sheet. Android: once installed, the app shows up in TikTok's Share menu.</p>`, { wide: true });
   document.getElementById('sc-open')?.addEventListener('click', () => { document.getElementById('sc-open').closest('dialog')?.close(); openShortcut({ api, toast }); });
 }
@@ -1267,8 +1267,6 @@ if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWor
   const job = params.get('job'); // an import Recipe Ears (the Chrome extension) already started
   const start = (location.hash || '').slice(1);
   history.replaceState(null, '', '/pass' + location.hash);
-  const note = shortcutNote(params.get('shortcut')); // the iPhone shortcut opened the planner to explain something
-  if (note) { go('printer'); $('#pr-feed').innerHTML = `<div class="ticket-out"><p class="error">${esc(note)}</p></div>`; return; }
   if (job) { go('printer'); startImport(Promise.resolve({ id: job })); return; }
   if (shared !== null) {
     go('printer');
