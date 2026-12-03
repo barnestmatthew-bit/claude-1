@@ -35,6 +35,7 @@ const { parseSize } = await import('./stores/pricing.js');
 const { INGREDIENTS } = await import('../lib/ingredients.js');
 const { ocrAvailable, ocrImage } = await import('./recipe/ocr.js');
 const tiktok = await import('./tiktok.js');
+const shortcut = await import('./shortcut.js');
 const QR = (await import('qrcode')).default;
 const db = await import('./db.js');
 const auth = await import('./auth.js');
@@ -178,7 +179,22 @@ async function handle(req, res) {
   if (p.startsWith('/media/')) return serveMedia(req, res, p);
   if (await auth.handleAuth(req, res, url, { send, readBody })) return;
 
-  const me = auth.currentUser(req, res);
+  // The iPhone shortcut file (no secrets in it: just this planner's address). Public so Safari can hand it to Shortcuts.
+  if (p === '/shortcut/meal-planner.shortcut' && req.method === 'GET') {
+    try {
+      const file = await shortcut.signedShortcut(auth.publicOrigin(req));
+      res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Disposition': 'attachment; filename="Meal Planner.shortcut"', 'Cache-Control': 'no-store' });
+      return res.end(file);
+    } catch (e) {
+      console.warn('[shortcut]', e.stderr || e.message);
+      return send(res, 503, { error: 'Couldn’t build the shortcut on this server.' });
+    }
+  }
+
+  // The iPhone shortcut signs in with the member's own key instead of a cookie (Shortcuts has no browser cookies).
+  const viaKey = p === '/api/shortcut/upload' && req.method === 'POST';
+  const me = viaKey ? db.users.byShortcutKey((req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim()) : auth.currentUser(req, res);
+  if (viaKey && !me) return send(res, 401, { error: 'That shortcut key isn’t right. In the planner: Account → iPhone shortcut → New key, then add the shortcut again.' });
   if (!me) {
     if (p.startsWith('/api/')) return send(res, 401, { error: 'Not signed in' });
     res.writeHead(303, { Location: '/login' });
@@ -510,7 +526,34 @@ async function handle(req, res) {
     }
   }
 
-  if ((p === '/api/tiktok' || p === '/api/tiktok/upload' || p === '/api/tiktok/audio' || p === '/api/remix/create') && req.method === 'POST' && !may('recipes')) return noPerm('adding recipes');
+  if ((p === '/api/tiktok' || p === '/api/tiktok/upload' || p === '/api/tiktok/audio' || p === '/api/shortcut/upload' || p === '/api/remix/create') && req.method === 'POST' && !may('recipes')) return noPerm('adding recipes');
+
+  // ---- iPhone shortcut: share a TikTok after tapping its Save video; the saved video comes here (server/shortcut.js)
+  if (p === '/api/shortcut' && req.method === 'GET') {
+    if (!features.on('shortcut', me)) return send(res, 403, { error: 'The iPhone shortcut is not switched on for you yet.' });
+    return send(res, 200, { hasKey: !!me.shortcut_key, keyAt: me.shortcut_key_at || null, file: '/shortcut/meal-planner.shortcut', freshMinutes: shortcut.FRESH_MINUTES });
+  }
+  if (p === '/api/shortcut/key' && req.method === 'POST') {
+    if (!features.on('shortcut', me)) return send(res, 403, { error: 'The iPhone shortcut is not switched on for you yet.' });
+    db.events.track(me, 'shortcut_key');
+    return send(res, 200, { key: db.users.newShortcutKey(uid) }); // shown once; only its hash is kept
+  }
+  if (p === '/api/shortcut/upload' && req.method === 'POST') {
+    const home = auth.publicOrigin(req);
+    const help = (why) => send(res, 200, { open: `${home}/?shortcut=${why}#import` });
+    if (!features.on('shortcut', me)) return help('off');
+    const link = url.searchParams.get('url') || '';
+    const credit = (link.match(/https?:\/\/\S*tiktok\.com\S*/i) || [])[0] || '';
+    if (!credit || !tiktok.isTikTokUrl(credit)) return help('notiktok');
+    if (tiktok.importsToday(uid) >= tiktok.IMPORTS_PER_DAY) return help('limit');
+    const buf = await readBody(req, MAX_VIDEO);
+    if (buf.length < 1000) return help('nosave'); // no video saved in the last few minutes
+    const author = (credit.match(/tiktok\.com\/@([\w.-]+)/i) || [])[1] || null;
+    const job = await tiktok.startImport({ userId: uid, videoBuffer: buf, creditUrl: credit, creditAuthor: author });
+    db.activity.add(uid, 'tiktok_import');
+    db.events.track(me, 'tiktok_import', { via: 'shortcut' });
+    return send(res, 202, { id: job.id, open: `${home}/?job=${job.id}` });
+  }
   if (p === '/api/tiktok' && req.method === 'POST') {
     const { url: videoUrl, text } = await readJson(req);
     if (!videoUrl && !text) return send(res, 400, { error: 'Paste a TikTok link or the caption text' });

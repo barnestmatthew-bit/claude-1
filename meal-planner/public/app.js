@@ -14,6 +14,7 @@ import { openCamera } from '/camera.js';
 import { applyTable, canDo, sharedTable, tableKey, tableTag, tableWelcome, tableHtml, bindTable } from '/table.js';
 import { termsHtml, bindTerms, lockDialog, signInHtml, bindSignIn, ownerLinksHtml, returnMessage } from '/members.js';
 import { syncLook, saveLook, carrySearch } from '/look.js';
+import { openShortcut, shortcutNote } from '/shortcut.js';
 
 hydrateIcons();
 
@@ -1177,11 +1178,13 @@ async function openPhone() {
     <span class="a-title3">3. Send TikToks straight to it</span>
     <ul class="steps-plain">
       <li><b>Android:</b> once it's installed over HTTPS (see “Away from home”), “Meals” appears in TikTok's <b>Share → More</b> menu.</li>
-      <li><b>iPhone:</b> make a one-time Shortcut. In the Shortcuts app: <b>+</b> → <b>Add Action</b> → <b>URL</b> and enter <code>${esc(shareUrl)}</code>. Then add <b>Shortcut Input</b> right after it (tap the end of the URL → <b>Select Variable</b> → Shortcut Input). Add the action <b>Open URLs</b>. In the shortcut's settings (ⓘ) turn on <b>Show in Share Sheet</b> and name it “Add to Meals”. In TikTok: <b>Share → More → Add to Meals</b>.</li>
+      ${me?.features?.shortcut ? '<li><b>iPhone:</b> <button type="button" class="a-btn a-btn--soft" id="sc-open">Set up the one-tap shortcut</button> Then in TikTok: <b>Share → Save video</b>, and <b>Share → Meal Planner</b>.</li>' : ''}
+      <li${me?.features?.shortcut ? ' hidden' : ''}><b>iPhone:</b> make a one-time Shortcut. In the Shortcuts app: <b>+</b> → <b>Add Action</b> → <b>URL</b> and enter <code>${esc(shareUrl)}</code>. Then add <b>Shortcut Input</b> right after it (tap the end of the URL → <b>Select Variable</b> → Shortcut Input). Add the action <b>Open URLs</b>. In the shortcut's settings (ⓘ) turn on <b>Show in Share Sheet</b> and name it “Add to Meals”. In TikTok: <b>Share → More → Add to Meals</b>.</li>
     </ul>
     <span class="a-title3">Away from home</span>
     <p class="a-small">The app runs on this computer, so your phone needs to reach it. On your home Wi-Fi it just works. To reach it from anywhere, privately and for free, install <a href="https://tailscale.com/download" target="_blank" rel="noopener">Tailscale</a> on this computer and your phone (same account). Then run <code>tailscale serve --bg ${location.port || 3000}</code> on this computer and open the <code>https://…ts.net</code> address it prints. Over HTTPS, the app also keeps working offline in the store and can use your location to find stores.</p>
     <p class="a-small a-muted">Keep this computer awake while you use it from your phone (for example, run <code>caffeinate -s npm start</code> on a Mac).</p>`;
+  $('#sc-open')?.addEventListener('click', () => { $('#modal').close(); openShortcut({ api, toast }); });
   $('#modal').showModal();
 }
 $('#share-help').addEventListener('click', (e) => { e.preventDefault(); openPhone(); });
@@ -1445,8 +1448,12 @@ function handleSharedLink() {
   if ((params.has('design') || params.has('layout') || params.has('colors')) && !params.has('import')) history.replaceState(null, '', '/' + location.hash);
   const shared = params.get('import');
   const job = params.get('job'); // an import Recipe Ears (the Chrome extension) already started
-  if (location.hash === '#import' || shared !== null || job) showTab('import');
-  if (job) {
+  const note = shortcutNote(params.get('shortcut')); // the iPhone shortcut opened the planner to explain something
+  if (location.hash === '#import' || shared !== null || job || note) showTab('import');
+  if (note) {
+    history.replaceState(null, '', '/#import');
+    $('#tt-progress').innerHTML = `<div class="a-card"><p class="error">${esc(note)}</p></div>`;
+  } else if (job) {
     history.replaceState(null, '', '/#import');
     startImport(Promise.resolve({ id: job }));
   } else if (shared !== null) {

@@ -174,6 +174,8 @@ if (!inviteCols.includes('table_role')) db.exec('ALTER TABLE invites ADD COLUMN 
 if (!userCols.includes('seen_updates')) db.exec('ALTER TABLE users ADD COLUMN seen_updates TEXT'); // JSON list of "what's new" videos watched
 if (!userCols.includes('look')) db.exec('ALTER TABLE users ADD COLUMN look TEXT'); // {layout, colors}: the member's look, on every device
 if (!userCols.includes('order_terms_at')) db.exec('ALTER TABLE users ADD COLUMN order_terms_at INTEGER');
+if (!userCols.includes('shortcut_key')) db.exec('ALTER TABLE users ADD COLUMN shortcut_key TEXT'); // hash of the iPhone shortcut's personal key
+if (!userCols.includes('shortcut_key_at')) db.exec('ALTER TABLE users ADD COLUMN shortcut_key_at INTEGER');
 
 export const now = () => Date.now();
 export const hash = (s) => createHash('sha256').update(String(s)).digest('hex');
@@ -185,6 +187,9 @@ export const users = {
   get: (id) => db.prepare('SELECT * FROM users WHERE id = ?').get(id),
   byEmail: (email) => db.prepare('SELECT * FROM users WHERE email = ?').get(String(email || '').trim()),
   byGoogle: (sub) => db.prepare('SELECT * FROM users WHERE google_sub = ?').get(sub),
+  byShortcutKey: (key) => (/^mpk_[\w-]{20,}$/.test(String(key || '')) ? db.prepare('SELECT * FROM users WHERE shortcut_key = ?').get(hash(key)) || null : null),
+  /** A new key for the iPhone shortcut (only its hash is kept; the old key stops working). */
+  newShortcutKey(id) { const key = 'mpk_' + token(24); db.prepare('UPDATE users SET shortcut_key = ?, shortcut_key_at = ? WHERE id = ?').run(hash(key), now(), id); return key; },
   count: () => db.prepare('SELECT COUNT(*) AS n FROM users').get().n,
   admin: () => db.prepare('SELECT * FROM users WHERE is_admin = 1 ORDER BY created_at LIMIT 1').get(),
   list: () => db.prepare('SELECT id, name, email, is_admin, created_at, last_seen, google_sub IS NOT NULL AS google FROM users ORDER BY created_at').all(),

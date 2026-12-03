@@ -107,6 +107,16 @@ data/                    your recipes and price book (created on first save, not
 
 If the shopping list (whole packages) is over budget, it plans again with more weight on cost.
 
+## iPhone shortcut (Just me)
+
+Share a TikTok straight to the planner from an iPhone, without the server downloading anything from TikTok:
+
+1. In TikTok, tap **Share → Save video** (TikTok's own button; it only appears when the creator allows saving).
+2. Tap **Share → Meal Planner**. The shortcut takes the newest video in Photos saved in the last 15 minutes, never anything older, and sends it with the link to `POST /api/shortcut/upload`. The recipe is read from it like any upload (local Whisper and on-screen text) and credits the link.
+3. The planner opens on that import's progress (`/?job=…`). If there was no fresh video, it opens with a note instead (`/?shortcut=nosave`).
+
+Setup: Phone setup → **Set up the one-tap shortcut**. **Copy my key** makes a personal key, which is shown once; only its hash is kept in `users.shortcut_key`, and a new key replaces the old one. **Add the shortcut** downloads `/shortcut/meal-planner.shortcut`. The server builds that file for its own address (`server/shortcut.js`), signs it on this Mac with `shortcuts sign --mode anyone`, and keeps it in `data/shortcuts/`. The shortcut asks for the key when it's added and sends it as `Authorization: Bearer mpk_…`, because Shortcuts has no browser cookies. Switch: `shortcut` on the dashboard's Experimental tab.
+
 ## Recipe Ears (Chrome extension, Just me)
 
 `extension/` is a Chrome extension for TikToks that won't download. Play the video in Chrome, click the Recipe Ears
