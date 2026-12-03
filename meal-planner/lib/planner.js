@@ -7,13 +7,16 @@
 // two people's targets, while staying inside the weekly grocery budget.
 
 import { INGREDIENTS, macrosFor, costFor, AISLE_ORDER } from './ingredients.js';
+import { DIETS } from './diets/index.js';
+import { FIBER, dayStats, nutritionPenalty, dayNotes } from './nutrition.js';
 
 export const MEALS = ['breakfast', 'lunch', 'dinner', 'snack'];
 export const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 export const DEFAULT_SPLIT = { breakfast: 0.25, lunch: 0.3, dinner: 0.35, snack: 0.1 };
 
 // Staples most kitchens already have; they're listed but can be ticked off.
-export const PANTRY = new Set(['olive_oil', 'butter', 'honey', 'maple_syrup', 'soy_sauce', 'taco_seasoning', 'garlic']);
+export const PANTRY = new Set(['olive_oil', 'butter', 'honey', 'maple_syrup', 'soy_sauce', 'taco_seasoning', 'garlic',
+  ...Object.keys(INGREDIENTS).filter((k) => INGREDIENTS[k].pantry)]); // + salt, dried spices
 
 const MIN_PORTION = 0.5;
 const MAX_PORTION = 3;
@@ -122,8 +125,86 @@ export const recipeUses = (r, food) => r.ingredients.some((l) => lineIs(l, food)
 function recipeAllowed(r, meal, prefs) {
   if (!r.meals.includes(meal)) return false;
   if (prefs.vegetarian && !r.tags?.includes('vegetarian')) return false;
+  if (prefs.diet && DIETS[prefs.diet] && !dietAllows(DIETS[prefs.diet], r)) return false;
   if (prefs.exclude?.length && prefs.exclude.some((x) => recipeUses(r, x))) return false;
   return true;
+}
+
+// ---------------------------------------------------------------- diets and nutrition
+
+/** A recipe line as a database-shaped ingredient (imported lines carry their own totals). */
+function lineIngredient(line) {
+  if (line.id && INGREDIENTS[line.id]) return INGREDIENTS[line.id];
+  const per = 100 / Math.max(line.g || 1, 1);
+  return { kcal: (line.kcal || 0) * per, p: (line.p || 0) * per, c: (line.c || 0) * per, f: (line.f || 0) * per, fiber: 0, groups: [] };
+}
+
+/**
+ * Whether a diet (lib/diets) allows a recipe: its food rules (allow/deny by group or id; an id rule beats a group
+ * rule) and its per-serving rules (net carbs, carb/protein/fat share of calories).
+ */
+export function dietAllows(D, r) {
+  if (!D) return true;
+  const F = D.foods || {};
+  const n = { kcal: 0, p: 0, c: 0, f: 0, fiber: 0 };
+  for (const l of r.ingredients) {
+    const ing = lineIngredient(l);
+    const g = ing.groups || [];
+    if (l.id && F.denyIds?.includes(l.id)) return false;
+    if (!(l.id && F.allowIds?.includes(l.id))) {
+      if (F.denyGroups?.some((x) => g.includes(x))) return false;
+      if (F.allowGroups && (!g.length || !g.every((x) => F.allowGroups.includes(x)))) return false;
+    }
+    const k = l.g / 100;
+    n.kcal += ing.kcal * k; n.p += ing.p * k; n.c += ing.c * k; n.f += ing.f * k; n.fiber += (ing.fiber ?? FIBER[l.id] ?? 0) * k;
+  }
+  const R = D.recipe || {}, net = Math.max(0, n.c - n.fiber), kcal = Math.max(n.kcal, 1);
+  if (R.maxNetCarbsG != null && net > R.maxNetCarbsG) return false;
+  if (R.maxCarbPct != null && (net * 400) / kcal > R.maxCarbPct) return false;
+  if (R.minProteinPct != null && (n.p * 400) / kcal < R.minProteinPct) return false;
+  if (R.minFatPct != null && (n.f * 900) / kcal < R.minFatPct) return false;
+  return true;
+}
+
+/** Share (0–1, by weight) of a recipe in the diet's preferred food groups. */
+function preferShare(D, r) {
+  const want = D?.foods?.preferGroups;
+  if (!want?.length) return 0;
+  let all = 0, good = 0;
+  for (const l of r.ingredients) { all += l.g; if ((lineIngredient(l).groups || []).some((g) => want.includes(g))) good += l.g; }
+  return all ? good / all : 0;
+}
+
+/** dayStats for one person's portion of one recipe; days add these up (addStats). */
+const portionStats = (r, mult) => dayStats(r.ingredients.map((l) => ({ id: l.id, g: l.g * mult, ingredient: lineIngredient(l) })));
+function addStats(a, b) {
+  if (!a) return { ...b, groupG: { ...b.groupG } };
+  for (const k in b) if (typeof b[k] === 'number') a[k] = (a[k] || 0) + b[k];
+  for (const g in b.groupG) a.groupG[g] = (a.groupG[g] || 0) + b.groupG[g];
+  return a;
+}
+/** Over a diet's daily net-carb cap (keto, carnivore): smooth, ~1 at 50% over. */
+function carbCapPenalty(st, D) {
+  const cap = D?.perDay?.netCarbsMaxG;
+  if (!cap || !st) return 0;
+  const over = Math.max(0, (st.c - st.fiberG) / cap - 1);
+  return 4 * over * over;
+}
+
+/**
+ * Nutrition for each day of a plan, per person: dayStats, the general nutrition notes ("Low on fiber…"), and
+ * the diet's net-carb count. For the day view.
+ */
+export function dayNutrition(day, recipesById, people, split = DEFAULT_SPLIT, dietId = null) {
+  const D = DIETS[dietId] || null;
+  return people.map((person) => {
+    let st = null;
+    for (const [meal, slot] of Object.entries(day.meals)) {
+      const r = recipesById.get(slot.recipeId);
+      if (r) st = addStats(st, portionStats(r, portionFor(r, person, meal, split)));
+    }
+    return st ? { stats: st, notes: dayNotes(st, person, D), netCarbs: Math.max(0, st.c - st.fiberG) } : { stats: null, notes: [], netCarbs: 0 };
+  });
 }
 
 /**
@@ -199,7 +280,7 @@ export function buildPlan(o) {
     best = near.sort((a, b) => varied(b) - varied(a) || a.estimatedCost - b.estimatedCost)[0];
   }
   best.overBudget = best.estimatedCost > budget;
-  best.options = { strict: prefs.strict, variety: prefs.variety };
+  best.options = { strict: prefs.strict, variety: prefs.variety, diet: prefs.diet };
   best.fit = planFit(best, recipes);
   return best;
 }
@@ -214,6 +295,7 @@ function cleanPrefs(p) {
     recent: Array.isArray(p.recent) ? p.recent.map(String).slice(0, 60) : [],
     strict: !!p.strict,
     variety: VARIETY[p.variety] ? p.variety : 'balanced',
+    diet: DIETS[p.diet] ? p.diet : null,
   };
 }
 
@@ -245,6 +327,9 @@ function planWithLambda({ people, recipes, days, meals, split, locks, prefs, see
   const vw = VARIETY[prefs.variety] * (strict ? 0.7 : 1);
   const costW = lambda / (REF_MEAL_COST * people.length);
   const wanted = new Set(prefs.recipes.filter((id) => byId.has(id)));
+  const diet = DIETS[prefs.diet] || null;
+  const PW = 40; // daily protein shortfall
+  const NW = 0.25; // nutrition (fiber, veg, sugar…) weight per person-day
   const recent = new Set(prefs.recent);
   const cumShare = {};
   meals.reduce((s, m) => (cumShare[m] = s + split[m]), 0);
@@ -262,6 +347,8 @@ function planWithLambda({ people, recipes, days, meals, split, locks, prefs, see
         cost: mealCost(r, people, meal, split), mains: mainFoods(r),
         macros: mults.map((m) => ({ kcal: n.kcal * m, p: n.p * m, c: n.c * m, f: n.f * m })),
         include: prefs.include.filter((f) => recipeUses(r, f)),
+        prefer: preferShare(diet, r),
+        stats: mults.map((m) => portionStats(r, m)),
       };
       memo.set(k, v);
     }
@@ -309,13 +396,14 @@ function planWithLambda({ people, recipes, days, meals, split, locks, prefs, see
         }
         s += vw * v + (today.has(r.id) ? 10 : 0);
         if (wanted.has(r.id) && !times) s -= 4;
+        s -= 0.4 * x.prefer;
         for (const f of x.include) s -= (foodCount.get(f) || 0) === 0 ? 1.5 : (foodCount.get(f) === 1 ? 0.5 : 0);
         return { id: r.id, score: s };
       }).sort((a, b) => a.score - b.score);
 
       const chosen = lockedId ?? scored[0]?.id ?? null;
       grid[d][meal] = chosen;
-      const cands = scored.slice(0, 10).map((s) => s.id);
+      const cands = scored.slice(0, 14).map((s) => s.id);
       for (const id of wanted) if (!cands.includes(id) && byId.get(id).meals.includes(meal) && recipeAllowed(byId.get(id), meal, prefs)) cands.push(id);
       slots.push({ d, meal, locked: !!lockedId, cands });
       if (chosen) {
@@ -332,28 +420,56 @@ function planWithLambda({ people, recipes, days, meals, split, locks, prefs, see
   }
 
   // ---- the whole week's score: what the swap rounds minimise
+  // Everything that depends on one day alone (fit, whole-day macros, nutrition, same-day repeats) is cached by
+  // that day's meals, so a swap only rescores the day it touches.
+  const dayCache = new Map();
+  const dayLocal = (d) => {
+    const ids = meals.map((m) => grid[d][m]);
+    const key = ids.join('|');
+    let v = dayCache.get(key);
+    if (v !== undefined) return v;
+    v = 0;
+    const seen = new Set(), dayMains = new Map();
+    const tot = people.map(() => ({ kcal: 0, p: 0, c: 0, f: 0 }));
+    const nst = people.map(() => null);
+    meals.forEach((meal, k) => {
+      const id = ids[k];
+      if (!id) return;
+      const x = info(byId.get(id), meal);
+      v += MW * x.err - 0.4 * x.prefer;
+      if (seen.has(id)) v += 10;
+      seen.add(id);
+      for (const m of x.mains) dayMains.set(m, (dayMains.get(m) || 0) + 1);
+      x.stats.forEach((st, i) => (nst[i] = addStats(nst[i], st)));
+      x.macros.forEach((m, i) => (tot[i] = add(tot[i], m)));
+    });
+    for (const c of dayMains.values()) if (c > 1) v += vw * 0.6 * (c - 1);
+    nst.forEach((st, i) => { if (st) v += (NW * nutritionPenalty(st, people[i], diet) + carbCapPenalty(st, diet)) / people.length; });
+    if (DW) v += (DW * meals.length * people.reduce((e, p, i) => e + dayError(tot[i], p, 1, true), 0)) / people.length;
+    // Falling short on protein over the whole day matters more than any one meal shows (flexible mode too).
+    v += (PW * people.reduce((e, p, i) => { const sh = Math.max(0, 1 - tot[i].p / Math.max(p.p, 1)); return e + sh * sh; }, 0)) / people.length;
+    dayCache.set(key, v);
+    return v;
+  };
+
+  // ---- the whole week's score: what the swap rounds minimise
   const weekScore = () => {
     let s = 0;
     const count = new Map(), mains = new Map(), foods = new Map(), grams = new Map();
     let extra = 0;
     for (let d = 0; d < days; d++) {
-      const dayRecipes = new Set(), dayMains = new Map();
-      const tot = people.map(() => ({ kcal: 0, p: 0, c: 0, f: 0 }));
+      s += dayLocal(d);
+      const prevIds = d > 0 ? Object.values(grid[d - 1]) : [];
       for (const meal of meals) {
         const id = grid[d][meal];
         if (!id) continue;
         const r = byId.get(id), x = info(r, meal);
-        s += MW * x.err;
-        if (DW) x.macros.forEach((m, i) => (tot[i] = add(tot[i], m)));
         count.set(id, (count.get(id) || 0) + 1);
-        if (dayRecipes.has(id)) s += 10;
-        dayRecipes.add(id);
-        if (d > 0 && Object.values(grid[d - 1]).includes(id)) s += vw * 0.8;
+        if (prevIds.includes(id)) s += vw * 0.8;
         if (recent.has(id)) s += vw * 0.5;
         const prev = d > 0 ? byId.get(grid[d - 1][meal]) : null;
         for (const m of x.mains) {
           mains.set(m, (mains.get(m) || 0) + 1);
-          dayMains.set(m, (dayMains.get(m) || 0) + 1);
           if (prev && mainFoods(prev).includes(m)) s += vw * 0.3;
         }
         for (const f of x.include) foods.set(f, (foods.get(f) || 0) + 1);
@@ -362,8 +478,6 @@ function planWithLambda({ people, recipes, days, meals, split, locks, prefs, see
           else extra += (line.estPrice || 0) * x.mult;
         }
       }
-      for (const c of dayMains.values()) if (c > 1) s += vw * 0.6 * (c - 1);
-      if (DW) s += (DW * meals.length * people.reduce((e, p, i) => e + dayError(tot[i], p, 1, true), 0)) / people.length;
     }
     for (const c of count.values()) s += vw * 1.3 * (c * (c - 1)) / 2;
     for (const c of mains.values()) s += vw * 0.12 * c * (c - 1);

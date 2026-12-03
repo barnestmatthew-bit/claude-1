@@ -2,7 +2,15 @@
 // planner scales it to each person's calorie target. Ingredient amounts are grams.
 // Macros and cost are computed from lib/ingredients.js, never typed by hand.
 
-export const RECIPES = [
+import { INGREDIENTS } from './ingredients.js';
+import { RECIPES as GRILL } from './chefs/grill.js';
+import { RECIPES as MEDITERRANEAN } from './chefs/mediterranean.js';
+import { RECIPES as LATIN } from './chefs/latin.js';
+import { RECIPES as ASIAN } from './chefs/asian.js';
+import { RECIPES as PLANT } from './chefs/plant.js';
+import { RECIPES as PREP } from './chefs/prep.js';
+
+const BASE = [
   // ================= Breakfast =================
   {
     id: 'overnight-oats', name: 'Protein Overnight Oats', meals: ['breakfast'], prepMin: 5, tags: ['make-ahead', 'vegetarian'],
@@ -219,3 +227,15 @@ export const RECIPES = [
   },
 ];
 
+/** The whole library: the original 41, then the chef team's 60 (lib/chefs, each with a chef and cuisine). */
+export const RECIPES = [...BASE, ...GRILL, ...MEDITERRANEAN, ...LATIN, ...ASIAN, ...PLANT, ...PREP];
+
+// Vegetarian and vegan tags follow from the ingredients' food groups, so no recipe misses one by hand.
+const MEAT = ['red_meat', 'poultry', 'pork', 'fish', 'shellfish'];
+const ANIMAL = [...MEAT, 'eggs', 'dairy', 'animal_fat'];
+for (const r of RECIPES) {
+  const groups = r.ingredients.flatMap((l) => INGREDIENTS[l.id]?.groups || []);
+  const add = (t) => { if (!r.tags.includes(t)) r.tags.push(t); };
+  if (!groups.some((g) => MEAT.includes(g))) add('vegetarian');
+  if (!groups.some((g) => ANIMAL.includes(g)) && !r.ingredients.some((l) => l.id === 'honey')) add('vegan');
+}

@@ -24,7 +24,7 @@ import { applyTable, canDo, sharedTable, tableKey, tableTag, tableWelcome, table
 import { termsHtml, bindTerms, lockDialog, signInHtml, bindSignIn, ownerLinksHtml, returnMessage } from '/members.js';
 import { syncLook, saveLook, carrySearch } from '/look.js';
 import { openShortcut, shortcutNote } from '/shortcut.js';
-import { openBuildWeek, ctaHtml, weekDue, fitLine, planPrefs } from '/buildweek.js';
+import { openBuildWeek, ctaHtml, weekDue, fitLine, planPrefs, chefTipHtml, dayNotesHtml, DIET_LIST, weekPrefs } from '/buildweek.js';
 
 hydrateIcons();
 
@@ -237,6 +237,7 @@ function renderPass() {
     <div class="board">
       <div class="board-head"><span class="a-label">${esc(day.name)} on the plate</span><span class="muted small">Share of calories from protein, carbs and fat</span></div>
       <div class="plates">${ppl.map((p, i) => plateHtml(p, totals[i], i)).join('')}</div>
+      ${dayNotesHtml(day, recipesById, ppl, sp, state.weekPrefs?.diet)}
       <div class="legend"><span><i style="background:var(--c-data-2)"></i>Protein</span><span><i style="background:var(--c-data-3)"></i>Carbs</span><span><i style="background:var(--c-data-4)"></i>Fat</span></div>
     </div>
 
@@ -424,6 +425,7 @@ function openRecipe(id, meal) {
       <ul class="ing">${r.ingredients.map((line) => `<li><span>${esc(ingredientName(line))}</span><span class="leader"></span>
         ${detail ? detail.map((m, i) => `<span class="num small muted" title="${esc(ppl[i].name)}">${lineAmount(line, m.mult)}</span>`).join('') : ''}<b class="num">${lineAmount(line, total)}</b></li>`).join('')}</ul>
       ${detail ? `<p class="muted small">Columns: ${ppl.map((p) => esc(p.name)).join(', ')}, then the total to cook.</p>` : ''}
+      ${chefTipHtml(r)}
       <h3 class="menu-h">Method</h3>
       <ol class="method">${r.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>
       ${r.notes ? `<p class="note"><b>Chef's note.</b> ${esc(r.notes)}</p>` : ''}
@@ -514,6 +516,8 @@ function renderDesk() {
         <span class="a-label">Days to plan</span>
         <div class="leds days" role="group" aria-label="Days to plan">${[3, 4, 5, 7].map((n) => `<button data-days="${n}" aria-pressed="${state.days === n}"><span class="led"></span>${n}</button>`).join('')}</div>
         <div class="leds"><button id="veg" aria-pressed="${state.vegetarian}"><span class="led"></span>Vegetarian only</button></div>
+        <span class="a-label">Diet</span>
+        <select id="desk-diet" aria-label="Diet"><option value="">No diet</option>${DIET_LIST.map((x) => `<option value="${x.id}" ${state.weekPrefs?.diet === x.id ? 'selected' : ''}>${esc(x.label)}</option>`).join('')}</select>
 
         <button class="btn primary fire" id="fire">${state.plan ? 'Re-fire the week' : 'Fire the week'}</button>
         <p class="muted small">Meals you picked by hand stay on the rail.</p>
@@ -562,6 +566,7 @@ $('#st-desk').addEventListener('input', (e) => {
   deskChanged();
 });
 $('#st-desk').addEventListener('change', (e) => {
+  if (e.target.id === 'desk-diet') { weekPrefs(state).diet = e.target.value || null; save(); return toast(e.target.value ? 'Saved. Fire the week to plan around it.' : 'Saved: no diet.'); }
   const ch = e.target.closest('.channel[data-i]');
   if (!ch) return;
   if (e.target.dataset.k === 'name') { state.people[+ch.dataset.i].name = e.target.value.trim() || state.people[+ch.dataset.i].name; save(); }

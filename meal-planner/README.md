@@ -86,7 +86,10 @@ Pick a chain under **Groceries → Where are you shopping?**, enter your ZIP, an
 ```
 lib/                     shared by browser and server
   ingredients.js         84 ingredients: USDA macros per 100 g, aisle, typical package + price
-  recipes.js             41 built-in recipes, each written as one base serving in grams
+  recipes.js             101 recipes (41 original + 60 from the chef team), one base serving each, in grams
+  chefs/                 the chef team: grill, mediterranean, latin, asian, plant, prep (recipes + style, tips, swaps)
+  diets/                 the nutrition team's diets: carnivore, keto, paleo, mediterranean, vegan, high-protein
+  nutrition.js           general nutrition: fiber data, daily targets, dayStats / nutritionPenalty / dayNotes
   units.js               amounts → grams: quantities, units, cup weights, ingredient matching
   planner.js             planning, portion scaling, daily totals, shopping list
 server/
@@ -106,6 +109,8 @@ data/                    your recipes and price book (created on first save, not
 - variety: the same meal again (worse the more often, and two days running), the same main protein or base (rice, oats, bread…) again, the same food twice in a day, and last week's meals
 
 Then a few swap rounds try other recipes in each slot and keep any swap that makes the whole week better. If the shopping list (whole packages) is over budget, it plans again with more weight on cost; when nothing fits, it takes the most varied of the cheapest weeks. Some ingredient reuse is deliberate: it's how a tight budget works.
+
+**Diets and nutrition.** A member can pick one diet (setup / desk, or the Build my week pop-up). Each diet in `lib/diets` was researched and written by an AI specialist (sources in each file): which food groups it allows or denies, per-serving rules (net carbs, protein share), daily limits, soft caps, a default macro split (one tap applies it), guidance and cautions. The planner only uses recipes the diet allows (`dietAllows`), nudges toward its preferred food groups, and penalises going over a daily net-carb cap. `lib/nutrition.js` scores every planned day for everyone (fiber, vegetables, fruit, added sugar, protein, whole grains, packaged food, calorie floor), switching off targets a diet can't meet; its notes show under each day. Ingredients carry food `groups` (the shared language) and `fiber`. The team brief and checker: `docs/team/BRIEF.md`, `node scripts/team-check.mjs <file>`. Thin spots today: carnivore (10 recipes) and paleo snacks (2); keto weeks lean on meat and come out low in fiber, so it needs more vegetable-forward keto recipes.
 
 **Build my week** (both layouts) opens a pop-up before every build: budget, days, meals, vegetarian, **Macros** (Flexible, or **Strict · fitness**: each day's protein and calories held within a few percent, protein overshoot counted too), **Variety** (Save money / Balanced / Mix it up), **Foods this week** (tap a food once to work it in, twice to skip it; search any food), and **Make these this week** (pick recipes, or take a suggestion: your own imports first, then meals you didn't have last week). Picked recipes are always made. The choices are kept in `state.weekPrefs`; a new week clears the picks. The big Build my week card shows on a first visit and again once the week has run its course (`plan.builtAt`); Rebuild / Re-fire stay small. `public/buildweek.js`, `lib/planner.js`.
 

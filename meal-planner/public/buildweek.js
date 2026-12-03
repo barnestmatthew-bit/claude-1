@@ -8,14 +8,16 @@
 //
 // Choices live in state.weekPrefs: { strict, variety, include: [food], exclude: [food], recipes: [id] }.
 // A food is an ingredient id or a plain word ("chicken"); lib/planner.js matches it (lineIs).
-import { MEALS, recipeUses } from '/lib/planner.js';
+import { MEALS, recipeUses, dietAllows, macrosFromSplit, dayNutrition } from '/lib/planner.js';
+import { DIETS, DIET_LIST } from '/lib/diets/index.js';
+import { CHEFS } from '/lib/chefs/index.js';
 import { INGREDIENTS } from '/lib/ingredients.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
 const DAY = 86400e3;
 
-export const DEFAULT_WEEK_PREFS = { strict: false, variety: 'balanced', include: [], exclude: [], recipes: [] };
+export const DEFAULT_WEEK_PREFS = { strict: false, variety: 'balanced', include: [], exclude: [], recipes: [], diet: null };
 export const weekPrefs = (state) => (state.weekPrefs = { ...DEFAULT_WEEK_PREFS, ...(state.weekPrefs || {}) });
 
 /** 'first' when there's no week yet; 'next' once the planned days have (nearly) all gone by. */
@@ -85,6 +87,9 @@ const CSS = `
 .bw-card { text-align: left; padding: 12px; border-radius: 16px; border: 1px solid var(--c-border, rgba(0,0,0,.1)); background: var(--c-surface, #fff); color: inherit; font: inherit; cursor: pointer; display: grid; gap: 4px; }
 .bw-card b { font-size: 14px; line-height: 1.25; } .bw-card small { color: var(--c-muted, #655E55); font-size: 12px; }
 .bw-card[aria-pressed="true"] { border-color: var(--c-accent, #E8743B); box-shadow: inset 0 0 0 1px var(--c-accent, #E8743B); }
+.bw-more { font-size: 14px; } .bw-more summary { cursor: pointer; font-weight: 600; padding: 6px 0; } .bw-more ul { margin: 4px 0 8px; padding-left: 20px; display: grid; gap: 4px; }
+.bw-tip { margin: 14px 0; padding: 14px 16px; border-radius: 18px; background: var(--c-bg, #ECE7DF); display: grid; gap: 6px; } .bw-tip p { margin: 0; }
+.bw-notes { margin: 8px 0 0; padding: 10px 14px 10px 30px; border-radius: 14px; background: color-mix(in srgb, var(--c-warning, #E0A040) 14%, transparent); font-size: 13px; display: grid; gap: 4px; }
 .bw-foot { padding: 12px 20px calc(16px + env(safe-area-inset-bottom)); border-top: 1px solid var(--c-border, rgba(0,0,0,.08)); display: grid; gap: 6px; }
 .bw-foot .bw-hint { text-align: center; }
 `;
@@ -113,7 +118,7 @@ export function openBuildWeek({ state, recipes, people, save, onBuild, onTargets
   const wp = weekPrefs(state);
   if (due === 'next') { wp.recipes = []; wp.include = []; } // last week's picks were for last week
   const lastWeek = new Set(state.plan ? state.plan.days.flatMap((d) => Object.values(d.meals).map((s) => s.recipeId)) : []);
-  const allowed = (r) => (!state.vegetarian || r.tags?.includes('vegetarian')) && !wp.exclude.some((f) => recipeUses(r, f)) && r.meals.some((m) => state.meals.includes(m));
+  const allowed = (r) => (!state.vegetarian || r.tags?.includes('vegetarian')) && dietAllows(DIETS[wp.diet], r) && !wp.exclude.some((f) => recipeUses(r, f)) && r.meals.some((m) => state.meals.includes(m));
   const quick = QUICK.filter(([, w]) => recipes.some((r) => recipeUses(r, w)));
   let query = '';
 
@@ -132,7 +137,6 @@ export function openBuildWeek({ state, recipes, people, save, onBuild, onTargets
   const foodState = (f) => (wp.include.includes(f) ? 'want' : wp.exclude.includes(f) ? 'skip' : '');
   const chip = (f, label) => { const st = foodState(f); return `<button class="bw-chip" data-food="${esc(f)}" data-st="${st}" aria-label="${esc(label)}: ${st === 'want' ? 'wanted' : st === 'skip' ? 'skipped' : 'no preference'}">${st === 'want' ? '✓ ' : st === 'skip' ? '✕ ' : ''}${esc(label)}</button>`; };
   const extraFoods = () => [...wp.include, ...wp.exclude].filter((f) => !quick.some(([, w]) => w === f));
-  const ppl = people();
 
   const results = () => {
     const q = query.trim().toLowerCase();
@@ -152,6 +156,7 @@ export function openBuildWeek({ state, recipes, people, save, onBuild, onTargets
   const render = () => {
     const scroll = d.querySelector('.bw-body')?.scrollTop || 0;
     const picked = wp.recipes.map((id) => recipes.find((r) => r.id === id)).filter(Boolean);
+    const ppl = people(); // fresh: the diet button can change everyone's macros
     d.innerHTML = `<div class="bw-in">
       <div class="bw-head"><div><span class="bw-k">${due === 'next' ? 'Next week' : state.plan ? 'This week' : 'Your first week'}</span><b>${esc(verb)}</b></div><button class="bw-x" aria-label="Close">✕</button></div>
       <div class="bw-body">
@@ -167,6 +172,10 @@ export function openBuildWeek({ state, recipes, people, save, onBuild, onTargets
         <div class="bw-sec"><span class="bw-k">Meals each day</span>
           <div class="bw-row">${MEALS.map((m) => `<button class="bw-chip" data-meal="${m}" aria-pressed="${state.meals.includes(m)}">${cap(m)}</button>`).join('')}
             <button class="bw-chip" data-veg aria-pressed="${!!state.vegetarian}">Vegetarian</button></div></div>
+
+        <div class="bw-sec"><span class="bw-k">Diet</span>
+          <div class="bw-row"><button class="bw-chip" data-diet="" aria-pressed="${!wp.diet}">No diet</button>${DIET_LIST.map((x) => `<button class="bw-chip" data-diet="${x.id}" aria-pressed="${wp.diet === x.id}">${esc(x.label)}</button>`).join('')}</div>
+          ${dietHtml(DIETS[wp.diet], ppl)}</div>
 
         <div class="bw-sec"><span class="bw-k">Macros</span>
           <div class="bw-seg" role="group" aria-label="Macros">
@@ -199,6 +208,7 @@ export function openBuildWeek({ state, recipes, people, save, onBuild, onTargets
     d.querySelector('.bw-body').scrollTop = scroll;
   };
 
+  let toastMsg = '';
   const toggle = (arr, v) => (arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v]);
   const close = () => { d.close(); d.remove(); };
   d.addEventListener('click', (e) => {
@@ -212,6 +222,8 @@ export function openBuildWeek({ state, recipes, people, save, onBuild, onTargets
     else if (b.dataset.meal) { state.meals = MEALS.filter((m) => (m === b.dataset.meal) !== state.meals.includes(m)); if (!state.meals.length) state.meals = ['dinner']; }
     else if (b.dataset.veg !== undefined) state.vegetarian = !state.vegetarian;
     else if (b.dataset.strict) wp.strict = b.dataset.strict === '1';
+    else if (b.dataset.diet !== undefined) wp.diet = b.dataset.diet || null;
+    else if (b.dataset.dietMacros !== undefined) { applyDietMacros(state, DIETS[wp.diet]); toastMsg = `Everyone’s macros now follow ${DIETS[wp.diet].label}.`; }
     else if (b.dataset.variety) wp.variety = b.dataset.variety;
     else if (b.dataset.food) { // nothing → want → skip → nothing
       const f = b.dataset.food, st = foodState(f);
@@ -226,6 +238,7 @@ export function openBuildWeek({ state, recipes, people, save, onBuild, onTargets
       save(); close(); return onBuild();
     } else return;
     save(); render();
+    if (toastMsg) { d.querySelector('[data-diet-note]')?.replaceChildren(toastMsg); toastMsg = ''; }
   });
   d.addEventListener('input', (e) => {
     if (!e.target.matches('.bw-search')) return;
@@ -242,5 +255,51 @@ export function openBuildWeek({ state, recipes, people, save, onBuild, onTargets
 export function planPrefs(state) {
   const wp = weekPrefs(state);
   const recent = state.plan ? state.plan.days.flatMap((d) => Object.values(d.meals).map((s) => s.recipeId)).filter(Boolean) : [];
-  return { vegetarian: !!state.vegetarian, strict: wp.strict, variety: wp.variety, include: wp.include, exclude: wp.exclude, recipes: wp.recipes, recent };
+  return { vegetarian: !!state.vegetarian, diet: wp.diet || null, strict: wp.strict, variety: wp.variety, include: wp.include, exclude: wp.exclude, recipes: wp.recipes, recent };
 }
+
+/** The chosen diet in the pop-up: what it is, its macros (one tap to use them), and what to know. */
+function dietHtml(D, ppl) {
+  if (!D) return '<p class="bw-hint">Pick one to plan only meals that fit it.</p>';
+  const m = D.macros.default;
+  const using = ppl.every((p) => Math.abs((p.p * 400) / p.kcal - m.p) < 3 && Math.abs((p.f * 900) / p.kcal - m.f) < 3);
+  return `<p class="bw-hint">${esc(D.blurb)}</p>
+    <div class="bw-row">${using ? `<span class="bw-hint">Your macros follow ${esc(D.label)}: protein ${m.p}% · carbs ${m.c}% · fat ${m.f}%.</span>`
+      : `<button class="bw-chip" data-diet-macros>Use ${esc(D.label)} macros: P ${m.p}% · C ${m.c}% · F ${m.f}%</button>`}<span class="bw-hint" data-diet-note></span></div>
+    <details class="bw-more"><summary>What to know</summary>
+      <ul>${D.guidance.map((g) => `<li>${esc(g)}</li>`).join('')}</ul>
+      ${D.cautions?.length ? `<p class="bw-hint"><b>Check with a doctor first if:</b></p><ul>${D.cautions.map((g) => `<li>${esc(g)}</li>`).join('')}</ul>` : ''}
+      <p class="bw-hint">Written by the planner’s ${esc(D.name || D.label + ' specialist')} (AI), from ${D.sources.length} sources.</p>
+    </details>`;
+}
+
+/** Set everyone's macro split to the diet's default, keeping their calories. */
+export function applyDietMacros(state, D) {
+  if (!D) return;
+  const m = D.macros.default;
+  for (const p of state.people) Object.assign(p, macrosFromSplit(p.kcal, m.p, m.c, m.f), { preset: null });
+}
+
+/** The chef's tip (and who they are) for a recipe card; '' for recipes without a chef. */
+export function chefTipHtml(r) {
+  const C = r?.chef && CHEFS[r.chef];
+  if (!C) return '';
+  injectCss();
+  const tip = C.tips?.[r.id];
+  return `<div class="bw-tip"><span class="bw-k">${esc(C.name)} (AI)</span>${tip ? `<p><b>Tip.</b> ${esc(tip)}</p>` : ''}<p class="bw-hint">${esc(C.blurb)}</p></div>`;
+}
+
+/** Nutrition notes for one planned day ("Low on fiber…"), merged across people; '' when the day is fine. */
+export function dayNotesHtml(day, recipesById, ppl, split, dietId) {
+  injectCss();
+  const per = dayNutrition(day, recipesById, ppl, split, dietId);
+  const notes = [];
+  per.forEach((x, i) => x.notes.forEach((n) => { const e = notes.find((o) => o.text === n); if (e) e.who.push(ppl[i].name); else notes.push({ text: n, who: [ppl[i].name] }); }));
+  if (!notes.length) return '';
+  const D = DIETS[dietId];
+  const carbs = D?.perDay?.netCarbsMaxG ? `<li>Net carbs: ${per.map((x, i) => `${esc(ppl[i].name)} ${Math.round(x.netCarbs)} g`).join(', ')} (${esc(D.label)} aims for ${D.perDay.netCarbsMaxG} g or less).</li>` : '';
+  return `<ul class="bw-notes">${notes.slice(0, 3).map((n) => `<li>${ppl.length > 1 && n.who.length < ppl.length ? `<b>${n.who.map(esc).join(', ')}:</b> ` : ''}${esc(n.text)}</li>`).join('')}${carbs}</ul>`;
+}
+
+export const dietLabel = (id) => DIETS[id]?.label || '';
+export { DIET_LIST };

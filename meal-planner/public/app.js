@@ -15,7 +15,7 @@ import { applyTable, canDo, sharedTable, tableKey, tableTag, tableWelcome, table
 import { termsHtml, bindTerms, lockDialog, signInHtml, bindSignIn, ownerLinksHtml, returnMessage } from '/members.js';
 import { syncLook, saveLook, carrySearch } from '/look.js';
 import { openShortcut, shortcutNote } from '/shortcut.js';
-import { openBuildWeek, ctaHtml, weekDue, fitLine, planPrefs } from '/buildweek.js';
+import { openBuildWeek, ctaHtml, weekDue, fitLine, planPrefs, chefTipHtml, dayNotesHtml, DIET_LIST, weekPrefs } from '/buildweek.js';
 
 hydrateIcons();
 
@@ -302,6 +302,8 @@ function renderOptions() {
   $('#meal-checks').innerHTML = MEALS.map((m) =>
     `<button type="button" class="a-chip" data-meal="${m}" aria-pressed="${state.meals.includes(m)}">${cap(m)}</button>`).join('');
   $('#vegetarian').checked = state.vegetarian;
+  $('#diet').innerHTML = `<option value="">No diet</option>${DIET_LIST.map((x) => `<option value="${x.id}">${esc(x.label)}</option>`).join('')}`;
+  $('#diet').value = state.weekPrefs?.diet || '';
   $$('#days button').forEach((b) => b.setAttribute('aria-pressed', String(+b.dataset.days === state.days)));
 }
 $('#meal-checks').addEventListener('click', (e) => {
@@ -313,6 +315,7 @@ $('#meal-checks').addEventListener('click', (e) => {
   renderOptions(); save();
 });
 $('#vegetarian').addEventListener('change', (e) => { state.vegetarian = e.target.checked; save(); });
+$('#diet').addEventListener('change', (e) => { weekPrefs(state).diet = e.target.value || null; save(); toast(e.target.value ? 'Saved. Build my week to plan around it, and use its macros there if you like.' : 'Saved: no diet.'); });
 $('#days').addEventListener('click', (e) => {
   const b = e.target.closest('[data-days]');
   if (!b) return;
@@ -420,6 +423,7 @@ function renderPlan() {
       <div class="day-meals">
         ${Object.entries(day.meals).map(([meal, slot]) => slotHtml(d, meal, slot, ppl, sp)).join('')}
       </div>
+      ${dayNotesHtml(day, recipesById, ppl, sp, state.weekPrefs?.diet)}
     </article>`;
   }).join('');
   renderSummary();
@@ -668,6 +672,7 @@ function openRecipe(id, meal) {
         </tr>`).join('')}</tbody>
       </table></div>
     </div>
+    ${chefTipHtml(r)}
     <div class="modal-section">
       <span class="a-title3">Method</span>
       <ol class="steps">${r.steps.map((s) => `<li><span>${esc(s)}</span></li>`).join('')}</ol>
