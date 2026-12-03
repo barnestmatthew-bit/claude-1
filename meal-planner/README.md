@@ -100,12 +100,14 @@ tests/                   node --test
 data/                    your recipes and price book (created on first save, not committed)
 ```
 
-**Planning.** Each meal gets a share of each person's daily calories (breakfast 25%, lunch 30%, dinner 35%, snack 10%). For every slot, the planner scores each recipe on three things:
-- how closely its protein/carb/fat balance fits both people (missing protein counts most)
+**Planning.** Each meal gets a share of each person's daily calories (breakfast 25%, lunch 30%, dinner 35%, snack 10%). A first pass fills the week slot by slot, scoring each recipe on:
+- how closely its protein/carb/fat balance fits everyone (missing protein counts most)
 - the extra money it adds to the grocery list, given what's already in the cart
-- how often it has already appeared this week
+- variety: the same meal again (worse the more often, and two days running), the same main protein or base (rice, oats, bread…) again, the same food twice in a day, and last week's meals
 
-If the shopping list (whole packages) is over budget, it plans again with more weight on cost.
+Then a few swap rounds try other recipes in each slot and keep any swap that makes the whole week better. If the shopping list (whole packages) is over budget, it plans again with more weight on cost; when nothing fits, it takes the most varied of the cheapest weeks. Some ingredient reuse is deliberate: it's how a tight budget works.
+
+**Build my week** (both layouts) opens a pop-up before every build: budget, days, meals, vegetarian, **Macros** (Flexible, or **Strict · fitness**: each day's protein and calories held within a few percent, protein overshoot counted too), **Variety** (Save money / Balanced / Mix it up), **Foods this week** (tap a food once to work it in, twice to skip it; search any food), and **Make these this week** (pick recipes, or take a suggestion: your own imports first, then meals you didn't have last week). Picked recipes are always made. The choices are kept in `state.weekPrefs`; a new week clears the picks. The big Build my week card shows on a first visit and again once the week has run its course (`plan.builtAt`); Rebuild / Re-fire stay small. `public/buildweek.js`, `lib/planner.js`.
 
 ## iPhone shortcut (Just me)
 

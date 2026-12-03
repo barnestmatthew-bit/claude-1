@@ -24,6 +24,7 @@ import { applyTable, canDo, sharedTable, tableKey, tableTag, tableWelcome, table
 import { termsHtml, bindTerms, lockDialog, signInHtml, bindSignIn, ownerLinksHtml, returnMessage } from '/members.js';
 import { syncLook, saveLook, carrySearch } from '/look.js';
 import { openShortcut, shortcutNote } from '/shortcut.js';
+import { openBuildWeek, ctaHtml, weekDue, fitLine, planPrefs } from '/buildweek.js';
 
 hydrateIcons();
 
@@ -87,7 +88,20 @@ async function loadState() {
   state = withDefaults(newest);
   if (!newest && me?.name) state.people[0].name = me.name;
   if (newest && newest !== remote && canDo(me, 'plan')) api('/api/state', { method: 'PUT', body: JSON.stringify({ state }) }).catch(() => {});
+  if (state.plan && !state.plan.builtAt) { state.plan.builtAt = Date.now(); save(); } // weeks built before this was kept: start the clock now
 }
+
+/** Fire the week: the pop-up with this week's choices, then the build. */
+function openWeek() {
+  if (!canDo(me, 'plan')) return;
+  const { min, max, step } = budgetRange();
+  openBuildWeek({
+    state, recipes, people, save, verb: 'Fire the week', budget: { min, max, step: step * 2 },
+    onBuild: () => buildPlan(),
+    onTargets: () => go('desk'),
+  });
+}
+const weekCta = () => ctaHtml(canDo(me, 'plan') ? weekDue(state.plan) : null, { verb: 'Fire the week' });
 
 function toast(msg) {
   const t = $('#toast');
@@ -184,13 +198,13 @@ function renderPass() {
   const el = $('#st-pass');
   const plan = state.plan;
   if (!plan) {
-    el.innerHTML = `
+    el.innerHTML = `${weekCta()}
       <div class="rail-wrap empty"><div class="rail" aria-hidden="true"></div>
         <div class="tickets"><article class="ticket blank" style="--r:-1deg"><span class="clip" aria-hidden="true"></span>
           <header><span class="a-label">No orders yet</span></header>
           <p class="dish-static">Nothing on the rail.</p>
-          <p class="muted">Set who's eating and your budget at the desk, then fire the week. The tickets land here.</p>
-          <footer><button class="btn primary" data-go="desk">Go to the desk</button></footer></article></div></div>`;
+          <p class="muted">Fire the week and the tickets land here. Who's eating and their targets are at the desk.</p>
+          <footer><button class="btn" data-go="desk">Go to the desk</button></footer></article></div></div>`;
     return;
   }
   const ppl = people();
@@ -202,7 +216,7 @@ function renderPass() {
   const totals = dayTotals(day, recipesById, ppl, sp);
   const when = next?.today ? 'Today' : next?.tomorrow ? 'Tomorrow' : plan.days[next?.d ?? 0].name;
 
-  el.innerHTML = `
+  el.innerHTML = `${weekCta()}
     <div class="service">
       <div class="next">
         <span class="a-label">Next up · ${esc(when)} ${esc(next?.meal || '')}</span>
@@ -286,7 +300,7 @@ $('#st-pass').addEventListener('click', (e) => {
   if (b.dataset.remix) { const [d, meal] = b.dataset.remix.split(':'); return openRemix(+d, meal); }
   if (b.dataset.recipe) return openRecipe(b.dataset.recipe, b.dataset.meal);
   if (b.dataset.go) return go(b.dataset.go);
-  if (b.id === 'refire') return buildPlan();
+  if (b.id === 'refire' || b.dataset.buildWeek !== undefined) return openWeek();
 });
 
 function setSlot(d, meal, recipeId, { newGroceries = true } = {}) {
@@ -578,7 +592,7 @@ $('#st-desk').addEventListener('click', (e) => {
   }
   if (b.dataset.days) { state.days = +b.dataset.days; save(); return renderDesk(); }
   if (b.id === 'veg') { state.vegetarian = !state.vegetarian; save(); return renderDesk(); }
-  if (b.id === 'fire') return buildPlan();
+  if (b.id === 'fire') return openWeek();
 });
 
 async function buildPlan() {
@@ -591,12 +605,12 @@ async function buildPlan() {
     });
     state.plan = await api('/api/plan', { method: 'POST', body: JSON.stringify({
       people: people(), budget: state.budget, days: state.days, meals: state.meals,
-      prefs: { vegetarian: state.vegetarian }, locks, seed: Math.floor(Math.random() * 1e9),
+      prefs: planPrefs(state), locks, seed: Math.floor(Math.random() * 1e9),
     }) });
     state.list = null;
     dayIdx = null;
     save();
-    toast('The week is on the rail');
+    toast(state.plan.overBudget ? 'The week is on the rail, a little over budget' : `The week is on the rail · ${fitLine(state.plan)}`);
     go('pass');
   } catch (e) {
     toast(e.message);
@@ -1277,5 +1291,5 @@ if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWor
     else if (shared.trim()) { $('#pr-text').value = shared; $('.more-ways').open = true; }
     return;
   }
-  go(STATIONS.includes(start) ? start : state.plan ? 'pass' : 'desk');
+  go(STATIONS.includes(start) ? start : 'pass'); // no week yet: the pass shows the big Fire the week
 })();

@@ -15,6 +15,7 @@ import { applyTable, canDo, sharedTable, tableKey, tableTag, tableWelcome, table
 import { termsHtml, bindTerms, lockDialog, signInHtml, bindSignIn, ownerLinksHtml, returnMessage } from '/members.js';
 import { syncLook, saveLook, carrySearch } from '/look.js';
 import { openShortcut, shortcutNote } from '/shortcut.js';
+import { openBuildWeek, ctaHtml, weekDue, fitLine, planPrefs } from '/buildweek.js';
 
 hydrateIcons();
 
@@ -87,6 +88,7 @@ async function loadState() {
   state = withDefaults(newest);
   if (!newest && me?.name) state.people[0].name = me.name;
   if (newest !== remote && canDo(me, 'plan')) pushState();
+  if (state.plan && !state.plan.builtAt) { state.plan.builtAt = Date.now(); if (canDo(me, 'plan')) save(); } // weeks built before this was kept: start the clock now
   try { localStorage.setItem(localKey(), JSON.stringify(state)); } catch { /* private mode */ }
 }
 
@@ -319,7 +321,26 @@ $('#days').addEventListener('click', (e) => {
 
 // ------------------------------------------------------------------ plan
 
-$('#build').addEventListener('click', () => buildPlan());
+$('#build').addEventListener('click', () => openWeek());
+$('#week-cta').addEventListener('click', (e) => { if (e.target.closest('[data-build-week]')) openWeek(); });
+
+/** Build my week: the pop-up with this week's choices, then the build. */
+function openWeek() {
+  const { min, max, step } = budgetRange();
+  openBuildWeek({
+    state, recipes, people, save, verb: 'Build my week', budget: { min, max, step: step * 2 },
+    onBuild: () => { renderBudget(); renderOptions(); buildPlan(); },
+    onTargets: () => { $('#setup').open = true; $('#setup').scrollIntoView({ behavior: 'smooth', block: 'start' }); },
+  });
+}
+
+/** The big Build my week card: first visit, and again once the week has run its course. */
+function renderCta() {
+  const due = canDo(me, 'plan') ? weekDue(state.plan) : null;
+  const el = $('#week-cta');
+  el.innerHTML = ctaHtml(due, { verb: 'Build my week' });
+  el.hidden = !due;
+}
 
 async function buildPlan() {
   const btn = $('#build');
@@ -335,12 +356,13 @@ async function buildPlan() {
       method: 'POST',
       body: JSON.stringify({
         people: people(), budget: state.budget, days: state.days, meals: state.meals,
-        prefs: { vegetarian: state.vegetarian }, locks, seed: Math.floor(Math.random() * 1e9),
+        prefs: planPrefs(state), locks, seed: Math.floor(Math.random() * 1e9),
       }),
     });
     state.list = null;
     save();
     renderPlan();
+    toast(state.plan.overBudget ? 'Your week is ready, a little over budget' : `Your week is ready · ${fitLine(state.plan)}`);
     $('#setup').open = false;
     dayFilter = document.documentElement.dataset.layout === 'console' ? 0 : 'all';
     scrollTo({ top: 0, behavior: 'smooth' });
@@ -380,6 +402,7 @@ $('#day-chips').addEventListener('click', (e) => {
 function renderPlan() {
   const plan = state.plan;
   renderDayChips();
+  renderCta();
   if (!plan) { $('#plan').innerHTML = ''; $('#week-summary').classList.add('hidden'); return; }
   const ppl = people();
   const sp = plan.split || split();
@@ -1554,5 +1577,5 @@ document.addEventListener('visibilitychange', async () => {
     $('#build').textContent = 'Rebuild my week';
     renderPlan();
     if (state.list) renderList();
-  }
+  } else renderCta();
 })();

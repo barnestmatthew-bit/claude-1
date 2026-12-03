@@ -74,7 +74,7 @@ export function portionFor(recipe, person, meal, split = DEFAULT_SPLIT) {
 }
 
 /** How far a meal's macros are from each person's per-meal targets (0 = perfect). */
-function macroError(recipe, people, meal, split) {
+function macroError(recipe, people, meal, split, strict = false) {
   let err = 0;
   for (const person of people) {
     const share = split[meal] ?? 0.25;
@@ -85,8 +85,8 @@ function macroError(recipe, people, meal, split) {
     const dc = rel(n.c * mult, person.c * share);
     const df = rel(n.f * mult, person.f * share);
     const dk = rel(n.kcal * mult, person.kcal * share);
-    // Under-shooting protein matters most; going over on protein is fine-ish.
-    err += 3.5 * (dp < 0 ? dp * dp : 0.3 * dp * dp) + dc * dc + df * df + 1.5 * dk * dk;
+    // Under-shooting protein matters most; going over on protein is fine-ish (unless the macros are strict).
+    err += 3.5 * (dp < 0 ? dp * dp : (strict ? 0.8 : 0.3) * dp * dp) + dc * dc + df * df + 1.5 * dk * dk;
   }
   return err / people.length;
 }
@@ -101,17 +101,56 @@ function rng(seed) {
   return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32);
 }
 
+// ---------------------------------------------------------------- foods
+
+const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/**
+ * Whether a recipe line is a given food: a database id matches itself only ("chicken_breast"); a plain word
+ * matches any ingredient whose name has it ("chicken" → breasts and thighs, "bean" → black beans, never
+ * "egg" → eggplant).
+ */
+export function lineIs(line, food) {
+  const f = String(food || '').toLowerCase().trim();
+  if (!f) return false;
+  if (line.id === f) return true;
+  if (INGREDIENTS[f]) return false;
+  const name = ((line.id && INGREDIENTS[line.id]?.name) || line.name || '').toLowerCase();
+  return new RegExp(`(^|[^a-z])${escRe(f.replace(/_/g, ' '))}(s|es)?([^a-z]|$)`).test(name);
+}
+export const recipeUses = (r, food) => r.ingredients.some((l) => lineIs(l, food));
+
 function recipeAllowed(r, meal, prefs) {
   if (!r.meals.includes(meal)) return false;
   if (prefs.vegetarian && !r.tags?.includes('vegetarian')) return false;
-  if (prefs.exclude?.length) {
-    const ids = r.ingredients.map((i) => i.id || i.name?.toLowerCase());
-    if (prefs.exclude.some((x) => ids.includes(x))) return false;
-  }
+  if (prefs.exclude?.length && prefs.exclude.some((x) => recipeUses(r, x))) return false;
   return true;
 }
 
+/**
+ * What makes a meal feel like "that again": its main protein and its base (the rice, pasta, oats or bread).
+ * Pantry staples never count.
+ */
+export function mainFoods(r) {
+  if (r._mains) return r._mains;
+  let prot = null, base = null, bp = 0, bc = 0;
+  for (const line of r.ingredients) {
+    const key = lineKey(line);
+    if (PANTRY.has(key)) continue;
+    const ing = line.id && INGREDIENTS[line.id];
+    const p = ing ? (ing.p * line.g) / 100 : +line.p || 0;
+    const c = ing ? (ing.c * line.g) / 100 : +line.c || 0;
+    if (p > bp) { bp = p; prot = key; }
+    if (c > bc) { bc = c; base = key; }
+  }
+  const mains = [...new Set([prot, base].filter(Boolean))];
+  Object.defineProperty(r, '_mains', { value: mains, enumerable: false, configurable: true });
+  return mains;
+}
+
 // ---------------------------------------------------------------- planning
+
+/** How hard the planner works to avoid repeats. Budget pressure softens it: a tight week reuses more. */
+export const VARIETY = { budget: 0.45, balanced: 1, max: 1.9 };
 
 /**
  * Build a week plan.
@@ -122,7 +161,13 @@ function recipeAllowed(r, meal, prefs) {
  * @param {number}   [o.days=7]
  * @param {string[]} [o.meals]     which meals to plan
  * @param {object}   [o.locks]     { "dayIndex:meal": recipeId } — kept as-is
- * @param {object}   [o.prefs]     { vegetarian, exclude: [ingredientId] }
+ * @param {object}   [o.prefs]
+ *   vegetarian, exclude: [food]   never use these (ingredient ids or words like "mushroom")
+ *   include: [food]               work these foods into the week
+ *   recipes: [recipeId]           make each of these at least once
+ *   recent: [recipeId]            last week's meals, used less this week
+ *   strict: bool                  fitness mode: hit every day's macros closely, cost and variety come second
+ *   variety: 'budget'|'balanced'|'max'
  * @param {number}   [o.seed]
  */
 export function buildPlan(o) {
@@ -132,22 +177,44 @@ export function buildPlan(o) {
   const meals = o.meals ?? MEALS;
   const split = normaliseSplit(o.split ?? DEFAULT_SPLIT, meals);
   const locks = o.locks ?? {};
-  const prefs = o.prefs ?? {};
+  const prefs = cleanPrefs(o.prefs ?? {});
   const seed = o.seed ?? Date.now();
   const budget = +o.budget || Infinity;
 
   // Try increasingly cost-sensitive weightings until the shopping list fits the budget.
   const lambdas = [0, 0.1, 0.25, 0.5, 0.8, 1.2, 1.8, 2.7, 4, 6, 9, 14];
   let best = null;
+  const tried = [];
   for (const lambda of lambdas) {
     const plan = planWithLambda({ people, recipes, days, meals, split, locks, prefs, seed, lambda });
-    const list = buildShoppingList(plan, recipes, people);
-    plan.estimatedCost = list.total;
-    if (!best || plan.estimatedCost < best.estimatedCost) best = plan;
+    plan.estimatedCost = buildShoppingList(plan, recipes, people).total;
+    tried.push(plan);
     if (plan.estimatedCost <= budget) { best = plan; break; }
   }
+  if (!best) {
+    // Nothing fits: stay close to the cheapest week, but of those pick the most varied one.
+    const cheapest = Math.min(...tried.map((p) => p.estimatedCost));
+    const near = tried.filter((p) => p.estimatedCost <= cheapest * 1.04);
+    const varied = (p) => new Set(p.days.flatMap((d) => Object.values(d.meals).map((s) => s.recipeId))).size;
+    best = near.sort((a, b) => varied(b) - varied(a) || a.estimatedCost - b.estimatedCost)[0];
+  }
   best.overBudget = best.estimatedCost > budget;
+  best.options = { strict: prefs.strict, variety: prefs.variety };
+  best.fit = planFit(best, recipes);
   return best;
+}
+
+function cleanPrefs(p) {
+  const list = (v) => (Array.isArray(v) ? [...new Set(v.map((x) => String(x).toLowerCase().trim()).filter(Boolean))].slice(0, 40) : []);
+  return {
+    vegetarian: !!p.vegetarian,
+    exclude: list(p.exclude),
+    include: list(p.include),
+    recipes: Array.isArray(p.recipes) ? [...new Set(p.recipes.map(String))].slice(0, 21) : [],
+    recent: Array.isArray(p.recent) ? p.recent.map(String).slice(0, 60) : [],
+    strict: !!p.strict,
+    variety: VARIETY[p.variety] ? p.variety : 'balanced',
+  };
 }
 
 function normaliseSplit(split, meals) {
@@ -155,62 +222,228 @@ function normaliseSplit(split, meals) {
   return Object.fromEntries(meals.map((m) => [m, (split[m] ?? 0) / total]));
 }
 
+/** How far a day's totals are from one person's daily targets (0 = perfect), shaped like macroError. */
+function dayError(t, person, share = 1, strict = false) {
+  const rel = (got, want) => (want > 0 ? (got - want) / want : 0);
+  const dp = rel(t.p, person.p * share), dc = rel(t.c, person.c * share), df = rel(t.f, person.f * share), dk = rel(t.kcal, person.kcal * share);
+  return 3.5 * (dp < 0 ? dp * dp : (strict ? 0.8 : 0.3) * dp * dp) + dc * dc + df * df + 1.5 * dk * dk;
+}
+
+const REF_MEAL_COST = 3; // dollars per person-meal; scales the cost term
+
+/**
+ * One plan at one cost weighting: a greedy first pass that fills the week day by day, then a few rounds of
+ * swapping single meals whenever that makes the whole week better (fit + cost + variety). The greedy pass
+ * alone front-loads the best recipes and leaves the end of the week with leftovers; the swap rounds fix that.
+ */
 function planWithLambda({ people, recipes, days, meals, split, locks, prefs, seed, lambda }) {
   const rand = rng(seed);
-  const REF_MEAL_COST = 3; // dollars per person-meal; scales the cost term
-  const used = new Map(); // recipeId -> times used this week
-  const bought = new Map(); // ingredientId -> grams needed so far this week
   const byId = new Map(recipes.map((r) => [r.id, r]));
-  const plan = { days: [], people, meals, split, seed };
+  const strict = prefs.strict;
+  const MW = strict ? 4 : 1; // macro weight
+  const DW = strict ? 3 : 0; // whole-day macro weight
+  const vw = VARIETY[prefs.variety] * (strict ? 0.7 : 1);
+  const costW = lambda / (REF_MEAL_COST * people.length);
+  const wanted = new Set(prefs.recipes.filter((id) => byId.has(id)));
+  const recent = new Set(prefs.recent);
+  const cumShare = {};
+  meals.reduce((s, m) => (cumShare[m] = s + split[m]), 0);
 
-  // Extra money this recipe adds to the shopping list given what's already on it.
-  // Rewards reusing an open bag of spinach over buying a fifth new item.
-  const marginalCost = (r, meal) => {
-    const mult = people.reduce((s, p) => s + portionFor(r, p, meal, split), 0);
+  // Per recipe × meal: portions, macro error, cost. Every lookup after the first is free.
+  const memo = new Map();
+  const info = (r, meal) => {
+    const k = r.id + '|' + meal;
+    let v = memo.get(k);
+    if (!v) {
+      const mults = people.map((p) => portionFor(r, p, meal, split));
+      const n = r.nutrition;
+      v = {
+        mults, mult: mults.reduce((a, b) => a + b, 0), err: macroError(r, people, meal, split, strict),
+        cost: mealCost(r, people, meal, split), mains: mainFoods(r),
+        macros: mults.map((m) => ({ kcal: n.kcal * m, p: n.p * m, c: n.c * m, f: n.f * m })),
+        include: prefs.include.filter((f) => recipeUses(r, f)),
+      };
+      memo.set(k, v);
+    }
+    return v;
+  };
+
+  // ---- the shopping list so far, for the "reuse what's already bought" part of the cost
+  const bought = new Map();
+  const marginalCost = (r, mult) => {
     let cost = 0;
     for (const line of r.ingredients) {
       const ing = line.id && INGREDIENTS[line.id];
       if (!ing) { cost += (line.estPrice || 0) * mult; continue; }
       const before = bought.get(line.id) || 0;
-      const after = before + line.g * mult;
-      cost += (Math.ceil(after / ing.pkg.g) - Math.ceil(before / ing.pkg.g)) * ing.pkg.price;
+      cost += (Math.ceil((before + line.g * mult) / ing.pkg.g) - Math.ceil(before / ing.pkg.g)) * ing.pkg.price;
     }
     return cost;
   };
-  const addToCart = (r, meal) => {
-    const mult = people.reduce((s, p) => s + portionFor(r, p, meal, split), 0);
-    for (const line of r.ingredients) {
-      if (line.id && INGREDIENTS[line.id]) bought.set(line.id, (bought.get(line.id) || 0) + line.g * mult);
-    }
+  const addToCart = (r, mult) => {
+    for (const line of r.ingredients) if (line.id && INGREDIENTS[line.id]) bought.set(line.id, (bought.get(line.id) || 0) + line.g * mult);
   };
 
+  // ---- greedy first pass
+  const grid = []; // grid[d][meal] = recipeId
+  const slots = [];
+  const used = new Map(), lastDay = new Map(), mainCount = new Map(), foodCount = new Map();
   for (let d = 0; d < days; d++) {
-    const day = { name: DAY_NAMES[d % 7], meals: {} };
-    const usedToday = new Set();
+    grid.push({});
+    const today = new Set(), mainsToday = new Set();
+    const acc = people.map(() => ({ kcal: 0, p: 0, c: 0, f: 0 }));
     for (const meal of meals) {
       const key = `${d}:${meal}`;
+      const lockedId = locks[key] && byId.has(locks[key]) ? locks[key] : null;
       const candidates = recipes.filter((r) => recipeAllowed(r, meal, prefs));
+      const yesterday = d > 0 ? byId.get(grid[d - 1][meal]) : null;
       const scored = candidates.map((r) => {
+        const x = info(r, meal);
+        let s = MW * x.err + costW * (0.5 * x.cost + 0.5 * marginalCost(r, x.mult)) + rand() * 0.25;
+        if (DW) s += DW * people.reduce((e, p, i) => e + dayError(add(acc[i], x.macros[i]), p, cumShare[meal], true), 0) / people.length;
         const times = used.get(r.id) || 0;
-        const repeat = times * 0.6 + (times >= 2 ? 1.5 : 0) + (times >= 3 ? 4 : 0) + (usedToday.has(r.id) ? 10 : 0);
-        const cost = 0.5 * mealCost(r, people, meal, split) + 0.5 * marginalCost(r, meal);
-        const score = macroError(r, people, meal, split) + (lambda * cost) / (REF_MEAL_COST * people.length) + repeat + rand() * 0.25;
-        return { id: r.id, score };
+        let v = 1.3 * times + (lastDay.get(r.id) === d - 1 ? 0.8 : 0) + (recent.has(r.id) ? 0.5 : 0);
+        for (const m of x.mains) {
+          v += 0.24 * (mainCount.get(m) || 0) + (mainsToday.has(m) ? 0.6 : 0);
+          if (yesterday && mainFoods(yesterday).includes(m)) v += 0.3;
+        }
+        s += vw * v + (today.has(r.id) ? 10 : 0);
+        if (wanted.has(r.id) && !times) s -= 4;
+        for (const f of x.include) s -= (foodCount.get(f) || 0) === 0 ? 1.5 : (foodCount.get(f) === 1 ? 0.5 : 0);
+        return { id: r.id, score: s };
       }).sort((a, b) => a.score - b.score);
 
-      const lockedId = locks[key] && byId.has(locks[key]) ? locks[key] : null;
       const chosen = lockedId ?? scored[0]?.id ?? null;
-      const options = scored.filter((s) => s.id !== chosen).slice(0, 4).map((s) => s.id);
-      day.meals[meal] = { recipeId: chosen, options, locked: !!lockedId };
+      grid[d][meal] = chosen;
+      const cands = scored.slice(0, 10).map((s) => s.id);
+      for (const id of wanted) if (!cands.includes(id) && byId.get(id).meals.includes(meal) && recipeAllowed(byId.get(id), meal, prefs)) cands.push(id);
+      slots.push({ d, meal, locked: !!lockedId, cands });
       if (chosen) {
+        const r = byId.get(chosen), x = info(r, meal);
         used.set(chosen, (used.get(chosen) || 0) + 1);
-        usedToday.add(chosen);
-        addToCart(byId.get(chosen), meal);
+        lastDay.set(chosen, d);
+        today.add(chosen);
+        for (const m of x.mains) { mainCount.set(m, (mainCount.get(m) || 0) + 1); mainsToday.add(m); }
+        for (const f of x.include) foodCount.set(f, (foodCount.get(f) || 0) + 1);
+        x.macros.forEach((m, i) => (acc[i] = add(acc[i], m)));
+        addToCart(r, x.mult);
       }
+    }
+  }
+
+  // ---- the whole week's score: what the swap rounds minimise
+  const weekScore = () => {
+    let s = 0;
+    const count = new Map(), mains = new Map(), foods = new Map(), grams = new Map();
+    let extra = 0;
+    for (let d = 0; d < days; d++) {
+      const dayRecipes = new Set(), dayMains = new Map();
+      const tot = people.map(() => ({ kcal: 0, p: 0, c: 0, f: 0 }));
+      for (const meal of meals) {
+        const id = grid[d][meal];
+        if (!id) continue;
+        const r = byId.get(id), x = info(r, meal);
+        s += MW * x.err;
+        if (DW) x.macros.forEach((m, i) => (tot[i] = add(tot[i], m)));
+        count.set(id, (count.get(id) || 0) + 1);
+        if (dayRecipes.has(id)) s += 10;
+        dayRecipes.add(id);
+        if (d > 0 && Object.values(grid[d - 1]).includes(id)) s += vw * 0.8;
+        if (recent.has(id)) s += vw * 0.5;
+        const prev = d > 0 ? byId.get(grid[d - 1][meal]) : null;
+        for (const m of x.mains) {
+          mains.set(m, (mains.get(m) || 0) + 1);
+          dayMains.set(m, (dayMains.get(m) || 0) + 1);
+          if (prev && mainFoods(prev).includes(m)) s += vw * 0.3;
+        }
+        for (const f of x.include) foods.set(f, (foods.get(f) || 0) + 1);
+        for (const line of r.ingredients) {
+          if (line.id && INGREDIENTS[line.id]) grams.set(line.id, (grams.get(line.id) || 0) + line.g * x.mult);
+          else extra += (line.estPrice || 0) * x.mult;
+        }
+      }
+      for (const c of dayMains.values()) if (c > 1) s += vw * 0.6 * (c - 1);
+      if (DW) s += (DW * meals.length * people.reduce((e, p, i) => e + dayError(tot[i], p, 1, true), 0)) / people.length;
+    }
+    for (const c of count.values()) s += vw * 1.3 * (c * (c - 1)) / 2;
+    for (const c of mains.values()) s += vw * 0.12 * c * (c - 1);
+    for (const id of wanted) if (!count.has(id)) s += 50; // picked by the member: as good as required
+    for (const f of prefs.include) { const c = foods.get(f) || 0; s += c === 0 ? 1.5 : c === 1 ? 0.5 : 0; }
+    if (costW) {
+      let cost = extra;
+      for (const [id, g] of grams) { const ing = INGREDIENTS[id]; cost += Math.ceil(g / ing.pkg.g - 0.03) * ing.pkg.price; }
+      s += costW * cost;
+    }
+    return s;
+  };
+
+  // ---- recipes the member picked that the greedy pass left out go where they fit best
+  for (const id of wanted) {
+    if (Object.values(grid).some((day) => Object.values(day).includes(id))) continue;
+    let best = null, bestScore = Infinity;
+    for (const slot of slots) {
+      if (slot.locked || !recipeAllowed(byId.get(id), slot.meal, prefs)) continue;
+      const was = grid[slot.d][slot.meal];
+      if (wanted.has(was) && Object.values(grid).flatMap((day) => Object.values(day)).filter((x) => x === was).length === 1) continue;
+      grid[slot.d][slot.meal] = id;
+      const sc = weekScore();
+      if (sc < bestScore) { bestScore = sc; best = slot; }
+      grid[slot.d][slot.meal] = was;
+    }
+    if (best) { grid[best.d][best.meal] = id; if (!best.cands.includes(id)) best.cands.push(id); }
+  }
+
+  // ---- swap rounds
+  let current = weekScore();
+  const order = slots.filter((s) => !s.locked && s.cands.length > 1);
+  for (let round = 0; round < 3; round++) {
+    let improved = false;
+    for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+    for (const slot of order) {
+      const was = grid[slot.d][slot.meal];
+      let bestId = was;
+      for (const id of slot.cands) {
+        if (id === was) continue;
+        grid[slot.d][slot.meal] = id;
+        const s = weekScore();
+        if (s < current - 1e-9) { current = s; bestId = id; improved = true; }
+      }
+      grid[slot.d][slot.meal] = bestId;
+    }
+    if (!improved) break;
+  }
+
+  const plan = { days: [], people, meals, split, seed };
+  for (let d = 0; d < days; d++) {
+    const day = { name: DAY_NAMES[d % 7], meals: {} };
+    for (const meal of meals) {
+      const slot = slots.find((s) => s.d === d && s.meal === meal);
+      const chosen = grid[d][meal];
+      day.meals[meal] = { recipeId: chosen, options: slot.cands.filter((id) => id !== chosen).slice(0, 4), locked: slot.locked };
     }
     plan.days.push(day);
   }
   return plan;
+}
+
+const add = (a, b) => ({ kcal: a.kcal + b.kcal, p: a.p + b.p, c: a.c + b.c, f: a.f + b.f });
+
+/**
+ * How closely the week hits each person's targets, and how varied it is: shown under the plan
+ * ("protein within 6%"), and checked by the tests.
+ */
+export function planFit(plan, recipes) {
+  const byId = recipes instanceof Map ? recipes : new Map(recipes.map((r) => [r.id, r]));
+  const people = plan.people.map((person, i) => {
+    const dev = { kcal: 0, p: 0, c: 0, f: 0 };
+    for (const day of plan.days) {
+      const t = dayTotals(day, byId, plan.people, plan.split)[i];
+      for (const k of Object.keys(dev)) dev[k] += person[k] > 0 ? Math.abs(t[k] - person[k]) / person[k] : 0;
+    }
+    return Object.fromEntries(Object.entries(dev).map(([k, v]) => [k, Math.round((v / plan.days.length) * 1000) / 10]));
+  });
+  const ids = plan.days.flatMap((d) => Object.values(d.meals).map((s) => s.recipeId).filter(Boolean));
+  return { people, meals: ids.length, different: new Set(ids).size };
 }
 
 // ---------------------------------------------------------------- totals

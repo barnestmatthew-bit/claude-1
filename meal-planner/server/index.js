@@ -475,8 +475,11 @@ async function handle(req, res) {
     const body = await readJson(req);
     if (!Array.isArray(body.people) || !body.people.length) return send(res, 400, { error: 'people required' });
     const plan = buildPlan({ ...body, recipes: allRecipes(tid) });
+    plan.builtAt = Date.now();
     db.activity.add(uid, 'plan_built');
-    db.events.track(me, 'plan_built', { budget: body.budget, days: body.days, meals: body.meals, vegetarian: !!body.vegetarian, people: body.people.length });
+    const pr = body.prefs || {};
+    db.events.track(me, 'plan_built', { budget: body.budget, days: body.days, meals: body.meals, vegetarian: !!pr.vegetarian, people: body.people.length,
+      strict: !!pr.strict, variety: plan.options.variety, include: pr.include?.length || 0, exclude: pr.exclude?.length || 0, picked: pr.recipes?.length || 0 });
     return send(res, 200, plan);
   }
 
