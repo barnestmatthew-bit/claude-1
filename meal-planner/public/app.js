@@ -7,6 +7,7 @@ import { icon, hydrateIcons } from '/icons.js';
 import { mountProgress } from '/progress.js';
 import { mountOrder } from '/order.js';
 import { offerTour } from '/intro.js';
+import { offerUpdate } from '/updates.js';
 import { mountSphere } from '/sphere.js';
 import { markChannel } from '/channel.js';
 import { openCamera } from '/camera.js';
@@ -1434,6 +1435,7 @@ let isNewMember = false;
 async function welcomeOrTour() {
   const msg = pendingWelcome; pendingWelcome = null;
   if (isNewMember && await offerTour({ me, toast, auto: true })) return;
+  if (!isNewMember && await offerUpdate({ me, api, toast })) { if (msg) toast(msg); return; }
   if (msg) toast(msg);
 }
 

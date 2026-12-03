@@ -53,3 +53,4 @@ main { max-width: 1180px; margin: 0 auto; padding: 14px var(--screen-pad) 60px; 
   .db-hero { grid-template-columns: 1fr; }
   .db-grid { grid-template-columns: 1fr; }
 }
+.db-video { width: 100%; max-height: 420px; border-radius: 14px; background: #000; }

@@ -4,7 +4,7 @@
 //
 //   offerTour({ me, toast, auto })   auto: only if this member hasn't seen it on this device
 
-const SRC = '/media/intro.mp4';
+let SRC = '/media/intro.mp4'; // the server says which version is current (me.intro)
 const POSTER = '/media/intro-poster.jpg';
 const seenKey = (me) => `mp-tour-seen:${me?.id || 'anon'}`;
 
@@ -13,6 +13,7 @@ async function available() {
 }
 
 export async function offerTour({ me, toast = () => {}, auto = false } = {}) {
+  if (me?.intro) SRC = me.intro;
   if (auto && localStorage.getItem(seenKey(me))) return false;
   if (!(await available())) return false;
   document.querySelector('.tour')?.remove();
@@ -27,7 +28,7 @@ export async function offerTour({ me, toast = () => {}, auto = false } = {}) {
       <div class="tour-text">
         <span class="tour-k">${auto ? `Welcome${me?.name ? ', ' + escapeHtml(me.name.split(' ')[0]) : ''}` : 'Tour'}</span>
         <b>See how it all works</b>
-        <span>A 100-second tour of planning, groceries, recipes and making it yours.</span>
+        <span>A two-minute tour of planning, groceries, recipes and making it yours.</span>
       </div>
       <div class="tour-actions"><button class="tour-btn primary" data-play>Play the tour</button><button class="tour-btn" data-skip>${auto ? 'Skip for now' : 'Close'}</button></div>
     </div>`;

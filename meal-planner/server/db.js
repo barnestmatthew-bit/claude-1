@@ -171,6 +171,7 @@ if (!userCols.includes('order_terms_version')) db.exec('ALTER TABLE users ADD CO
 const inviteCols = db.prepare('PRAGMA table_info(invites)').all().map((c) => c.name);
 if (!inviteCols.includes('table_id')) db.exec('ALTER TABLE invites ADD COLUMN table_id TEXT');     // a Table invite: joins this head's Table
 if (!inviteCols.includes('table_role')) db.exec('ALTER TABLE invites ADD COLUMN table_role TEXT');
+if (!userCols.includes('seen_updates')) db.exec('ALTER TABLE users ADD COLUMN seen_updates TEXT'); // JSON list of "what's new" videos watched
 if (!userCols.includes('look')) db.exec('ALTER TABLE users ADD COLUMN look TEXT'); // {layout, colors}: the member's look, on every device
 if (!userCols.includes('order_terms_at')) db.exec('ALTER TABLE users ADD COLUMN order_terms_at INTEGER');
 
@@ -195,7 +196,7 @@ export const users = {
   },
   update(id, fields) {
     for (const [k, v] of Object.entries(fields)) {
-      if (!['name', 'email', 'google_sub', 'last_seen', 'ads_consent', 'ads_consent_at', 'terms_version', 'terms_at', 'order_terms_version', 'order_terms_at', 'look'].includes(k)) continue;
+      if (!['name', 'email', 'google_sub', 'last_seen', 'ads_consent', 'ads_consent_at', 'terms_version', 'terms_at', 'order_terms_version', 'order_terms_at', 'look', 'seen_updates'].includes(k)) continue;
       db.prepare(`UPDATE users SET ${k} = ? WHERE id = ?`).run(v, id);
     }
     return users.get(id);

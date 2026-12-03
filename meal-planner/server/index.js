@@ -11,6 +11,7 @@ import { tmpdir, networkInterfaces, hostname } from 'node:os';
 import { existsSync, createReadStream } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import * as updates from './updates.js';
 
 // The member's chosen layout and colours, kept on the account so a new device or sign-in keeps them.
 const LOOK_LAYOUTS = ['tracker', 'signal', 'panel', 'poster', 'console', 'pass'];
@@ -243,6 +244,8 @@ async function handle(req, res) {
       features: features.forUser(me),
       table: tables.describe(me, tb),
       look: readLook(me.look),
+      updates: updates.pendingFor(me),
+      intro: updates.introSrc(),
     });
   }
   // Terms of use (with the health disclaimer), accepted once per version. The offers switch (on by default) rides along.
@@ -355,6 +358,23 @@ async function handle(req, res) {
     if (!features.set(id, mode)) return send(res, 400, { error: 'Unknown feature or setting' });
     db.activity.add(uid, 'feature_' + mode);
     return send(res, 200, { features: features.list() });
+  }
+  // ---- "What's new" videos (server/updates.js): the owner approves, earlier members see it once
+  if (p === '/api/admin/updates' && req.method === 'GET') {
+    if (!me.is_admin) return send(res, 403, { error: 'Owner only' });
+    return send(res, 200, { updates: updates.list() });
+  }
+  if (p === '/api/admin/updates' && req.method === 'PUT') {
+    if (!me.is_admin) return send(res, 403, { error: 'Owner only' });
+    const { id, approved } = await readJson(req);
+    if (!updates.approve(id, !!approved)) return send(res, 400, { error: 'Unknown video' });
+    db.activity.add(uid, approved ? 'update_approved' : 'update_withdrawn');
+    return send(res, 200, { updates: updates.list() });
+  }
+  if (p === '/api/updates/seen' && req.method === 'POST') {
+    const { id } = await readJson(req);
+    if (!updates.markSeen(me, id)) return send(res, 400, { error: 'Unknown video' });
+    return send(res, 200, { ok: true });
   }
   // One-time link that signs this account in on another phone or computer.
   if (p === '/api/signin-link' && req.method === 'POST') {

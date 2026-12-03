@@ -12,6 +12,7 @@ const ago = (t) => {
   return m < 60 ? 'just now' : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`;
 };
 const KIND = {
+  update_approved: 'Approved a what\'s new video', update_withdrawn: 'Stopped a what\'s new video',
   sign_in: 'Signed in', signup: 'Joined', plan_built: 'Built a plan', list_built: 'Built a grocery list', list_priced: 'Priced a list at a store',
   stores_compared: 'Compared stores', tiktok_import: 'Imported a TikTok', remix_create: 'Asked the AI chef', recipe_saved: 'Saved a recipe',
   receipt_saved: 'Scanned a receipt', price_saved: 'Typed a price', meal_logged: 'Logged a meal', weight_logged: 'Logged weight',
@@ -126,7 +127,9 @@ async function loadExperimental() {
   const res = await fetch('/api/admin/features');
   if (res.status === 401) { location.href = '/login'; return; }
   if (res.status === 403) { $('#db').innerHTML = '<p class="db-loading">Only the app owner can see this page.</p>'; return; }
-  drawExperimental(await res.json());
+  const x = await res.json();
+  x.updates = (await (await fetch('/api/admin/updates')).json().catch(() => ({}))).updates || [];
+  drawExperimental(x);
 }
 
 function drawExperimental(x) {
@@ -150,10 +153,30 @@ function drawExperimental(x) {
         <div class="db-range db-modes" role="group" aria-label="Who sees ${esc(f.label)}">${x.modes.map((m) => `<button data-mode="${m}" aria-pressed="${m === f.mode}">${MODE_LABEL[m]}</button>`).join('')}</div>
         <div class="db-flag-foot"><small>${esc(MODE_NOTE[f.mode])}</small>${f.mode !== 'off' ? `<a class="db-btn" href="${esc(f.try)}" target="_blank" rel="noopener">Try it</a>` : ''}</div>
       </article>`).join('')}</div>
-    <p class="db-foot">New features start as Just me. Members see a feature only when it is set to Everyone.</p>`;
+    <p class="db-foot">New features start as Just me. Members see a feature only when it is set to Everyone.</p>
+    ${x.updates.length ? `<h2 class="db-h">What's new videos <span class="db-sub">Shown once, at their next visit, to members who joined before you approve it. Newer members get it in the tour.</span></h2>
+    <div class="db-grid">${x.updates.map((u) => `
+      <article class="pg-card db-card db-update" data-id="${esc(u.id)}">
+        <div class="pg-title"><span class="a-title3">${esc(u.title)}</span><span class="db-tag${u.approvedAt ? ' on' : ''}">${u.approvedAt ? 'Showing' : 'Waiting for you'}</span></div>
+        <p class="pg-note">${esc(u.about)}</p>
+        ${u.ready ? `<video class="db-video" src="${esc(u.src)}" controls playsinline preload="metadata"></video>` : '<p class="pg-note"><b>The video file is not on this server yet.</b></p>'}
+        <div class="db-flag-foot"><small>${u.approvedAt
+          ? `Approved ${new Date(u.approvedAt).toLocaleDateString()}. Seen by ${u.seen} of ${u.members} earlier members.${u.introReady ? ' New members get the updated tour.' : ''}`
+          : `${u.members} members would see it.${u.introReady ? ' Approving also switches new members to the updated tour.' : ''}`}</small>
+          ${u.ready ? `<button class="db-btn${u.approvedAt ? '' : ' db-btn--go'}" data-approve="${u.approvedAt ? '0' : '1'}">${u.approvedAt ? 'Stop showing' : 'Approve and show'}</button>` : ''}</div>
+      </article>`).join('')}</div>` : ''}`;
 }
 
 $('#db').addEventListener('click', async (e) => {
+  const a = e.target.closest('.db-update [data-approve]');
+  if (a) {
+    const on = a.dataset.approve === '1';
+    if (on && !confirm('Show this video to earlier members the next time they open the app?')) return;
+    a.disabled = true;
+    const res = await fetch('/api/admin/updates', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: a.closest('.db-update').dataset.id, approved: on }) });
+    if (!res.ok) alert((await res.json().catch(() => ({}))).error || 'Could not save that.');
+    return loadExperimental();
+  }
   const b = e.target.closest('.db-flag [data-mode]');
   if (!b || b.getAttribute('aria-pressed') === 'true') return;
   const id = b.closest('.db-flag').dataset.id;
