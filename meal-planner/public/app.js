@@ -12,6 +12,7 @@ import { markChannel } from '/channel.js';
 import { openCamera } from '/camera.js';
 import { applyTable, canDo, sharedTable, tableKey, tableTag, tableWelcome, tableHtml, bindTable } from '/table.js';
 import { termsHtml, bindTerms, lockDialog, signInHtml, bindSignIn, ownerLinksHtml, returnMessage } from '/members.js';
+import { syncLook, saveLook } from '/look.js';
 
 hydrateIcons();
 
@@ -1346,6 +1347,7 @@ function applyLook(l, c) {
   if (l) root.dataset.layout = l;
   if (c) root.dataset.colors = c;
   try { localStorage.setItem('mp-layout', layout()); localStorage.setItem('mp-colors', colors()); } catch { /* private mode */ }
+  if ((l || c) && me) saveLook(api, { layout: layout(), colors: colors() });
   window.MP_LOOK?.setPalette();
   let link = $('#layout-css');
   if (layout() === 'tracker') link?.remove();
@@ -1363,7 +1365,7 @@ function openDesigns() {
   const draw = () => {
     $('#modal-body').innerHTML = `
     <div class="modal-head"><div class="titles"><span class="a-label">Design</span><h2>Pick a look</h2>
-      <p class="a-small a-muted">Five layouts and four colour schemes from the Atlas bible. Any layout works with any colours. Your choice is saved on this device.</p></div>${closeBtn()}</div>
+      <p class="a-small a-muted">Five layouts and four colour schemes from the Atlas bible. Any layout works with any colours. Your choice is saved to your account, so it follows you to every device.</p></div>${closeBtn()}</div>
     <div class="modal-section">
       <span class="a-title3">Colours</span>
       <div class="scheme-grid">${COLOR_SCHEMES.map((c) => `
@@ -1502,6 +1504,10 @@ document.addEventListener('visibilitychange', async () => {
     toast('Could not reach the server: ' + e.message);
     return;
   }
+  // The account's look wins over this device's (a new phone, the home-screen app, another browser).
+  const look = syncLook(me, api);
+  if (look?.layout === 'pass') { location.replace('/pass' + location.hash); return; }
+  if (look) applyLook(look.layout, look.colors);
   applyTable(me);
   $('#cam-btn').hidden = !me.features?.camera;
   renderAccountButton();

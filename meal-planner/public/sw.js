@@ -1,8 +1,8 @@
 // Service worker: lets the app open instantly and show your last plan and
 // grocery list even when your phone can't reach the computer (e.g. in the store).
 // Only runs over HTTPS (e.g. through Tailscale) or on localhost.
-const CACHE = 'meal-planner-v23';
-const SHELL = ['/', '/app.js', '/styles.css', '/icons.js', '/atlas/tokens.css', '/atlas/atlas-ui.css', '/atlas/atlas-ui.js', '/designs/signal.css', '/designs/panel.css', '/designs/poster.css', '/designs/console.css', '/pass', '/pass.js', '/pass.css', '/progress.js', '/progress.css', '/members.js', '/order.js', '/intro.js', '/sphere.js', '/table.js', '/camera.js', '/channel.js', '/manifest.webmanifest', '/lib/planner.js', '/lib/ingredients.js', '/lib/shop-links.js', '/icons/icon-192.png'];
+const CACHE = 'meal-planner-v24';
+const SHELL = ['/', '/app.js', '/styles.css', '/icons.js', '/atlas/tokens.css', '/atlas/atlas-ui.css', '/atlas/atlas-ui.js', '/designs/signal.css', '/designs/panel.css', '/designs/poster.css', '/designs/console.css', '/pass', '/pass.js', '/pass.css', '/progress.js', '/progress.css', '/members.js', '/order.js', '/intro.js', '/sphere.js', '/table.js', '/look.js', '/camera.js', '/channel.js', '/manifest.webmanifest', '/lib/planner.js', '/lib/ingredients.js', '/lib/shop-links.js', '/icons/icon-192.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

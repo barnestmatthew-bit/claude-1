@@ -21,6 +21,7 @@ import { markChannel } from '/channel.js';
 import { openCamera } from '/camera.js';
 import { applyTable, canDo, sharedTable, tableKey, tableTag, tableWelcome, tableHtml, bindTable } from '/table.js';
 import { termsHtml, bindTerms, lockDialog, signInHtml, bindSignIn, ownerLinksHtml, returnMessage } from '/members.js';
+import { syncLook, saveLook } from '/look.js';
 
 hydrateIcons();
 
@@ -1187,7 +1188,7 @@ const SCHEMES = [['almanac', 'Almanac'], ['lichen', 'Lichen'], ['stroll', 'Strol
 function openLook() {
   const root = document.documentElement;
   const draw = () => sheet(`
-    ${sheetHead('Look', 'Pick a look', 'Your choice is saved on this device.')}
+    ${sheetHead('Look', 'Pick a look', 'Your choice is saved to your account, so it follows you to every device.')}
     <h3 class="menu-h">Colours</h3>
     <div class="swatches">${SCHEMES.map(([id, name]) => `<button data-colors="${id}" aria-pressed="${root.dataset.colors === id}"><span class="sw" data-palette="${window.MP_LOOK.COLORS[id][0]}"><i></i><i></i><i></i></span><span class="sw" data-palette="${window.MP_LOOK.COLORS[id][1]}"><i></i><i></i><i></i></span>${name}</button>`).join('')}</div>
     <h3 class="menu-h">Layout</h3>
@@ -1199,6 +1200,7 @@ function openLook() {
       root.dataset.colors = c.dataset.colors;
       try { localStorage.setItem('mp-colors', c.dataset.colors); } catch { /* ignore */ }
       window.MP_LOOK.setPalette();
+      saveLook(api, { layout: 'pass', colors: c.dataset.colors });
       return draw();
     }
     const l = e.target.closest('[data-layout]');
@@ -1240,6 +1242,10 @@ if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWor
 
 (async function init() {
   try { me = await api('/api/me'); } catch (e) { toast('Could not reach the kitchen: ' + e.message); return; }
+  // The account's look wins over this device's (a new phone, the home-screen app, another browser).
+  const look = syncLook(me, api);
+  if (look && look.layout !== 'pass') { location.replace('/' + location.hash); return; }
+  if (look) { document.documentElement.dataset.colors = look.colors; window.MP_LOOK.setPalette(); }
   applyTable(me);
   $('#cam-btn').hidden = !me.features?.camera;
   drawMe();
