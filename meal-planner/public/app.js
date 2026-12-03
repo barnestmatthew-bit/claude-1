@@ -13,7 +13,7 @@ import { markChannel } from '/channel.js';
 import { openCamera } from '/camera.js';
 import { applyTable, canDo, sharedTable, tableKey, tableTag, tableWelcome, tableHtml, bindTable } from '/table.js';
 import { termsHtml, bindTerms, lockDialog, signInHtml, bindSignIn, ownerLinksHtml, returnMessage } from '/members.js';
-import { syncLook, saveLook } from '/look.js';
+import { syncLook, saveLook, carrySearch } from '/look.js';
 
 hydrateIcons();
 
@@ -1444,8 +1444,12 @@ function handleSharedLink() {
   const params = new URLSearchParams(location.search);
   if ((params.has('design') || params.has('layout') || params.has('colors')) && !params.has('import')) history.replaceState(null, '', '/' + location.hash);
   const shared = params.get('import');
-  if (location.hash === '#import' || shared !== null) showTab('import');
-  if (shared !== null) {
+  const job = params.get('job'); // an import Recipe Ears (the Chrome extension) already started
+  if (location.hash === '#import' || shared !== null || job) showTab('import');
+  if (job) {
+    history.replaceState(null, '', '/#import');
+    startImport(Promise.resolve({ id: job }));
+  } else if (shared !== null) {
     history.replaceState(null, '', '/');
     const link = shared.match(/https?:\/\/\S+/)?.[0];
     if (link) {
@@ -1508,7 +1512,7 @@ document.addEventListener('visibilitychange', async () => {
   }
   // The account's look wins over this device's (a new phone, the home-screen app, another browser).
   const look = syncLook(me, api);
-  if (look?.layout === 'pass') { location.replace('/pass' + location.hash); return; }
+  if (look?.layout === 'pass') { location.replace('/pass' + carrySearch() + location.hash); return; }
   if (look) applyLook(look.layout, look.colors);
   applyTable(me);
   $('#cam-btn').hidden = !me.features?.camera;

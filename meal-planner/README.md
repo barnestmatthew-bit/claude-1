@@ -107,6 +107,20 @@ data/                    your recipes and price book (created on first save, not
 
 If the shopping list (whole packages) is over budget, it plans again with more weight on cost.
 
+## Recipe Ears (Chrome extension, Just me)
+
+`extension/` is a Chrome extension for TikToks that won't download. Play the video in Chrome, click the Recipe Ears
+icon (Alt+Shift+T), click again when it has said everything. It hears the tab's sound quietly (Silent mode, on by
+default, also mutes the tab when done), reads the caption and creator from the page, and sends one 16 kHz WAV to
+`POST /api/tiktok/audio?url=&text=&author=` here. The planner reads the words with Whisper on the Mac and makes the
+recipe through the normal import queue (same daily limit), credited to the TikTok link. Nothing is downloaded from
+TikTok and no outside service hears the sound. The extension then opens `/?job=<id>` to show the progress and save screen.
+
+- Install: chrome://extensions → Developer mode → Load unpacked → pick `extension/`. Sign in to the planner in the
+  same Chrome. The planner address is on the extension's settings page (staging :8443 by default).
+- Behind the `ears` switch (dashboard → Experimental), Just me. Recording a playing video is a gray area under
+  TikTok's terms: this is for personal use, and a public version would need TikTok's permission.
+
 ## Remix and the recipe book
 
 Every meal has a **⟳ Remix** button: swap with another day, pick a recipe that uses what's already in the kitchen, or **create something new** from the leftovers.

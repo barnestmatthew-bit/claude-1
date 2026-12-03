@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "Recipe Ears",
+  "version": "2.0.0",
+  "description": "Click once on a playing TikTok and Meal Planner turns what the video says into a recipe. Nothing is downloaded.",
+  "permissions": ["activeTab", "tabCapture", "offscreen", "storage", "scripting"],
+  "host_permissions": ["https://meal-planner-mac.tail9a4bdd.ts.net/*"],
+  "optional_host_permissions": ["https://*/*", "http://localhost/*"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_title": "Recipe Ears: click to start listening to this TikTok" },
+  "options_page": "panel.html",
+  "commands": { "_execute_action": { "suggested_key": { "default": "Alt+Shift+T", "mac": "Alt+Shift+T" }, "description": "Start or stop listening" } },
+  "icons": { "16": "icons/16.png", "48": "icons/48.png", "128": "icons/128.png" }
+}

@@ -22,7 +22,7 @@ import { markChannel } from '/channel.js';
 import { openCamera } from '/camera.js';
 import { applyTable, canDo, sharedTable, tableKey, tableTag, tableWelcome, tableHtml, bindTable } from '/table.js';
 import { termsHtml, bindTerms, lockDialog, signInHtml, bindSignIn, ownerLinksHtml, returnMessage } from '/members.js';
-import { syncLook, saveLook } from '/look.js';
+import { syncLook, saveLook, carrySearch } from '/look.js';
 
 hydrateIcons();
 
@@ -1246,7 +1246,7 @@ if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWor
   try { me = await api('/api/me'); } catch (e) { toast('Could not reach the kitchen: ' + e.message); return; }
   // The account's look wins over this device's (a new phone, the home-screen app, another browser).
   const look = syncLook(me, api);
-  if (look && look.layout !== 'pass') { location.replace('/' + location.hash); return; }
+  if (look && look.layout !== 'pass') { location.replace('/' + carrySearch() + location.hash); return; }
   if (look) { document.documentElement.dataset.colors = look.colors; window.MP_LOOK.setPalette(); }
   applyTable(me);
   $('#cam-btn').hidden = !me.features?.camera;
@@ -1261,8 +1261,10 @@ if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWor
   else welcomeOrTour();
   // TikToks shared from the phone arrive as ?import=…
   const shared = params.get('import');
+  const job = params.get('job'); // an import Recipe Ears (the Chrome extension) already started
   const start = (location.hash || '').slice(1);
   history.replaceState(null, '', '/pass' + location.hash);
+  if (job) { go('printer'); startImport(Promise.resolve({ id: job })); return; }
   if (shared !== null) {
     go('printer');
     const link = shared.match(/https?:\/\/\S+/)?.[0];

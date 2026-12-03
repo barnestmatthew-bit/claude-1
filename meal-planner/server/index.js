@@ -53,6 +53,7 @@ const PORT = +process.env.PORT || 3000;
 const HOST = process.env.HOST || '0.0.0.0'; // all interfaces, so your phone can connect over Wi-Fi
 const MAX_JSON = 2 * 1024 * 1024;
 const MAX_VIDEO = 300 * 1024 * 1024;
+const MAX_AUDIO = 40 * 1024 * 1024; // Recipe Ears: 5 minutes of 16 kHz mono WAV is under 10 MB
 
 // ------------------------------------------------------------------ accounts bootstrap
 
@@ -509,7 +510,7 @@ async function handle(req, res) {
     }
   }
 
-  if ((p === '/api/tiktok' || p === '/api/tiktok/upload' || p === '/api/remix/create') && req.method === 'POST' && !may('recipes')) return noPerm('adding recipes');
+  if ((p === '/api/tiktok' || p === '/api/tiktok/upload' || p === '/api/tiktok/audio' || p === '/api/remix/create') && req.method === 'POST' && !may('recipes')) return noPerm('adding recipes');
   if (p === '/api/tiktok' && req.method === 'POST') {
     const { url: videoUrl, text } = await readJson(req);
     if (!videoUrl && !text) return send(res, 400, { error: 'Paste a TikTok link or the caption text' });
@@ -527,6 +528,22 @@ async function handle(req, res) {
     if (buf.length < 1000) return send(res, 400, { error: 'Empty upload' });
     const job = await tiktok.startImport({ userId: uid, videoBuffer: buf, extraText: url.searchParams.get('text') || null });
     db.activity.add(uid, 'tiktok_import');
+    return send(res, 202, { id: job.id });
+  }
+
+  // Recipe Ears (Chrome extension, extension/): the sound of a TikTok tab it heard, as a 16 kHz WAV, plus the link
+  // and caption from the page. Nothing is downloaded from TikTok; the link is only the recipe's credit.
+  if (p === '/api/tiktok/audio' && req.method === 'POST') {
+    if (!features.on('ears', me)) return send(res, 403, { error: 'Recipe Ears is not switched on for you yet.' });
+    const credit = url.searchParams.get('url') || '';
+    if (!tiktok.isTikTokUrl(credit)) return send(res, 400, { error: 'Recipe Ears only listens to TikTok videos.' });
+    if (tiktok.importsToday(uid) >= tiktok.IMPORTS_PER_DAY) return send(res, 429, { error: `You've used today's ${tiktok.IMPORTS_PER_DAY} imports. Try again tomorrow.` });
+    const buf = await readBody(req, MAX_AUDIO);
+    if (buf.length < 1000 || buf.toString('latin1', 0, 4) !== 'RIFF' || buf.toString('latin1', 8, 12) !== 'WAVE') return send(res, 400, { error: 'That sound clip was empty or not a WAV file.' });
+    const author = (url.searchParams.get('author') || '').replace(/^@/, '').slice(0, 60) || null;
+    const job = await tiktok.startImport({ userId: uid, audioBuffer: buf, creditUrl: credit, creditAuthor: author, extraText: (url.searchParams.get('text') || '').slice(0, 3000) || null });
+    db.activity.add(uid, 'tiktok_import');
+    db.events.track(me, 'tiktok_import', { via: 'ears' });
     return send(res, 202, { id: job.id });
   }
 
