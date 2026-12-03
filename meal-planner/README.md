@@ -109,13 +109,13 @@ If the shopping list (whole packages) is over budget, it plans again with more w
 
 ## iPhone shortcut (Just me)
 
-On an iPhone, in TikTok: **Share → More → Meal Planner**. That's the whole thing for the member.
+On an iPhone, in TikTok: **Share → Save video**. In the "Share to" pop-up TikTok shows next, tap **More → Meal Planner**. The recipe opens in the planner.
 
-The shortcut has three plain steps (`server/shortcut.js`): it takes what TikTok shared, adds it to this planner's `/share?url=…`, and opens that in Safari. The planner then imports the link exactly like a pasted one. It needs no key, no Photos access and no upload, and nothing in it can break on the phone, because the real work happens on the server.
-
-- **Setup:** Phone setup → **Set up the one-tap shortcut** → **Add the Meal Planner shortcut** (a `shortcuts://import-shortcut` link to `/shortcut/meal-planner.shortcut`, with a plain download as the fallback). The server builds the file for its own address, signs it on this Mac with `shortcuts sign --mode anyone`, and keeps it in `data/shortcuts/`.
-- **Signed out in Safari:** `/share` remembers the link in an `mp_share` cookie for 30 minutes, and the sign-in finishes by importing it.
-- **Self-repair:** when a TikTok download fails, the server updates yt-dlp (at most once a day) and tries again.
+- **What gets sent:** only the video the member shares to it. That's TikTok's own saved file; nothing is downloaded from TikTok and nothing else in Photos is looked at. The shortcut only appears for video files, never for links. Sharing a saved video from the Photos app works too.
+- **The shortcut** (`server/shortcut.js`) has three steps: POST the shared video to `/api/shortcut/upload`, then open the `open` address the planner answers with. That's the import's progress (`/?job=…`), or a short note (`/?shortcut=notvideo|limit|off|oldkey`).
+- **Setup, one tap:** Phone setup → **Set up the one-tap shortcut** → **Add the Meal Planner shortcut**. The planner makes the member a new key and builds their own copy with the key inside. It signs that copy on this Mac (`shortcuts sign --mode anyone`) and hands it to Shortcuts through a one-time link that's good for 10 minutes. Only the key's hash is kept (`users.shortcut_key`). A new copy replaces the old one, and the old one then opens the "old copy" note.
+- **Credit:** a shared video has no link, so the creator's @name is read from TikTok's watermark in the on-screen text. The local-AI engine does this; with Claude as the engine there's no on-screen text reading, and no credit.
+- **Also:** a TikTok link shared to `/share` while signed out is kept through sign-in (`mp_share` cookie). When a TikTok download fails, the server updates yt-dlp (at most once a day) and retries.
 
 Switch: `shortcut` on the dashboard's Experimental tab.
 

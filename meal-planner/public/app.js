@@ -14,7 +14,7 @@ import { openCamera } from '/camera.js';
 import { applyTable, canDo, sharedTable, tableKey, tableTag, tableWelcome, tableHtml, bindTable } from '/table.js';
 import { termsHtml, bindTerms, lockDialog, signInHtml, bindSignIn, ownerLinksHtml, returnMessage } from '/members.js';
 import { syncLook, saveLook, carrySearch } from '/look.js';
-import { openShortcut } from '/shortcut.js';
+import { openShortcut, shortcutNote } from '/shortcut.js';
 
 hydrateIcons();
 
@@ -1178,7 +1178,7 @@ async function openPhone() {
     <span class="a-title3">3. Send TikToks straight to it</span>
     <ul class="steps-plain">
       <li><b>Android:</b> once it's installed over HTTPS (see “Away from home”), “Meals” appears in TikTok's <b>Share → More</b> menu.</li>
-      ${me?.features?.shortcut ? '<li><b>iPhone:</b> <button type="button" class="a-btn a-btn--soft" id="sc-open">Set up the one-tap shortcut</button> Then in TikTok: <b>Share → More → Meal Planner</b>.</li>' : ''}
+      ${me?.features?.shortcut ? '<li><b>iPhone:</b> <button type="button" class="a-btn a-btn--soft" id="sc-open">Set up the one-tap shortcut</button> Then in TikTok: <b>Share → Save video</b>, and in the pop-up <b>More → Meal Planner</b>.</li>' : ''}
       <li${me?.features?.shortcut ? ' hidden' : ''}><b>iPhone:</b> make a one-time Shortcut. In the Shortcuts app: <b>+</b> → <b>Add Action</b> → <b>URL</b> and enter <code>${esc(shareUrl)}</code>. Then add <b>Shortcut Input</b> right after it (tap the end of the URL → <b>Select Variable</b> → Shortcut Input). Add the action <b>Open URLs</b>. In the shortcut's settings (ⓘ) turn on <b>Show in Share Sheet</b> and name it “Add to Meals”. In TikTok: <b>Share → More → Add to Meals</b>.</li>
     </ul>
     <span class="a-title3">Away from home</span>
@@ -1448,8 +1448,12 @@ function handleSharedLink() {
   if ((params.has('design') || params.has('layout') || params.has('colors')) && !params.has('import')) history.replaceState(null, '', '/' + location.hash);
   const shared = params.get('import');
   const job = params.get('job'); // an import Recipe Ears (the Chrome extension) already started
-  if (location.hash === '#import' || shared !== null || job) showTab('import');
-  if (job) {
+  const note = shortcutNote(params.get('shortcut')); // the iPhone shortcut opened the planner to explain something
+  if (location.hash === '#import' || shared !== null || job || note) showTab('import');
+  if (note) {
+    history.replaceState(null, '', '/#import');
+    $('#tt-progress').innerHTML = `<div class="a-card"><p class="error">${esc(note)}</p></div>`;
+  } else if (job) {
     history.replaceState(null, '', '/#import');
     startImport(Promise.resolve({ id: job }));
   } else if (shared !== null) {

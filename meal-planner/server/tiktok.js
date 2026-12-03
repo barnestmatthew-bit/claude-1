@@ -155,6 +155,16 @@ export function isTikTokUrl(u) {
 
 // ------------------------------------------------------------------ pipeline
 
+/** The creator's @name from a saved TikTok's watermark, as read off its frames: the handle seen most often. */
+export function watermarkHandle(ocrText = '') {
+  const counts = new Map();
+  for (const m of String(ocrText).matchAll(/@([A-Za-z0-9._]{2,24})/g)) {
+    const h = m[1].replace(/[._]+$/, '');
+    if (h.length >= 2 && !/^(gmail|yahoo|icloud|outlook|hotmail)$/i.test(h)) counts.set(h, (counts.get(h) || 0) + 1);
+  }
+  return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] || null;
+}
+
 async function runImport(job, { url, videoPath, audioPath, creditUrl, creditAuthor, extraText }) {
   const dir = await mkdtemp(path.join(tmpdir(), 'mealplan-tt-'));
   try {
@@ -224,6 +234,12 @@ async function runImport(job, { url, videoPath, audioPath, creditUrl, creditAuth
     }
 
     if (!caption && !transcript && !frames.length && !ocrText && !extraText) throw new Error('Nothing to read: no caption, speech or on-screen text.');
+
+    // A video shared from the phone has no link, but TikTok's Save video stamps the creator's @name on it: credit that.
+    if (!url && !creditUrl && !creditAuthor) {
+      const h = watermarkHandle(ocrText);
+      if (h) { creditAuthor = h; creditUrl = `https://www.tiktok.com/@${h}`; step(job, `Credit: @${h}, from the video's TikTok watermark`); }
+    }
 
     const sources = { caption, transcript, ocrText, frames, extraText, author: info.uploader || info.creator || creditAuthor };
     const draft = parseRecipe(sources);
