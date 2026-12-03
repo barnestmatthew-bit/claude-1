@@ -12,6 +12,16 @@ import { existsSync, createReadStream } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+// The member's chosen layout and colours, kept on the account so a new device or sign-in keeps them.
+const LOOK_LAYOUTS = ['tracker', 'signal', 'panel', 'poster', 'console', 'pass'];
+const LOOK_COLORS = ['almanac', 'lichen', 'stroll', 'cinnabar'];
+function readLook(raw) {
+  try {
+    const l = JSON.parse(raw || 'null');
+    return l && LOOK_LAYOUTS.includes(l.layout) && LOOK_COLORS.includes(l.colors) ? { layout: l.layout, colors: l.colors } : null;
+  } catch { return null; }
+}
+
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 if (existsSync(path.join(ROOT, '.env'))) process.loadEnvFile(path.join(ROOT, '.env'));
 
@@ -230,6 +240,7 @@ async function handle(req, res) {
       channel: process.env.CHANNEL || 'live',
       features: features.forUser(me),
       table: tables.describe(me, tb),
+      look: readLook(me.look),
     });
   }
   // Terms of use (with the health disclaimer), accepted once per version. The offers switch (on by default) rides along.
@@ -277,8 +288,13 @@ async function handle(req, res) {
     return send(res, 200, { ok: true });
   }
   if (p === '/api/me' && req.method === 'PATCH') {
-    const { name } = await readJson(req);
+    const { name, look } = await readJson(req);
     if (typeof name === 'string' && name.trim()) db.users.update(uid, { name: name.trim().slice(0, 60) });
+    if (look && typeof look === 'object') {
+      const l = readLook(JSON.stringify(look));
+      if (!l) return send(res, 400, { error: 'Unknown layout or colours' });
+      db.users.update(uid, { look: JSON.stringify(l) });
+    }
     return send(res, 200, { ok: true });
   }
   // Everything the browser keeps (targets, budget, plan, list…), so it follows you between devices.
