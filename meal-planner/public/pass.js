@@ -24,7 +24,7 @@ import { applyTable, canDo, sharedTable, tableKey, tableTag, tableWelcome, table
 import { termsHtml, bindTerms, lockDialog, signInHtml, bindSignIn, ownerLinksHtml, returnMessage } from '/members.js';
 import { syncLook, saveLook, carrySearch } from '/look.js';
 import { openShortcut, shortcutNote } from '/shortcut.js';
-import { openBuildWeek, ctaHtml, weekDue, fitLine, planPrefs, chefTipHtml, dayNotesHtml, DIET_LIST, weekPrefs } from '/buildweek.js';
+import { openBuildWeek, ctaHtml, weekDue, fitLine, planPrefs, chefTipHtml, difficultyHtml, dayNotesHtml, DIET_LIST, weekPrefs } from '/buildweek.js';
 
 hydrateIcons();
 
@@ -425,7 +425,7 @@ function openRecipe(id, meal) {
       <ul class="ing">${r.ingredients.map((line) => `<li><span>${esc(ingredientName(line))}</span><span class="leader"></span>
         ${detail ? detail.map((m, i) => `<span class="num small muted" title="${esc(ppl[i].name)}">${lineAmount(line, m.mult)}</span>`).join('') : ''}<b class="num">${lineAmount(line, total)}</b></li>`).join('')}</ul>
       ${detail ? `<p class="muted small">Columns: ${ppl.map((p) => esc(p.name)).join(', ')}, then the total to cook.</p>` : ''}
-      ${chefTipHtml(r)}
+      ${difficultyHtml(r)}${chefTipHtml(r)}
       <h3 class="menu-h">Method</h3>
       <ol class="method">${r.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>
       ${r.notes ? `<p class="note"><b>Chef's note.</b> ${esc(r.notes)}</p>` : ''}

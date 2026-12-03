@@ -167,3 +167,66 @@ export function dayNotes(stats, person, diet) { return []; }
 ```
 
 Also used: the planner may divide its penalty weight, so keep it smooth (no cliffs) and cheap to compute.
+
+---
+
+# Round two
+
+The library now has 101 recipes (`lib/recipes.js` merges the built-ins with every `lib/chefs/*.js`). Your earlier
+`NEW_INGREDIENTS` were merged into `lib/ingredients.js` (search `addedBy:`) and removed from your file. For new
+ingredients this round, add a fresh `export const NEW_INGREDIENTS = { … }` to your file again (same shape); the
+checker reads it. Run the checker on your file until OK, as before. Diet rules are now real: the checker on a
+diet file (`node scripts/team-check.mjs lib/diets/keto.js`) shows what each diet allows.
+
+## Whole foods, nutrient density (everyone, every diet)
+
+- Build on whole, minimally processed, nutrient-dense foods: vegetables (especially leafy greens and colourful
+  ones), legumes, whole grains, fish (oily fish weekly), eggs, plain dairy, nuts and seeds, whole cuts of meat,
+  fruit. Get protein from food, not powder.
+- Keep ingredients in the `processed` group (deli meat, bacon, white bread, flour tortillas, protein powder,
+  granola, rice cakes…) to **15% or less of a recipe's weight**; the checker now prints each recipe's processed
+  share and flags anything over. Prefer whole-grain bread/tortillas when a dish needs them.
+- You may also improve your earlier recipes toward this (keep their ids; don't drop any).
+
+## Assignments
+
+| who | add | notes |
+|---|---|---|
+| `grill` | 6 carnivore | 2 breakfasts without bacon; 1 organ dish (beef liver, or liver blended into ground beef); 1 canned-fish lunch (sardines, mackerel or salmon); 1 white fish or shrimp dinner; 1 egg-based snack. Whole cuts, light on bacon. |
+| `mediterranean` | 4 | 2 vegetable-forward keto meals (≥ 6 g fiber, net carbs within keto rules), 2 paleo snacks |
+| `latin` | 4 | 2 vegetable-forward keto meals (≥ 6 g fiber), 2 paleo snacks |
+| `asian` | 4 | 3 vegetable-forward keto meals (≥ 6 g fiber), 1 paleo snack |
+| `plant` | 4 | high-protein vegan: 3 meals ≥ 30 g protein, 1 snack ≥ 15 g, whole-food (tempeh, tofu, lentils, beans, edamame, seitan), one of them breakfast |
+| `prep` | 8 | the high-protein deep dive: 3 snacks ≥ 20 g protein, 2 breakfasts ≥ 35 g, 3 lunches/dinners ≥ 40 g; varied proteins (fish, eggs, dairy, legumes, poultry, lean beef), whole food, cheap, low processed |
+
+Recipe ids must be new and unique; keep using `chef` and `cuisine`, and add a tip for every new recipe.
+
+## Nutritionists, round two
+
+- **General nutritionist** (`lib/nutrition.js`): add nutrient density. Export `DENSITY` (a 0–100 score per 100 kcal
+  for every ingredient id in `lib/ingredients.js`, based on a published nutrient-rich-food method such as NRF9.3
+  using USDA nutrient data; explain the method in a comment), `densityOf(lines)` (kcal-weighted score for any
+  set of lines, same line shape as dayStats), and fold a gentle whole-food/density term into `nutritionPenalty`
+  (diet-aware, smooth, about 0–0.8). Also open every source you cited from memory and fix or remove any that
+  don't support the claim. Keep the existing exports working.
+- **High-protein nutritionist**: write `lib/protein.js`: `PROTEIN_SOURCES` (whole-food protein sources from
+  `lib/ingredients.js` ids, with protein per 100 kcal and per dollar computed from the database, plus a short
+  note), `TOP_UPS` (8–15 quick, no-cook additions that close a protein gap, e.g. `{ id: 'greek_yogurt', g: 170,
+  label: 'a cup of Greek yogurt' }`), and `proteinTopUps(gapG, diet)` returning up to 3 suggestions that fit a
+  DIET object (use its foods rules; the planner shows them when a day falls short). Research and cite. Also
+  update `lib/diets/high-protein.js` plannerNotes with what you found in the library (meals and snacks with the
+  best protein per calorie and per dollar).
+
+## Cooking difficulty (every recipe, rated by its chef)
+
+Every recipe carries three ratings (the Build my week pop-up has a Cooking setting that uses them):
+
+- `skill`: **1** easy: assembly, one pan or pot, a timer; nothing a first-time cook can get wrong.
+  **2** moderate: a few components or techniques at once (searing then a pan sauce, a quick stir-fry with prep,
+  forming patties, a curry built in stages). **3** involved: precise technique or timing (folding an omelet,
+  deep frying, dough, butchery, several components finished together).
+- `activeMin`: hands-on minutes (chopping, stirring, tending).
+- `totalMin`: start to plate, including oven, simmer, marinating or slow-cook time (not overnight soaking if the
+  recipe says make-ahead; mention that in the steps). Keep `prepMin` equal to `totalMin`.
+
+Rate honestly for a home cook on a weeknight. Add these to every recipe in your file, old and new.

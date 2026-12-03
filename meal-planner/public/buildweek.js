@@ -6,18 +6,20 @@
 //   openBuildWeek({ ... })               the pop-up; calls onBuild() after saving the choices to state
 //   fitLine(plan)                        "24 different meals · protein within 4%"
 //
-// Choices live in state.weekPrefs: { strict, variety, include: [food], exclude: [food], recipes: [id] }.
+// Choices live in state.weekPrefs: { strict, variety, cooking, diet, include: [food], exclude: [food], recipes: [id] }.
+//   difficultyHtml(recipe)               "Easy · 10 min hands-on · 25 min total"
 // A food is an ingredient id or a plain word ("chicken"); lib/planner.js matches it (lineIs).
-import { MEALS, recipeUses, dietAllows, macrosFromSplit, dayNutrition } from '/lib/planner.js';
+import { MEALS, recipeUses, dietAllows, macrosFromSplit, dayNutrition, COOKING, recipeSkill, recipeActive, recipeTotal } from '/lib/planner.js';
 import { DIETS, DIET_LIST } from '/lib/diets/index.js';
 import { CHEFS } from '/lib/chefs/index.js';
 import { INGREDIENTS } from '/lib/ingredients.js';
+import { proteinTopUps } from '/lib/protein.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
 const DAY = 86400e3;
 
-export const DEFAULT_WEEK_PREFS = { strict: false, variety: 'balanced', include: [], exclude: [], recipes: [], diet: null };
+export const DEFAULT_WEEK_PREFS = { strict: false, variety: 'balanced', include: [], exclude: [], recipes: [], diet: null, cooking: 'any' };
 export const weekPrefs = (state) => (state.weekPrefs = { ...DEFAULT_WEEK_PREFS, ...(state.weekPrefs || {}) });
 
 /** 'first' when there's no week yet; 'next' once the planned days have (nearly) all gone by. */
@@ -32,7 +34,16 @@ export function fitLine(plan) {
   if (!f) return '';
   const p = Math.max(...f.people.map((x) => x.p));
   const meals = `${f.different} different meal${f.different === 1 ? '' : 's'}`;
-  return p <= 15 ? `${meals} · protein within ${Math.max(1, Math.round(p))}%` : meals;
+  const line = p <= 15 ? `${meals} · protein within ${Math.max(1, Math.round(p))}%` : meals;
+  return f.harder ? `${line} · ${f.harder} a bit beyond ${COOKING[plan.options?.cooking]?.label || 'your level'}` : line;
+}
+
+const SKILL = { 1: 'Easy', 2: 'Moderate', 3: 'Involved' };
+/** A recipe's skill and time, for recipe cards. */
+export function difficultyHtml(r) {
+  if (!r) return '';
+  const a = recipeActive(r), t = recipeTotal(r);
+  return `<p class="bw-diff"><b>${SKILL[recipeSkill(r)]}</b> · ${a} min hands-on${t > a ? ` · ${t} min total` : ''}</p>`;
 }
 
 // Common foods offered as one-tap chips (only those some recipe actually uses are shown).
@@ -57,6 +68,8 @@ const CSS = `
 .bw-big:disabled { opacity: .6; }
 .bw-sheet { border: 0; padding: 0; border-radius: 28px; width: min(520px, calc(100vw - 20px)); max-height: calc(100dvh - 20px);
   background: var(--c-surface, #FBFAF7); color: var(--c-text, #1C1A17); box-shadow: 0 24px 60px rgba(0,0,0,.3); }
+.bw-diff { margin: 4px 0 10px; font-size: 14px; color: var(--c-muted, #655E55); }
+.bw-diff b { color: var(--c-text, #1C1A17); font-weight: 600; }
 .bw-sheet::backdrop { background: rgba(0,0,0,.45); }
 .bw-in { display: grid; grid-template-rows: auto 1fr auto; max-height: calc(100dvh - 20px); font: 15px/1.45 var(--font-sans, -apple-system, system-ui, sans-serif); }
 .bw-head { display: flex; align-items: start; gap: 12px; padding: 20px 20px 10px; }
@@ -182,6 +195,11 @@ export function openBuildWeek({ state, recipes, people, save, onBuild, onTargets
             <button data-strict="0" aria-pressed="${!wp.strict}">Flexible</button><button data-strict="1" aria-pressed="${wp.strict}">Strict · fitness</button></div>
           <p class="bw-hint">${wp.strict ? 'Every day lands within a few percent of each person’s protein and calories. Can cost a little more and repeat a little more.' : 'Close to everyone’s targets across the week, with more room for variety and budget.'}</p></div>
 
+        <div class="bw-sec"><span class="bw-k">Cooking</span>
+          <div class="bw-seg" role="group" aria-label="Cooking difficulty">
+            ${Object.entries(COOKING).map(([k, c]) => `<button data-cooking="${k}" aria-pressed="${wp.cooking === k}">${c.label}</button>`).join('')}</div>
+          <p class="bw-hint">${{ easy: 'Simple recipes with about 15 minutes hands-on and done in half an hour. Make-ahead batches count as easy.', moderate: 'Some knife work or technique, up to 30 minutes hands-on.', any: 'Any skill and any time, slow roasts and weekend projects included.' }[wp.cooking]}</p></div>
+
         <div class="bw-sec"><span class="bw-k">Variety</span>
           <div class="bw-seg" role="group" aria-label="Variety">
             <button data-variety="budget" aria-pressed="${wp.variety === 'budget'}">Save money</button><button data-variety="balanced" aria-pressed="${wp.variety === 'balanced'}">Balanced</button><button data-variety="max" aria-pressed="${wp.variety === 'max'}">Mix it up</button></div>
@@ -225,6 +243,7 @@ export function openBuildWeek({ state, recipes, people, save, onBuild, onTargets
     else if (b.dataset.diet !== undefined) wp.diet = b.dataset.diet || null;
     else if (b.dataset.dietMacros !== undefined) { applyDietMacros(state, DIETS[wp.diet]); toastMsg = `Everyone’s macros now follow ${DIETS[wp.diet].label}.`; }
     else if (b.dataset.variety) wp.variety = b.dataset.variety;
+    else if (b.dataset.cooking) wp.cooking = b.dataset.cooking;
     else if (b.dataset.food) { // nothing → want → skip → nothing
       const f = b.dataset.food, st = foodState(f);
       wp.include = wp.include.filter((x) => x !== f); wp.exclude = wp.exclude.filter((x) => x !== f);
@@ -255,7 +274,7 @@ export function openBuildWeek({ state, recipes, people, save, onBuild, onTargets
 export function planPrefs(state) {
   const wp = weekPrefs(state);
   const recent = state.plan ? state.plan.days.flatMap((d) => Object.values(d.meals).map((s) => s.recipeId)).filter(Boolean) : [];
-  return { vegetarian: !!state.vegetarian, diet: wp.diet || null, strict: wp.strict, variety: wp.variety, include: wp.include, exclude: wp.exclude, recipes: wp.recipes, recent };
+  return { vegetarian: !!state.vegetarian, diet: wp.diet || null, strict: wp.strict, variety: wp.variety, cooking: wp.cooking, include: wp.include, exclude: wp.exclude, recipes: wp.recipes, recent };
 }
 
 /** The chosen diet in the pop-up: what it is, its macros (one tap to use them), and what to know. */
@@ -295,10 +314,17 @@ export function dayNotesHtml(day, recipesById, ppl, split, dietId) {
   const per = dayNutrition(day, recipesById, ppl, split, dietId);
   const notes = [];
   per.forEach((x, i) => x.notes.forEach((n) => { const e = notes.find((o) => o.text === n); if (e) e.who.push(ppl[i].name); else notes.push({ text: n, who: [ppl[i].name] }); }));
-  if (!notes.length) return '';
   const D = DIETS[dietId];
+  // Short on protein (by 12 g or more): name a few quick, diet-friendly top-ups.
+  const gaps = per.map((x, i) => ({ who: ppl[i].name, gap: (ppl[i].p || 0) - x.stats.p })).filter((g) => g.gap >= 12);
+  if (gaps.length) {
+    const ups = proteinTopUps(Math.max(...gaps.map((g) => g.gap)), D || null);
+    const who = ppl.length > 1 && gaps.length < ppl.length ? `<b>${gaps.map((g) => esc(g.who)).join(', ')}:</b> ` : '';
+    if (ups.length) notes.push({ html: `${who}Protein top-up ideas: ${ups.map((u) => `${esc(u.label)} (+${Math.round(u.proteinG)} g)`).join(', ')}.` });
+  }
+  if (!notes.length) return '';
   const carbs = D?.perDay?.netCarbsMaxG ? `<li>Net carbs: ${per.map((x, i) => `${esc(ppl[i].name)} ${Math.round(x.netCarbs)} g`).join(', ')} (${esc(D.label)} aims for ${D.perDay.netCarbsMaxG} g or less).</li>` : '';
-  return `<ul class="bw-notes">${notes.slice(0, 3).map((n) => `<li>${ppl.length > 1 && n.who.length < ppl.length ? `<b>${n.who.map(esc).join(', ')}:</b> ` : ''}${esc(n.text)}</li>`).join('')}${carbs}</ul>`;
+  return `<ul class="bw-notes">${notes.slice(0, 4).map((n) => n.html ? `<li>${n.html}</li>` : `<li>${ppl.length > 1 && n.who.length < ppl.length ? `<b>${n.who.map(esc).join(', ')}:</b> ` : ''}${esc(n.text)}</li>`).join('')}${carbs}</ul>`;
 }
 
 export const dietLabel = (id) => DIETS[id]?.label || '';

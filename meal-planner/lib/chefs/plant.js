@@ -24,6 +24,10 @@ export const CHEF = {
     'rajma-brown-rice': 'Rajma gets better overnight. Make it a day ahead if you can.',
     'edamame-peanut-power-bowl': 'Thin the peanut sauce with a splash of hot water until it pours like cream.',
     'masala-roasted-chickpeas-edamame': 'Dry the chickpeas well with a towel before roasting so they turn crunchy, not chewy.',
+    'smoky-tempeh-black-bean-hash': 'Simmer the tempeh 5 minutes before frying to soften any bitterness and help it soak up the spices.',
+    'palak-tofu-red-lentils': 'Frozen spinach is cheaper than fresh here and melts right into the sauce.',
+    'lentil-edamame-taco-bowl': 'Cook a double batch of lentils; they keep 5 days and make the next bowl a 5-minute job.',
+    'edamame-tofu-green-dip': 'Blend while the edamame is still warm for the smoothest dip.',
     'peanut-chai-soy-smoothie': 'Freeze the banana in slices the night before for a thick, frosty smoothie.',
   },
   swaps: {
@@ -43,9 +47,9 @@ export const CHEF = {
 export const RECIPES = [
   // ---------- Breakfast ----------
   {
-    id: 'masala-tofu-bhurji', name: 'Masala Tofu Bhurji on Toast', meals: ['breakfast', 'lunch'], prepMin: 15,
+    id: 'masala-tofu-bhurji', name: 'Masala Tofu Bhurji on Toast', meals: ['breakfast', 'lunch'], prepMin: 15, skill: 1, activeMin: 15, totalMin: 15,
     tags: ['vegan', 'dairy-free', 'quick', 'high-protein'], cuisine: 'indian', chef: 'plant',
-    ingredients: [{ id: 'tofu', g: 200 }, { id: 'onion', g: 40 }, { id: 'tomato', g: 60 }, { id: 'spinach', g: 30 },
+    ingredients: [{ id: 'tofu', g: 200 }, { id: 'onion', g: 40 }, { id: 'tomato', g: 80 }, { id: 'spinach', g: 50 },
       { id: 'turmeric', g: 1 }, { id: 'cumin', g: 1 }, { id: 'garam_masala', g: 1 }, { id: 'nutritional_yeast', g: 5 },
       { id: 'olive_oil', g: 5 }, { id: 'whole_wheat_bread', g: 64 }, { id: 'cilantro', g: 5 }],
     steps: ['Warm oil in a pan; fry the diced onion 3 minutes until soft.', 'Add cumin, turmeric and chopped tomato; cook 2 minutes.',
@@ -53,7 +57,7 @@ export const RECIPES = [
       'Top with cilantro and serve with toast.'],
   },
   {
-    id: 'besan-chilla-tofu', name: 'Chickpea Flour Chillas with Spiced Tofu', meals: ['breakfast', 'lunch'], prepMin: 20,
+    id: 'besan-chilla-tofu', name: 'Chickpea Flour Chillas with Spiced Tofu', meals: ['breakfast', 'lunch'], prepMin: 25, skill: 2, activeMin: 20, totalMin: 25,
     tags: ['vegan', 'dairy-free', 'gluten-free', 'high-protein'], cuisine: 'indian', chef: 'plant',
     ingredients: [{ id: 'chickpea_flour', g: 60 }, { id: 'tofu', g: 100 }, { id: 'red_onion', g: 25 }, { id: 'tomato', g: 40 },
       { id: 'spinach', g: 20 }, { id: 'cilantro', g: 5 }, { id: 'turmeric', g: 1 }, { id: 'cumin', g: 1 },
@@ -65,7 +69,7 @@ export const RECIPES = [
       'Fill the chillas with the tofu and serve with salsa or chutney.'],
   },
   {
-    id: 'chai-spiced-soy-oats', name: 'Chai-Spiced Soy Milk Overnight Oats', meals: ['breakfast'], prepMin: 5,
+    id: 'chai-spiced-soy-oats', name: 'Chai-Spiced Soy Milk Overnight Oats', meals: ['breakfast'], prepMin: 5, skill: 1, activeMin: 5, totalMin: 5,
     tags: ['vegan', 'dairy-free', 'make-ahead', 'no-cook', 'budget'], cuisine: 'indian', chef: 'plant',
     ingredients: [{ id: 'oats', g: 50 }, { id: 'soy_milk', g: 240 }, { id: 'chia_seeds', g: 12 }, { id: 'peanut_butter', g: 16 },
       { id: 'banana', g: 60 }, { id: 'garam_masala', g: 1 }, { id: 'ginger', g: 3 }, { id: 'maple_syrup', g: 6 }],
@@ -73,7 +77,7 @@ export const RECIPES = [
       'Cover and refrigerate overnight (or at least 4 hours).', 'Top with sliced banana and a swirl of peanut butter.'],
   },
   {
-    id: 'peanut-chai-soy-smoothie', name: 'Peanut Butter Chai Soy Smoothie', meals: ['breakfast', 'snack'], prepMin: 5,
+    id: 'peanut-chai-soy-smoothie', name: 'Peanut Butter Chai Soy Smoothie', meals: ['breakfast', 'snack'], prepMin: 5, skill: 1, activeMin: 5, totalMin: 5,
     tags: ['vegan', 'dairy-free', 'quick', 'no-cook'], cuisine: 'global', chef: 'plant',
     ingredients: [{ id: 'soy_milk', g: 300 }, { id: 'banana', g: 100 }, { id: 'peanut_butter', g: 20 }, { id: 'oats', g: 20 },
       { id: 'garam_masala', g: 1 }, { id: 'ginger', g: 2 }],
@@ -81,7 +85,7 @@ export const RECIPES = [
   },
   // ---------- Lunch & dinner ----------
   {
-    id: 'red-lentil-spinach-dal', name: 'Red Lentil & Spinach Dal with Brown Rice', meals: ['lunch', 'dinner'], prepMin: 35,
+    id: 'red-lentil-spinach-dal', name: 'Red Lentil & Spinach Dal with Brown Rice', meals: ['lunch', 'dinner'], prepMin: 45, skill: 2, activeMin: 20, totalMin: 45,
     tags: ['vegan', 'dairy-free', 'gluten-free', 'budget', 'one-pot', 'meal-prep', 'freezer'], cuisine: 'indian', chef: 'plant',
     ingredients: [{ id: 'red_lentils', g: 75 }, { id: 'brown_rice', g: 50 }, { id: 'onion', g: 50 }, { id: 'diced_tomatoes', g: 100 },
       { id: 'spinach', g: 40 }, { id: 'garlic', g: 6 }, { id: 'ginger', g: 5 }, { id: 'turmeric', g: 1 }, { id: 'cumin', g: 2 },
@@ -92,7 +96,7 @@ export const RECIPES = [
       'Squeeze over lemon and serve with the rice.'],
   },
   {
-    id: 'chana-masala-quinoa', name: 'Chana Masala with Quinoa', meals: ['lunch', 'dinner'], prepMin: 30,
+    id: 'chana-masala-quinoa', name: 'Chana Masala with Quinoa', meals: ['lunch', 'dinner'], prepMin: 30, skill: 2, activeMin: 20, totalMin: 30,
     tags: ['vegan', 'dairy-free', 'gluten-free', 'meal-prep', 'freezer'], cuisine: 'indian', chef: 'plant',
     ingredients: [{ id: 'chickpeas', g: 200 }, { id: 'quinoa', g: 45 }, { id: 'onion', g: 60 }, { id: 'diced_tomatoes', g: 120 },
       { id: 'garlic', g: 6 }, { id: 'ginger', g: 5 }, { id: 'cumin', g: 2 }, { id: 'turmeric', g: 1 }, { id: 'garam_masala', g: 2 },
@@ -103,7 +107,7 @@ export const RECIPES = [
       'Stir in garam masala and salt, top with cilantro and serve over quinoa.'],
   },
   {
-    id: 'tofu-tikka-coconut-bowl', name: 'Baked Tofu Tikka Masala Bowl', meals: ['dinner'], prepMin: 35,
+    id: 'tofu-tikka-coconut-bowl', name: 'Baked Tofu Tikka Masala Bowl', meals: ['dinner'], prepMin: 45, skill: 2, activeMin: 25, totalMin: 45,
     tags: ['vegan', 'dairy-free', 'gluten-free', 'high-protein'], cuisine: 'indian', chef: 'plant',
     ingredients: [{ id: 'tofu', g: 200 }, { id: 'brown_rice', g: 50 }, { id: 'diced_tomatoes', g: 120 }, { id: 'coconut_milk', g: 60 },
       { id: 'onion', g: 40 }, { id: 'garlic', g: 6 }, { id: 'ginger', g: 5 }, { id: 'garam_masala', g: 2 }, { id: 'turmeric', g: 1 },
@@ -114,7 +118,7 @@ export const RECIPES = [
       'Stir in coconut milk and salt, add the baked tofu, and serve over rice with the beans.'],
   },
   {
-    id: 'rajma-brown-rice', name: 'Punjabi Rajma (Kidney Bean Curry) with Brown Rice', meals: ['dinner', 'lunch'], prepMin: 35,
+    id: 'rajma-brown-rice', name: 'Punjabi Rajma (Kidney Bean Curry) with Brown Rice', meals: ['dinner', 'lunch'], prepMin: 45, skill: 2, activeMin: 20, totalMin: 45,
     tags: ['vegan', 'dairy-free', 'gluten-free', 'budget', 'meal-prep', 'freezer', 'one-pot'], cuisine: 'indian', chef: 'plant',
     ingredients: [{ id: 'kidney_beans', g: 220 }, { id: 'brown_rice', g: 50 }, { id: 'onion', g: 60 }, { id: 'diced_tomatoes', g: 120 },
       { id: 'garlic', g: 6 }, { id: 'ginger', g: 5 }, { id: 'cumin', g: 2 }, { id: 'garam_masala', g: 2 }, { id: 'turmeric', g: 1 },
@@ -124,7 +128,7 @@ export const RECIPES = [
       'Simmer 15 minutes, mashing some beans to thicken. Finish with garam masala and salt; serve with rice.'],
   },
   {
-    id: 'edamame-peanut-power-bowl', name: 'Edamame & Tempeh Peanut Power Bowl', meals: ['lunch', 'dinner'], prepMin: 20,
+    id: 'edamame-peanut-power-bowl', name: 'Edamame & Tempeh Peanut Power Bowl', meals: ['lunch', 'dinner'], prepMin: 25, skill: 2, activeMin: 20, totalMin: 25,
     tags: ['vegan', 'dairy-free', 'high-protein', 'meal-prep'], cuisine: 'global', chef: 'plant',
     ingredients: [{ id: 'edamame', g: 100 }, { id: 'tempeh', g: 80 }, { id: 'quinoa', g: 40 }, { id: 'carrot', g: 50 },
       { id: 'cucumber', g: 60 }, { id: 'peanut_butter', g: 16 }, { id: 'soy_sauce', g: 10 }, { id: 'lime', g: 15 },
@@ -136,7 +140,7 @@ export const RECIPES = [
   },
   // ---------- Snack ----------
   {
-    id: 'masala-roasted-chickpeas-edamame', name: 'Masala Roasted Chickpeas & Edamame', meals: ['snack'], prepMin: 30,
+    id: 'masala-roasted-chickpeas-edamame', name: 'Masala Roasted Chickpeas & Edamame', meals: ['snack'], prepMin: 30, skill: 1, activeMin: 5, totalMin: 30,
     tags: ['vegan', 'dairy-free', 'gluten-free', 'make-ahead', 'budget'], cuisine: 'indian', chef: 'plant',
     ingredients: [{ id: 'chickpeas', g: 90 }, { id: 'edamame', g: 60 }, { id: 'olive_oil', g: 4 }, { id: 'garam_masala', g: 1 },
       { id: 'cumin', g: 1 }, { id: 'lime', g: 5 }],
@@ -144,4 +148,48 @@ export const RECIPES = [
       'Toss with oil, spices and salt; roast on a sheet pan 25 minutes, shaking halfway.',
       'Squeeze over lime. Cool fully before storing; keeps 3 days in a jar.'],
   },
+  // ---------- Round two: high-protein, whole-food ----------
+  {
+    id: 'smoky-tempeh-black-bean-hash', name: 'Smoky Tempeh & Black Bean Breakfast Hash', meals: ['breakfast', 'lunch'], prepMin: 25, skill: 2, activeMin: 20, totalMin: 25,
+    tags: ['vegan', 'dairy-free', 'high-protein'], cuisine: 'global', chef: 'plant',
+    ingredients: [{ id: 'tempeh', g: 140 }, { id: 'black_beans', g: 80 }, { id: 'sweet_potato', g: 120 }, { id: 'spinach', g: 40 },
+      { id: 'onion', g: 40 }, { id: 'bell_pepper', g: 50 }, { id: 'smoked_paprika', g: 2 }, { id: 'cumin', g: 1 },
+      { id: 'soy_sauce', g: 8 }, { id: 'olive_oil', g: 7 }],
+    steps: ['Dice the sweet potato small and microwave 4 minutes to par-cook.', 'Cube the tempeh and simmer it in water 5 minutes; drain.',
+      'Fry tempeh, sweet potato, onion and pepper in oil over medium-high heat, 10 minutes, until browned.',
+      'Add paprika, cumin, rinsed black beans and soy sauce; toss in the spinach until it wilts.'],
+  },
+  {
+    id: 'palak-tofu-red-lentils', name: 'Palak Tofu with Red Lentils', meals: ['dinner', 'lunch'], prepMin: 45, skill: 2, activeMin: 25, totalMin: 45,
+    tags: ['vegan', 'dairy-free', 'gluten-free', 'high-protein', 'meal-prep', 'one-pot'], cuisine: 'indian', chef: 'plant',
+    ingredients: [{ id: 'tofu', g: 180 }, { id: 'red_lentils', g: 40 }, { id: 'frozen_spinach', g: 150 }, { id: 'onion', g: 50 },
+      { id: 'tomato', g: 60 }, { id: 'garlic', g: 6 }, { id: 'ginger', g: 5 }, { id: 'cumin', g: 1 }, { id: 'garam_masala', g: 2 },
+      { id: 'turmeric', g: 1 }, { id: 'olive_oil', g: 6 }, { id: 'brown_rice', g: 40 }],
+    steps: ['Start the brown rice. Rinse the lentils and simmer in 250 ml water with turmeric, 15 minutes.',
+      'Fry onion, garlic and ginger in oil 5 minutes; add cumin and chopped tomato for 3 minutes.',
+      'Add the spinach and cooked lentils with their water; simmer 5 minutes, then blend roughly if you like it smooth.',
+      'Stir in cubed tofu, garam masala and salt; warm through 5 minutes and serve with rice.'],
+  },
+  {
+    id: 'lentil-edamame-taco-bowl', name: 'Lentil & Edamame Taco Bowl with Pepitas', meals: ['lunch', 'dinner'], prepMin: 25, skill: 1, activeMin: 15, totalMin: 25,
+    tags: ['vegan', 'dairy-free', 'gluten-free', 'high-protein', 'meal-prep', 'budget'], cuisine: 'mexican', chef: 'plant',
+    ingredients: [{ id: 'lentils', g: 60 }, { id: 'edamame', g: 100 }, { id: 'pepitas', g: 15 }, { id: 'cabbage', g: 80 },
+      { id: 'corn_tortillas', g: 50 }, { id: 'salsa', g: 60 }, { id: 'lime', g: 15 }, { id: 'cumin', g: 1 },
+      { id: 'smoked_paprika', g: 1 }, { id: 'cilantro', g: 5 }],
+    steps: ['Simmer the lentils in plenty of water 20 minutes until tender; drain. Add the edamame for the last 4 minutes.',
+      'Season with cumin, paprika, salt and half the lime juice.',
+      'Toast the pepitas in a dry pan 2 minutes, and warm the tortillas.',
+      'Pile lentils and edamame over shredded cabbage; top with salsa, pepitas, cilantro and lime. Tortillas on the side.'],
+  },
+  {
+    id: 'edamame-tofu-green-dip', name: 'Edamame & Tofu Green Dip with Crunchy Veg', meals: ['snack'], prepMin: 10, skill: 1, activeMin: 10, totalMin: 10,
+    tags: ['vegan', 'dairy-free', 'gluten-free', 'high-protein', 'make-ahead', 'quick'], cuisine: 'global', chef: 'plant',
+    ingredients: [{ id: 'tofu', g: 100 }, { id: 'edamame', g: 50 }, { id: 'lemon', g: 15 }, { id: 'garlic', g: 3 },
+      { id: 'cilantro', g: 5 }, { id: 'cumin', g: 1 }, { id: 'olive_oil', g: 3 }, { id: 'carrot', g: 70 }, { id: 'cucumber', g: 70 }],
+    steps: ['Boil the edamame 4 minutes and drain.', 'Blend with tofu, lemon juice, garlic, cilantro, cumin, oil and a pinch of salt until smooth.',
+      'Serve with carrot and cucumber sticks. Keeps 3 days in the fridge.'],
+  },
 ];
+
+// Round two adds no new ingredients.
+export const NEW_INGREDIENTS = {};

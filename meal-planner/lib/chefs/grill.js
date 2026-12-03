@@ -30,6 +30,12 @@ export const CHEF = {
     'skillet-salmon-cakes': 'Chill the formed cakes for 10 minutes so they hold together in the pan.',
     'bacon-deviled-eggs': 'Start eggs in boiling water and shock them in ice; they peel far more easily.',
     'cheddar-bacon-crisps': 'Use parchment, not foil, and let them cool a full minute before lifting so they snap.',
+    'diner-pork-patties-eggs': 'Make a dozen patties at once and freeze them between parchment; they cook from frozen in 8 minutes.',
+    'chicken-cheddar-omelet': 'Keep the heat medium-low and pull the omelet while the top still looks a little wet.',
+    'steakhouse-liver-burgers': 'Freeze the liver for 20 minutes first; it chops or grates far more cleanly.',
+    'sardine-scrambled-egg-plate': 'Add the sardines at the very end so they warm through without breaking apart.',
+    'brown-butter-shrimp-skewers': 'Thaw shrimp in cold water, then dry them well; wet shrimp won\'t brown.',
+    'cottage-cheese-egg-muffins': 'Blend the cottage cheese smooth first for a fluffy, even texture.',
   },
   swaps: {
     ribeye: 'Sirloin or chuck eye steak: much cheaper and still great hot and fast.',
@@ -38,6 +44,8 @@ export const CHEF = {
     canned_salmon: 'Canned tuna or sardines: same method, lower cost.',
     ground_beef: '80/20 ground beef: cheaper and juicier for burgers; pour off extra fat if you like.',
     heavy_cream: 'Whole milk: lighter and cheaper in egg bites, slightly less rich.',
+    pork_shoulder: 'Ground pork from the case: same patties with no grinding.',
+    beef_liver: 'Chicken livers: milder, softer and usually even cheaper.',
     bacon: 'Ends-and-pieces bacon: same flavor for far less when you\'re crumbling it anyway.',
   },
 };
@@ -48,7 +56,7 @@ const C = { cuisine: 'american', chef: 'grill' };
 
 export const RECIPES = [
   {
-    id: 'sunday-chuck-roast', name: 'Low-and-Slow Sunday Chuck Roast', meals: ['lunch', 'dinner'], prepMin: 210,
+    id: 'sunday-chuck-roast', name: 'Low-and-Slow Sunday Chuck Roast', meals: ['lunch', 'dinner'], prepMin: 225, skill: 2, activeMin: 25, totalMin: 225,
     tags: ['carnivore', 'keto', 'paleo', 'low-carb', 'high-protein', 'budget', 'make-ahead', 'meal-prep', 'one-pot', 'gluten-free', 'dairy-free'], ...C,
     ingredients: [{ id: 'chuck_roast', g: 220 }, { id: 'salt', g: 2 }],
     steps: [
@@ -59,7 +67,7 @@ export const RECIPES = [
     ],
   },
   {
-    id: 'chuck-hash-fried-eggs', name: 'Crispy Chuck Hash with Fried Eggs', meals: ['breakfast', 'lunch'], prepMin: 15,
+    id: 'chuck-hash-fried-eggs', name: 'Crispy Chuck Hash with Fried Eggs', meals: ['breakfast', 'lunch'], prepMin: 15, skill: 1, activeMin: 15, totalMin: 15,
     tags: ['carnivore', 'keto', 'low-carb', 'high-protein', 'quick', 'budget', 'gluten-free'], ...C,
     ingredients: [{ id: 'chuck_roast', g: 120 }, { id: 'eggs', g: 100 }, { id: 'butter', g: 6 }, { id: 'salt', g: 1 }],
     steps: [
@@ -69,7 +77,7 @@ export const RECIPES = [
     ],
   },
   {
-    id: 'cast-iron-ribeye', name: 'Cast-Iron Ribeye with Butter Baste', meals: ['dinner'], prepMin: 25,
+    id: 'cast-iron-ribeye', name: 'Cast-Iron Ribeye with Butter Baste', meals: ['dinner'], prepMin: 60, skill: 2, activeMin: 15, totalMin: 60,
     tags: ['carnivore', 'keto', 'low-carb', 'high-protein', 'gluten-free'], ...C,
     ingredients: [{ id: 'ribeye', g: 220 }, { id: 'butter', g: 10 }, { id: 'salt', g: 2 }],
     steps: [
@@ -80,7 +88,7 @@ export const RECIPES = [
     ],
   },
   {
-    id: 'oven-pulled-pork', name: 'Oven Smokehouse Pulled Pork', meals: ['lunch', 'dinner'], prepMin: 300,
+    id: 'oven-pulled-pork', name: 'Oven Smokehouse Pulled Pork', meals: ['lunch', 'dinner'], prepMin: 320, skill: 1, activeMin: 20, totalMin: 320,
     tags: ['carnivore', 'keto', 'paleo', 'low-carb', 'high-protein', 'budget', 'make-ahead', 'meal-prep', 'freezer', 'gluten-free', 'dairy-free'], ...C,
     ingredients: [{ id: 'pork_shoulder', g: 200 }, { id: 'salt', g: 2 }],
     steps: [
@@ -91,7 +99,7 @@ export const RECIPES = [
     ],
   },
   {
-    id: 'bacon-cheddar-egg-bites', name: 'Bacon & Cheddar Egg Bites', meals: ['breakfast', 'snack'], prepMin: 30,
+    id: 'bacon-cheddar-egg-bites', name: 'Bacon & Cheddar Egg Bites', meals: ['breakfast', 'snack'], prepMin: 35, skill: 1, activeMin: 10, totalMin: 35,
     tags: ['carnivore', 'keto', 'low-carb', 'make-ahead', 'meal-prep', 'freezer', 'gluten-free'], ...C,
     ingredients: [{ id: 'eggs', g: 100 }, { id: 'bacon', g: 15 }, { id: 'cheddar', g: 15 }, { id: 'heavy_cream', g: 15 }],
     steps: [
@@ -102,7 +110,7 @@ export const RECIPES = [
     ],
   },
   {
-    id: 'butter-basted-chicken-thighs', name: 'Butter-Basted Skillet Chicken Thighs', meals: ['lunch', 'dinner'], prepMin: 25,
+    id: 'butter-basted-chicken-thighs', name: 'Butter-Basted Skillet Chicken Thighs', meals: ['lunch', 'dinner'], prepMin: 25, skill: 2, activeMin: 20, totalMin: 25,
     tags: ['carnivore', 'keto', 'paleo', 'low-carb', 'high-protein', 'budget', 'meal-prep', 'gluten-free'], ...C,
     ingredients: [{ id: 'chicken_thigh', g: 220 }, { id: 'butter', g: 10 }, { id: 'salt', g: 2 }],
     steps: [
@@ -113,7 +121,7 @@ export const RECIPES = [
     ],
   },
   {
-    id: 'burger-steak-fried-egg', name: 'Cheddar Burger Steak with a Fried Egg', meals: ['lunch', 'dinner'], prepMin: 15,
+    id: 'burger-steak-fried-egg', name: 'Cheddar Burger Steak with a Fried Egg', meals: ['lunch', 'dinner'], prepMin: 15, skill: 2, activeMin: 15, totalMin: 15,
     tags: ['carnivore', 'keto', 'low-carb', 'high-protein', 'quick', 'budget', 'gluten-free'], ...C,
     ingredients: [{ id: 'ground_beef', g: 170 }, { id: 'cheddar', g: 20 }, { id: 'eggs', g: 50 }, { id: 'butter', g: 5 }, { id: 'salt', g: 1 }],
     steps: [
@@ -124,8 +132,8 @@ export const RECIPES = [
     ],
   },
   {
-    id: 'skillet-salmon-cakes', name: 'Southern Skillet Salmon Cakes', meals: ['breakfast', 'lunch'], prepMin: 20,
-    tags: ['carnivore', 'keto', 'low-carb', 'high-protein', 'budget', 'quick', 'gluten-free'], ...C,
+    id: 'skillet-salmon-cakes', name: 'Southern Skillet Salmon Cakes', meals: ['breakfast', 'lunch'], prepMin: 25, skill: 2, activeMin: 15, totalMin: 25,
+    tags: ['carnivore', 'keto', 'low-carb', 'high-protein', 'budget', 'gluten-free'], ...C,
     ingredients: [{ id: 'canned_salmon', g: 150 }, { id: 'eggs', g: 50 }, { id: 'parmesan', g: 10 }, { id: 'butter', g: 8 }, { id: 'salt', g: 1 }],
     steps: [
       'Drain the salmon and flake it in a bowl, mashing the soft bones in for extra calcium.',
@@ -134,7 +142,7 @@ export const RECIPES = [
     ],
   },
   {
-    id: 'bacon-deviled-eggs', name: 'Bacon Deviled Eggs', meals: ['snack'], prepMin: 20,
+    id: 'bacon-deviled-eggs', name: 'Bacon Deviled Eggs', meals: ['snack'], prepMin: 30, skill: 1, activeMin: 15, totalMin: 30,
     tags: ['carnivore', 'keto', 'low-carb', 'make-ahead', 'budget', 'gluten-free'], ...C,
     ingredients: [{ id: 'eggs', g: 100 }, { id: 'bacon', g: 10 }, { id: 'heavy_cream', g: 10 }, { id: 'salt', g: 1 }],
     steps: [
@@ -144,13 +152,75 @@ export const RECIPES = [
     ],
   },
   {
-    id: 'cheddar-bacon-crisps', name: 'Cheddar Bacon Crisps', meals: ['snack'], prepMin: 12,
+    id: 'cheddar-bacon-crisps', name: 'Cheddar Bacon Crisps', meals: ['snack'], prepMin: 15, skill: 1, activeMin: 5, totalMin: 15,
     tags: ['carnivore', 'keto', 'low-carb', 'quick', 'make-ahead', 'gluten-free'], ...C,
-    ingredients: [{ id: 'cheddar', g: 30 }, { id: 'bacon', g: 10 }],
+    ingredients: [{ id: 'cheddar', g: 35 }, { id: 'parmesan', g: 5 }, { id: 'bacon', g: 6 }],
     steps: [
       'Heat the oven to 400°F and line a sheet with parchment.',
-      'Make small mounds of cheddar and sprinkle crumbled cooked bacon on each.',
+      'Toss the cheddar and parmesan together and make small mounds. Sprinkle a few crumbs of cooked bacon on each.',
       'Bake 6 to 8 minutes until lacy and golden. Cool a minute so they crisp, then store airtight.',
+    ],
+  },  {
+    id: 'diner-pork-patties-eggs', name: 'Diner Pork Breakfast Patties & Eggs', meals: ['breakfast'], prepMin: 20, skill: 2, activeMin: 15, totalMin: 20,
+    tags: ['carnivore', 'keto', 'paleo', 'low-carb', 'high-protein', 'quick', 'budget', 'freezer', 'gluten-free', 'dairy-free'], ...C,
+    ingredients: [{ id: 'pork_shoulder', g: 110 }, { id: 'eggs', g: 100 }, { id: 'salt', g: 1 }],
+    steps: [
+      'Ask the meat counter to grind a piece of pork shoulder (or pulse cubes in a food processor). Mix with the salt and shape into two thin patties, pressing a dimple in the middle of each.',
+      'Cook in a dry skillet over medium-high heat, 3 to 4 minutes a side, until browned and cooked through.',
+      'Fry the eggs in the pork fat left in the pan and serve together.',
+    ],
+  },
+  {
+    id: 'chicken-cheddar-omelet', name: 'Chicken & Cheddar Diner Omelet', meals: ['breakfast'], prepMin: 12, skill: 3, activeMin: 12, totalMin: 12,
+    tags: ['carnivore', 'keto', 'low-carb', 'high-protein', 'quick', 'budget', 'gluten-free'], ...C,
+    ingredients: [{ id: 'eggs', g: 150 }, { id: 'chicken_thigh', g: 80 }, { id: 'cheddar', g: 15 }, { id: 'butter', g: 5 }, { id: 'salt', g: 1 }],
+    steps: [
+      'Use leftover cooked chicken thighs, or brown chopped raw thigh in the pan first. Chop small.',
+      'Whisk the eggs with a pinch of salt. Melt the butter in a nonstick pan over medium-low heat and pour them in.',
+      'Stir gently until mostly set, scatter the chicken and cheddar over one half, fold and slide onto a plate.',
+    ],
+  },
+  {
+    id: 'steakhouse-liver-burgers', name: 'Steakhouse Burgers with Hidden Liver', meals: ['lunch', 'dinner'], prepMin: 30, skill: 2, activeMin: 15, totalMin: 30,
+    tags: ['carnivore', 'keto', 'paleo', 'low-carb', 'high-protein', 'budget', 'freezer', 'gluten-free'], ...C,
+    ingredients: [{ id: 'ground_beef', g: 150 }, { id: 'beef_liver', g: 40 }, { id: 'butter', g: 5 }, { id: 'salt', g: 2 }],
+    steps: [
+      'Chop the liver very finely (or pulse it in a food processor) and mix it into the ground beef with the salt.',
+      'Shape into a thick patty and chill 10 minutes so it holds together.',
+      'Sear in butter in a hot skillet, 4 minutes a side, until it reaches 160°F inside. Rest 3 minutes.',
+      'Make a full batch and freeze the extra patties raw; it\'s the easiest way to eat liver once a week.',
+    ],
+  },
+  {
+    id: 'sardine-scrambled-egg-plate', name: 'Sardines & Soft-Scrambled Eggs', meals: ['lunch'], prepMin: 10, skill: 1, activeMin: 10, totalMin: 10,
+    tags: ['carnivore', 'keto', 'paleo', 'low-carb', 'high-protein', 'quick', 'budget', 'gluten-free', 'dairy-free'], ...C,
+    ingredients: [{ id: 'sardines_can', g: 106 }, { id: 'eggs', g: 100 }, { id: 'butter', g: 5 }, { id: 'salt', g: 1 }],
+    steps: [
+      'Drain the sardines, saving a spoonful of their oil.',
+      'Melt the butter over low heat, add the beaten eggs with a pinch of salt, and stir slowly until soft and creamy.',
+      'Lay the sardines on the eggs, cover the pan for a minute to warm them, and drizzle with the saved oil.',
+    ],
+  },
+  {
+    id: 'brown-butter-shrimp-skewers', name: 'Brown-Butter Grilled Shrimp Skewers', meals: ['dinner', 'lunch'], prepMin: 20, skill: 2, activeMin: 15, totalMin: 20,
+    tags: ['carnivore', 'keto', 'paleo', 'low-carb', 'high-protein', 'quick', 'gluten-free'], ...C,
+    ingredients: [{ id: 'shrimp', g: 220 }, { id: 'butter', g: 20 }, { id: 'salt', g: 2 }],
+    steps: [
+      'Thaw the shrimp, pat them very dry, salt them and thread onto skewers.',
+      'Cook the butter in a small pan over medium heat, swirling, until it smells nutty and turns golden brown.',
+      'Grill or broil the skewers on high heat, 2 minutes a side, until pink and just curled. Brush with brown butter as they come off.',
+    ],
+  },
+  {
+    id: 'cottage-cheese-egg-muffins', name: 'Cottage Cheese Egg Muffins', meals: ['snack'], prepMin: 28, skill: 1, activeMin: 8, totalMin: 28,
+    tags: ['carnivore', 'keto', 'low-carb', 'high-protein', 'make-ahead', 'meal-prep', 'freezer', 'budget', 'gluten-free'], ...C,
+    ingredients: [{ id: 'eggs', g: 100 }, { id: 'cottage_cheese', g: 60 }, { id: 'cheddar', g: 10 }, { id: 'salt', g: 1 }],
+    steps: [
+      'Heat the oven to 350°F and grease a muffin tin well.',
+      'Blend or whisk the eggs, cottage cheese and salt until smooth, then stir in the cheddar.',
+      'Fill the cups three-quarters full and bake 18 to 20 minutes until puffed and set. Keep in the fridge up to 4 days.',
     ],
   },
 ];
+
+export const NEW_INGREDIENTS = {}; // round two merged into lib/ingredients.js

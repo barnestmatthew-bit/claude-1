@@ -27,6 +27,10 @@ export const CHEF = {
     'mojo-chicken-sweet-potato': 'Marinate the thighs in the mojo the night before for the deepest flavor.',
     'arroz-con-pollo': 'Leave the lid on while the rice cooks. Lifting it lets the steam out.',
     'picadillo-con-papas': 'Cut the potatoes small so they cook in the sauce and thicken it.',
+    'pollo-asado-avocado-salad': 'Char the chicken hard in a hot pan; those dark edges are the asado flavor.',
+    'pork-chile-verde-zucchini': 'Brown the pork in batches so it sears instead of steaming.',
+    'guacamole-veggie-scoops': 'Press plastic wrap right onto leftover guac to keep it green.',
+    'chile-lime-pepitas-orange': 'Pull the pepitas off the heat as soon as they start to pop.',
   },
   swaps: {
     pork_shoulder: 'chicken thighs: faster to cook and just as juicy',
@@ -43,7 +47,7 @@ export const CHEF = {
 
 export const RECIPES = [
   {
-    id: 'chilaquiles-verdes-eggs', name: 'Chilaquiles Verdes with Fried Eggs', meals: ['breakfast'], prepMin: 20,
+    id: 'chilaquiles-verdes-eggs', name: 'Chilaquiles Verdes with Fried Eggs', meals: ['breakfast'], prepMin: 25, skill: 2, activeMin: 15, totalMin: 25,
     tags: ['vegetarian', 'gluten-free'], cuisine: 'mexican', chef: 'latin',
     ingredients: [{ id: 'corn_tortillas', g: 78 }, { id: 'olive_oil', g: 7 }, { id: 'salsa_verde', g: 120 }, { id: 'pinto_beans', g: 60 },
       { id: 'eggs', g: 100 }, { id: 'queso_fresco', g: 20 }, { id: 'red_onion', g: 15 }, { id: 'cilantro', g: 5 }],
@@ -52,7 +56,7 @@ export const RECIPES = [
       'Fry the eggs in the remaining oil.', 'Top the chips with eggs, crumbled queso fresco, sliced onion and cilantro.'],
   },
   {
-    id: 'mangu-con-huevos', name: 'Mangú with Eggs and Pickled Onions', meals: ['breakfast'], prepMin: 25,
+    id: 'mangu-con-huevos', name: 'Mangú with Eggs and Pickled Onions', meals: ['breakfast'], prepMin: 30, skill: 2, activeMin: 15, totalMin: 30,
     tags: ['paleo', 'dairy-free', 'gluten-free', 'budget'], cuisine: 'dominican', chef: 'latin',
     ingredients: [{ id: 'plantain', g: 200 }, { id: 'eggs', g: 150 }, { id: 'red_onion', g: 40 }, { id: 'lime', g: 15 },
       { id: 'olive_oil', g: 10 }, { id: 'avocado', g: 50 }],
@@ -62,14 +66,14 @@ export const RECIPES = [
       'Fry the eggs in the rest of the oil. Serve over the mangú with the onions and sliced avocado.'],
   },
   {
-    id: 'chile-lime-jicama-pepitas', name: 'Chile-Lime Jicama & Cucumber with Pepitas', meals: ['snack'], prepMin: 8,
+    id: 'chile-lime-jicama-pepitas', name: 'Chile-Lime Jicama & Cucumber with Pepitas', meals: ['snack'], prepMin: 8, skill: 1, activeMin: 8, totalMin: 8,
     tags: ['vegan', 'paleo', 'no-cook', 'quick', 'gluten-free'], cuisine: 'mexican', chef: 'latin',
     ingredients: [{ id: 'jicama', g: 150 }, { id: 'cucumber', g: 100 }, { id: 'pepitas', g: 20 }, { id: 'lime', g: 15 }],
     steps: ['Peel the jicama and cut it and the cucumber into sticks.',
       'Squeeze lime over, sprinkle with salt and a pinch of chile powder or Tajín if you have it.', 'Scatter pepitas on top.'],
   },
   {
-    id: 'camarones-mojo-de-ajo', name: 'Camarones al Mojo de Ajo with Calabacitas', meals: ['lunch', 'dinner'], prepMin: 20,
+    id: 'camarones-mojo-de-ajo', name: 'Camarones al Mojo de Ajo with Calabacitas', meals: ['lunch', 'dinner'], prepMin: 20, skill: 2, activeMin: 20, totalMin: 20,
     tags: ['keto', 'low-carb', 'quick', 'gluten-free', 'high-protein'], cuisine: 'mexican', chef: 'latin',
     ingredients: [{ id: 'shrimp', g: 170 }, { id: 'butter', g: 15 }, { id: 'olive_oil', g: 10 }, { id: 'garlic', g: 6 },
       { id: 'zucchini', g: 150 }, { id: 'jalapeno', g: 10 }, { id: 'lime', g: 10 }, { id: 'queso_fresco', g: 30 }, { id: 'cilantro', g: 5 }],
@@ -79,17 +83,17 @@ export const RECIPES = [
       'Squeeze in lime, toss with the zucchini and finish with queso fresco and cilantro.'],
   },
   {
-    id: 'carnitas-cabbage-slaw', name: 'Slow-Cooked Carnitas with Lime Cabbage Slaw', meals: ['lunch', 'dinner'], prepMin: 20,
+    id: 'carnitas-cabbage-slaw', name: 'Slow-Cooked Carnitas with Lime Cabbage Slaw', meals: ['lunch', 'dinner'], prepMin: 100, skill: 1, activeMin: 20, totalMin: 100,
     tags: ['keto', 'paleo', 'low-carb', 'make-ahead', 'meal-prep', 'dairy-free', 'gluten-free'], cuisine: 'mexican', chef: 'latin',
     ingredients: [{ id: 'pork_shoulder', g: 170 }, { id: 'cumin', g: 2 }, { id: 'garlic', g: 3 }, { id: 'lime', g: 15 },
       { id: 'cabbage', g: 80 }, { id: 'jalapeno', g: 10 }, { id: 'cilantro', g: 5 }, { id: 'avocado', g: 30 }, { id: 'olive_oil', g: 5 }],
-    steps: ['Cut the pork into large chunks, rub with cumin, garlic and salt, and slow-cook on low 8 hours (or 75 minutes in a pressure cooker).',
+    steps: ['Cut the pork into large chunks, rub with cumin, garlic and salt, and pressure-cook 75 minutes (or make ahead: slow-cook on low 8 hours).',
       'Shred the pork, spread it on a sheet pan and broil 4 minutes until the edges crisp.',
       'Toss shredded cabbage, sliced jalapeño and cilantro with lime juice, oil and salt.',
       'Serve the pork over the slaw with sliced avocado.'],
   },
   {
-    id: 'cuban-black-beans-maduros', name: 'Cuban Black Beans & Rice with Sweet Plantains', meals: ['lunch', 'dinner'], prepMin: 30,
+    id: 'cuban-black-beans-maduros', name: 'Cuban Black Beans & Rice with Sweet Plantains', meals: ['lunch', 'dinner'], prepMin: 30, skill: 2, activeMin: 25, totalMin: 30,
     tags: ['vegan', 'budget', 'dairy-free', 'gluten-free'], cuisine: 'cuban', chef: 'latin',
     ingredients: [{ id: 'black_beans', g: 150 }, { id: 'white_rice', g: 55 }, { id: 'plantain', g: 120 }, { id: 'onion', g: 40 },
       { id: 'bell_pepper', g: 50 }, { id: 'garlic', g: 6 }, { id: 'cumin', g: 2 }, { id: 'olive_oil', g: 10 }, { id: 'lime', g: 10 }],
@@ -98,7 +102,7 @@ export const RECIPES = [
       'Serve beans over rice with the plantains and a squeeze of lime.'],
   },
   {
-    id: 'pozole-de-frijol', name: 'Pinto Bean Pozole Rojo', meals: ['lunch', 'dinner'], prepMin: 35,
+    id: 'pozole-de-frijol', name: 'Pinto Bean Pozole Rojo', meals: ['lunch', 'dinner'], prepMin: 35, skill: 1, activeMin: 15, totalMin: 35,
     tags: ['vegan', 'one-pot', 'freezer', 'meal-prep', 'budget', 'gluten-free'], cuisine: 'mexican', chef: 'latin',
     ingredients: [{ id: 'hominy', g: 200 }, { id: 'pinto_beans', g: 150 }, { id: 'chipotle_adobo', g: 15 }, { id: 'diced_tomatoes', g: 100 },
       { id: 'onion', g: 50 }, { id: 'garlic', g: 6 }, { id: 'cumin', g: 2 }, { id: 'olive_oil', g: 8 }, { id: 'cabbage', g: 60 },
@@ -108,7 +112,7 @@ export const RECIPES = [
       'Ladle into bowls and top with shredded cabbage, lime juice and pepitas.'],
   },
   {
-    id: 'mojo-chicken-sweet-potato', name: 'Cuban Mojo Chicken with Roasted Sweet Potatoes', meals: ['lunch', 'dinner'], prepMin: 40,
+    id: 'mojo-chicken-sweet-potato', name: 'Cuban Mojo Chicken with Roasted Sweet Potatoes', meals: ['lunch', 'dinner'], prepMin: 65, skill: 1, activeMin: 15, totalMin: 65,
     tags: ['paleo', 'sheet-pan', 'dairy-free', 'gluten-free', 'high-protein'], cuisine: 'cuban', chef: 'latin',
     ingredients: [{ id: 'chicken_thigh', g: 180 }, { id: 'orange', g: 100 }, { id: 'lime', g: 15 }, { id: 'garlic', g: 9 },
       { id: 'cumin', g: 2 }, { id: 'olive_oil', g: 10 }, { id: 'sweet_potato', g: 200 }, { id: 'red_onion', g: 40 }],
@@ -117,7 +121,7 @@ export const RECIPES = [
       'Add the chicken and pour over the marinade. Roast 20 to 25 minutes more, until the chicken reaches 175°F.'],
   },
   {
-    id: 'arroz-con-pollo', name: 'Weeknight Arroz con Pollo', meals: ['lunch', 'dinner'], prepMin: 40,
+    id: 'arroz-con-pollo', name: 'Weeknight Arroz con Pollo', meals: ['lunch', 'dinner'], prepMin: 45, skill: 2, activeMin: 15, totalMin: 45,
     tags: ['one-pot', 'budget', 'dairy-free', 'gluten-free', 'high-protein'], cuisine: 'latin american', chef: 'latin',
     ingredients: [{ id: 'chicken_thigh', g: 150 }, { id: 'white_rice', g: 60 }, { id: 'chicken_broth', g: 200 }, { id: 'diced_tomatoes', g: 80 },
       { id: 'onion', g: 40 }, { id: 'bell_pepper', g: 60 }, { id: 'garlic', g: 6 }, { id: 'cumin', g: 2 }, { id: 'olive_oil', g: 6 }, { id: 'cilantro', g: 5 }],
@@ -126,7 +130,7 @@ export const RECIPES = [
       'Add the tomatoes and broth, bring to a boil, cover and cook on low 20 minutes.', 'Rest 5 minutes, fluff and top with cilantro.'],
   },
   {
-    id: 'picadillo-con-papas', name: 'Picadillo con Papas', meals: ['lunch', 'dinner'], prepMin: 30,
+    id: 'picadillo-con-papas', name: 'Picadillo con Papas', meals: ['lunch', 'dinner'], prepMin: 30, skill: 1, activeMin: 15, totalMin: 30,
     tags: ['paleo', 'meal-prep', 'budget', 'dairy-free', 'gluten-free', 'high-protein'], cuisine: 'latin american', chef: 'latin',
     ingredients: [{ id: 'ground_beef', g: 140 }, { id: 'potato', g: 180 }, { id: 'carrot', g: 60 }, { id: 'diced_tomatoes', g: 100 },
       { id: 'onion', g: 50 }, { id: 'bell_pepper', g: 50 }, { id: 'garlic', g: 6 }, { id: 'cumin', g: 2 }, { id: 'olive_oil', g: 5 }],
@@ -134,4 +138,44 @@ export const RECIPES = [
       'Stir in cumin, small-diced potato and carrot, the tomatoes and ½ cup water.',
       'Cover and simmer 15 to 18 minutes until the potatoes are tender. Season with salt and pepper.'],
   },
+  {
+    id: 'pollo-asado-avocado-salad', name: 'Pollo Asado Salad with Avocado & Pepitas', meals: ['lunch', 'dinner'], prepMin: 20, skill: 2, activeMin: 20, totalMin: 20,
+    tags: ['keto', 'low-carb', 'gluten-free', 'high-protein'], cuisine: 'mexican', chef: 'latin',
+    ingredients: [{ id: 'chicken_thigh', g: 150 }, { id: 'cumin', g: 2 }, { id: 'lime', g: 15 }, { id: 'olive_oil', g: 10 },
+      { id: 'romaine', g: 100 }, { id: 'cabbage', g: 80 }, { id: 'avocado', g: 100 }, { id: 'pepitas', g: 15 },
+      { id: 'queso_fresco', g: 20 }, { id: 'cilantro', g: 5 }],
+    steps: ['Rub the chicken with cumin, salt, half the lime juice and a little oil. Sear in a hot skillet 5 to 6 minutes a side until charred and cooked through.',
+      'Chop the romaine and shred the cabbage thin. Toss with the rest of the oil and lime and a pinch of salt.',
+      'Slice the chicken and avocado over the greens. Top with pepitas, crumbled queso fresco and cilantro.'],
+  },
+  {
+    id: 'pork-chile-verde-zucchini', name: 'Pork Chile Verde with Zucchini & Spinach', meals: ['lunch', 'dinner'], prepMin: 90, skill: 1, activeMin: 15, totalMin: 90,
+    tags: ['keto', 'low-carb', 'one-pot', 'make-ahead', 'freezer', 'dairy-free', 'gluten-free'], cuisine: 'mexican', chef: 'latin',
+    ingredients: [{ id: 'pork_shoulder', g: 150 }, { id: 'cumin', g: 2 }, { id: 'salsa_verde', g: 80 }, { id: 'zucchini', g: 150 },
+      { id: 'spinach', g: 60 }, { id: 'avocado', g: 60 }, { id: 'pepitas', g: 10 }],
+    steps: ['Cut the pork into 1-inch cubes, season with cumin and salt, and brown in a heavy pot (it has enough fat of its own).',
+      'Add the salsa verde and ½ cup water, cover and simmer 1 hour (or 25 minutes in a pressure cooker) until tender.',
+      'Stir in diced zucchini for 8 minutes, then the spinach until wilted.',
+      'Serve in bowls with sliced avocado and pepitas.'],
+  },
+  {
+    id: 'guacamole-veggie-scoops', name: 'Chunky Guacamole with Pepper & Carrot Scoops', meals: ['snack'], prepMin: 10, skill: 1, activeMin: 10, totalMin: 10,
+    tags: ['paleo', 'vegan', 'no-cook', 'quick', 'gluten-free'], cuisine: 'mexican', chef: 'latin',
+    ingredients: [{ id: 'avocado', g: 75 }, { id: 'lime', g: 10 }, { id: 'red_onion', g: 10 }, { id: 'jalapeno', g: 5 },
+      { id: 'tomato', g: 30 }, { id: 'cilantro', g: 3 }, { id: 'bell_pepper', g: 80 }, { id: 'carrot', g: 60 }],
+    steps: ['Mash the avocado with lime juice and salt, leaving it chunky.',
+      'Fold in finely chopped onion, jalapeño, tomato and cilantro.',
+      'Cut the pepper into wide strips and the carrots into sticks for scooping.'],
+  },
+  {
+    id: 'chile-lime-pepitas-orange', name: 'Toasted Chile-Lime Pepitas with Orange', meals: ['snack'], prepMin: 8, skill: 1, activeMin: 8, totalMin: 8,
+    tags: ['paleo', 'vegan', 'quick', 'gluten-free'], cuisine: 'mexican', chef: 'latin',
+    ingredients: [{ id: 'pepitas', g: 25 }, { id: 'cumin', g: 1 }, { id: 'lime', g: 5 }, { id: 'orange', g: 131 }],
+    steps: ['Toast the pepitas in a dry skillet over medium heat for 3 to 4 minutes, shaking the pan, until they puff and pop.',
+      'Toss with cumin, a squeeze of lime, salt and a pinch of chile powder if you have it.',
+      'Serve with the orange cut into wedges.'],
+  },
 ];
+
+// Round two adds no new ingredients: everything above is already in lib/ingredients.js.
+export const NEW_INGREDIENTS = {};

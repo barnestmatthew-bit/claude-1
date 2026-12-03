@@ -15,7 +15,7 @@ import { applyTable, canDo, sharedTable, tableKey, tableTag, tableWelcome, table
 import { termsHtml, bindTerms, lockDialog, signInHtml, bindSignIn, ownerLinksHtml, returnMessage } from '/members.js';
 import { syncLook, saveLook, carrySearch } from '/look.js';
 import { openShortcut, shortcutNote } from '/shortcut.js';
-import { openBuildWeek, ctaHtml, weekDue, fitLine, planPrefs, chefTipHtml, dayNotesHtml, DIET_LIST, weekPrefs } from '/buildweek.js';
+import { openBuildWeek, ctaHtml, weekDue, fitLine, planPrefs, chefTipHtml, difficultyHtml, dayNotesHtml, DIET_LIST, weekPrefs } from '/buildweek.js';
 
 hydrateIcons();
 
@@ -672,7 +672,7 @@ function openRecipe(id, meal) {
         </tr>`).join('')}</tbody>
       </table></div>
     </div>
-    ${chefTipHtml(r)}
+    ${difficultyHtml(r)}${chefTipHtml(r)}
     <div class="modal-section">
       <span class="a-title3">Method</span>
       <ol class="steps">${r.steps.map((s) => `<li><span>${esc(s)}</span></li>`).join('')}</ol>

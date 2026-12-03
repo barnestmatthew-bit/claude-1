@@ -8,7 +8,8 @@
 
 import { INGREDIENTS, macrosFor, costFor, AISLE_ORDER } from './ingredients.js';
 import { DIETS } from './diets/index.js';
-import { FIBER, dayStats, nutritionPenalty, dayNotes } from './nutrition.js';
+import * as NUT from './nutrition.js';
+const { FIBER, dayStats, nutritionPenalty, dayNotes } = NUT;
 
 export const MEALS = ['breakfast', 'lunch', 'dinner', 'snack'];
 export const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -234,6 +235,30 @@ export function mainFoods(r) {
 export const VARIETY = { budget: 0.45, balanced: 1, max: 1.9 };
 
 /**
+ * Cooking difficulty: how much skill and time a member wants to spend. Soft limits, so a thin diet still fills
+ * the week; each step past a limit costs more, and a skill-3 recipe on Easy is all but ruled out.
+ *   skill: highest comfortable level (1 easy, 2 some technique, 3 involved); active/total: minutes.
+ */
+export const COOKING = {
+  easy: { skill: 1, active: 15, total: 30, label: 'Easy', hint: 'Simple, about 15 min hands-on' },
+  moderate: { skill: 2, active: 30, total: 60, label: 'Moderate', hint: 'Some technique, up to 30 min hands-on' },
+  any: { skill: 3, active: Infinity, total: Infinity, label: 'Any', hint: 'Bring on the projects' },
+};
+export const recipeSkill = (r) => r.skill || (r.prepMin > 40 ? 2 : 1);
+export const recipeActive = (r) => r.activeMin || Math.min(r.prepMin || 20, 30);
+export const recipeTotal = (r) => r.totalMin || r.prepMin || 20;
+/** 0 when a recipe sits within the chosen level; grows with every level and minute past it. */
+export function cookingPenalty(r, level) {
+  const L = COOKING[level];
+  if (!L || level === 'any') return 0;
+  const over = recipeSkill(r) - L.skill;
+  const a = Math.max(0, recipeActive(r) - L.active) / L.active, t = Math.max(0, recipeTotal(r) - L.total) / L.total;
+  // Make-ahead batches are easy on the day: half the time penalty.
+  const ahead = r.tags?.includes('make-ahead') || r.tags?.includes('meal-prep') ? 0.5 : 1;
+  return (over > 0 ? 1.6 * over * over : 0) + ahead * (1.4 * a + 0.6 * t);
+}
+
+/**
  * Build a week plan.
  * @param {object} o
  * @param {object[]} o.people      [{name,kcal,p,c,f}, ...]
@@ -270,17 +295,30 @@ export function buildPlan(o) {
     const plan = planWithLambda({ people, recipes, days, meals, split, locks, prefs, seed, lambda });
     plan.estimatedCost = buildShoppingList(plan, recipes, people).total;
     tried.push(plan);
-    if (plan.estimatedCost <= budget) { best = plan; break; }
+    if (plan.estimatedCost <= budget) { best = plan; best.lambda = lambda; break; }
+  }
+  // A second start at the same weighting (different tie-breaks and swap order) often finds a better week;
+  // keep whichever scores lower and still fits the budget.
+  if (best) {
+    const alt = planWithLambda({ people, recipes, days, meals, split, locks, prefs, seed: seed + 7919, lambda: best.lambda });
+    alt.estimatedCost = buildShoppingList(alt, recipes, people).total;
+    if (alt.score < best.score - 1e-9 && alt.estimatedCost <= budget) best = alt;
   }
   if (!best) {
-    // Nothing fits: stay close to the cheapest week, but of those pick the most varied one.
-    const cheapest = Math.min(...tried.map((p) => p.estimatedCost));
-    const near = tried.filter((p) => p.estimatedCost <= cheapest * 1.04);
-    const varied = (p) => new Set(p.days.flatMap((d) => Object.values(d.meals).map((s) => s.recipeId))).size;
+    // Nothing fits: stay close to the cheapest week that still makes every recipe the member picked,
+    // and of those pick the most varied one.
+    const idsOf = (p) => new Set(p.days.flatMap((d) => Object.values(d.meals).map((s) => s.recipeId)));
+    const picked = prefs.recipes.filter((id) => recipes.some((r) => r.id === id));
+    const keeps = tried.filter((p) => { const s = idsOf(p); return picked.every((id) => s.has(id)); });
+    const pool = keeps.length ? keeps : tried;
+    const cheapest = Math.min(...pool.map((p) => p.estimatedCost));
+    const near = pool.filter((p) => p.estimatedCost <= cheapest * 1.04);
+    const varied = (p) => idsOf(p).size;
     best = near.sort((a, b) => varied(b) - varied(a) || a.estimatedCost - b.estimatedCost)[0];
   }
   best.overBudget = best.estimatedCost > budget;
-  best.options = { strict: prefs.strict, variety: prefs.variety, diet: prefs.diet };
+  best.options = { strict: prefs.strict, variety: prefs.variety, diet: prefs.diet, cooking: prefs.cooking };
+  delete best.score; delete best.lambda;
   best.fit = planFit(best, recipes);
   return best;
 }
@@ -296,6 +334,7 @@ function cleanPrefs(p) {
     strict: !!p.strict,
     variety: VARIETY[p.variety] ? p.variety : 'balanced',
     diet: DIETS[p.diet] ? p.diet : null,
+    cooking: COOKING[p.cooking] ? p.cooking : 'any',
   };
 }
 
@@ -309,6 +348,13 @@ function dayError(t, person, share = 1, strict = false) {
   const rel = (got, want) => (want > 0 ? (got - want) / want : 0);
   const dp = rel(t.p, person.p * share), dc = rel(t.c, person.c * share), df = rel(t.f, person.f * share), dk = rel(t.kcal, person.kcal * share);
   return 3.5 * (dp < 0 ? dp * dp : (strict ? 0.8 : 0.3) * dp * dp) + dc * dc + df * df + 1.5 * dk * dk;
+}
+
+/** Nutrient-density nudge, 0–0.4: whole, nutrient-dense recipes edge out the rest at equal fit and cost. */
+function densityNudge(r) {
+  const d = NUT.densityOf(r.ingredients.map((l) => ({ id: l.id, g: l.g, ingredient: lineIngredient(l) })));
+  // densityOf is 0–100: under ~35 is mostly refined or fatty food, 55+ is nutrient-rich.
+  return Number.isFinite(d) ? 0.4 * Math.max(0, Math.min(1, (d - 30) / 40)) : 0;
 }
 
 const REF_MEAL_COST = 3; // dollars per person-meal; scales the cost term
@@ -331,6 +377,7 @@ function planWithLambda({ people, recipes, days, meals, split, locks, prefs, see
   const PW = 40; // daily protein shortfall
   const NW = 0.25; // nutrition (fiber, veg, sugar…) weight per person-day
   const recent = new Set(prefs.recent);
+  const CKW = 3; // cooking difficulty
   const cumShare = {};
   meals.reduce((s, m) => (cumShare[m] = s + split[m]), 0);
 
@@ -349,6 +396,8 @@ function planWithLambda({ people, recipes, days, meals, split, locks, prefs, see
         include: prefs.include.filter((f) => recipeUses(r, f)),
         prefer: preferShare(diet, r),
         stats: mults.map((m) => portionStats(r, m)),
+        cook: CKW * cookingPenalty(r, prefs.cooking),
+        dense: NUT.densityOf ? densityNudge(r) : 0,
       };
       memo.set(k, v);
     }
@@ -396,7 +445,7 @@ function planWithLambda({ people, recipes, days, meals, split, locks, prefs, see
         }
         s += vw * v + (today.has(r.id) ? 10 : 0);
         if (wanted.has(r.id) && !times) s -= 4;
-        s -= 0.4 * x.prefer;
+        s += x.cook - x.prefer * 0.4 - x.dense;
         for (const f of x.include) s -= (foodCount.get(f) || 0) === 0 ? 1.5 : (foodCount.get(f) === 1 ? 0.5 : 0);
         return { id: r.id, score: s };
       }).sort((a, b) => a.score - b.score);
@@ -436,7 +485,7 @@ function planWithLambda({ people, recipes, days, meals, split, locks, prefs, see
       const id = ids[k];
       if (!id) return;
       const x = info(byId.get(id), meal);
-      v += MW * x.err - 0.4 * x.prefer;
+      v += MW * x.err - 0.4 * x.prefer + x.cook - x.dense;
       if (seen.has(id)) v += 10;
       seen.add(id);
       for (const m of x.mains) dayMains.set(m, (dayMains.get(m) || 0) + 1);
@@ -524,10 +573,23 @@ function planWithLambda({ people, recipes, days, meals, split, locks, prefs, see
       }
       grid[slot.d][slot.meal] = bestId;
     }
+    // Pair exchange: trade two days' recipes for the same meal. A single swap can't fix "Monday has Tuesday's
+    // ideal lunch and vice versa" (each half alone makes things worse); this can, and it never adds a repeat.
+    for (const meal of meals) {
+      const ms = order.filter((s) => s.meal === meal);
+      for (let a = 0; a < ms.length; a++) for (let b = a + 1; b < ms.length; b++) {
+        const A = ms[a], B = ms[b], ia = grid[A.d][meal], ib = grid[B.d][meal];
+        if (!ia || !ib || ia === ib) continue;
+        grid[A.d][meal] = ib; grid[B.d][meal] = ia;
+        const s = weekScore();
+        if (s < current - 1e-9) { current = s; improved = true; }
+        else { grid[A.d][meal] = ia; grid[B.d][meal] = ib; }
+      }
+    }
     if (!improved) break;
   }
 
-  const plan = { days: [], people, meals, split, seed };
+  const plan = { days: [], people, meals, split, seed, score: current };
   for (let d = 0; d < days; d++) {
     const day = { name: DAY_NAMES[d % 7], meals: {} };
     for (const meal of meals) {
@@ -557,7 +619,9 @@ export function planFit(plan, recipes) {
     return Object.fromEntries(Object.entries(dev).map(([k, v]) => [k, Math.round((v / plan.days.length) * 1000) / 10]));
   });
   const ids = plan.days.flatMap((d) => Object.values(d.meals).map((s) => s.recipeId).filter(Boolean));
-  return { people, meals: ids.length, different: new Set(ids).size };
+  const level = plan.options?.cooking;
+  const harder = level && level !== 'any' ? ids.filter((id) => byId.get(id) && cookingPenalty(byId.get(id), level) > 0.3).length : 0;
+  return { people, meals: ids.length, different: new Set(ids).size, harder };
 }
 
 // ---------------------------------------------------------------- totals

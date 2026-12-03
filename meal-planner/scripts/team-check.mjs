@@ -83,12 +83,14 @@ async function checkChef(file) {
   if (!R.length) bad('export RECIPES is empty');
   const seen = new Set();
   console.log(`\n${C?.name} · ${C?.style}\n`);
-  console.log('recipe'.padEnd(44), 'meals'.padEnd(22), 'kcal   P    C    F  fib  net   $   fits');
+  console.log('recipe'.padEnd(44), 'meals'.padEnd(22), 'kcal   P    C    F  fib  net   $   fits  (proc% flagged over 15)');
   for (const r of R) {
     if (taken.has(r.id) || seen.has(r.id)) bad(`recipe id ${r.id} is already used`);
     seen.add(r.id);
     for (const k of ['id', 'name', 'meals', 'prepMin', 'tags', 'ingredients', 'steps', 'cuisine', 'chef']) if (r[k] === undefined) bad(`${r.id}: missing ${k}`);
     if (C && r.chef !== C.id) bad(`${r.id}: chef must be "${C.id}"`);
+    if (![1, 2, 3].includes(r.skill)) bad(`${r.id}: skill must be 1, 2 or 3 (see Cooking difficulty)`);
+    if (!(r.activeMin > 0 && r.totalMin >= r.activeMin)) bad(`${r.id}: needs activeMin and totalMin (totalMin ≥ activeMin)`);
     for (const ml of r.meals || []) if (!MEALS.includes(ml)) bad(`${r.id}: unknown meal ${ml}`);
     for (const l of r.ingredients || []) {
       if (!ING[l.id]) bad(`${r.id}: unknown ingredient ${l.id} (add it to NEW_INGREDIENTS)`);
@@ -99,6 +101,9 @@ async function checkChef(file) {
     const snack = r.meals?.length === 1 && r.meals[0] === 'snack';
     if (snack ? n.kcal < 80 || n.kcal > 400 : n.kcal < 250 || n.kcal > 900) bad(`${r.id}: ${Math.round(n.kcal)} kcal per base serving is outside ${snack ? '80–400 (snack)' : '250–900 (meal)'}`);
     if (!snack && n.p < 12 && !(r.tags || []).includes('vegan')) console.log(`note: ${r.id} has only ${n.p.toFixed(0)} g protein`);
+    const weight = r.ingredients.reduce((s, l) => s + l.g, 0);
+    const proc = Math.round((100 * r.ingredients.filter((l) => groupsOf(l.id, ING).includes('processed')).reduce((s, l) => s + l.g, 0)) / Math.max(weight, 1));
+    if (proc > 15) bad(`${r.id}: ${proc}% of its weight is processed food (keep it to 15% or less: see Round two)`);
     const fits = dietFit(r, ING);
     for (const t of ['vegan', 'vegetarian', 'keto', 'paleo', 'carnivore']) if ((r.tags || []).includes(t) && !fits.includes(t)) bad(`${r.id}: tagged ${t} but doesn't meet the working definition`);
     console.log(r.name.slice(0, 43).padEnd(44), (r.meals || []).join(',').padEnd(22), [n.kcal, n.p, n.c, n.f, n.fiber, n.net].map((x) => String(Math.round(x)).padStart(4)).join(' '), n.cost.toFixed(2).padStart(5), ' ', fits.join(' '));

@@ -101,6 +101,9 @@ export const INGREDIENTS = {
   taco_seasoning:   { name: 'Taco seasoning', aisle: 'Spices', kcal: 300, p: 6.0, c: 55.0, f: 6.0, pkg: { g: 28, price: 0.99, label: '1 oz packet' }, search: 'taco seasoning' },
   dark_chocolate:   { name: 'Dark chocolate, 70%', aisle: 'Snacks', kcal: 598, p: 7.8, c: 45.9, f: 42.6, pkg: { g: 100, price: 2.99, label: '3.5 oz bar' }, search: 'dark chocolate bar 70%' },
   // ---- Added by the chef team (lib/chefs): per 100 g, with fiber, groups and pantry inline ----
+  beef_liver: { name: 'Beef liver', aisle: 'Meat & Seafood', kcal: 135, p: 20.4, c: 3.9, f: 3.6, fiber: 0, groups: ['red_meat'], pkg: {g: 454,price: 3.99,label: '1 lb'}, search: 'beef liver', addedBy: 'grill' },
+  cauliflower: { name: 'Cauliflower', aisle: 'Produce', kcal: 25, p: 1.9, c: 5.0, f: 0.3, fiber: 2.0, each: 575, groups: ['vegetable'], pkg: {g: 575,price: 2.99,label: '1 head'}, search: 'cauliflower head', addedBy: 'mediterranean' },
+  tahini: { name: 'Tahini (sesame paste)', aisle: 'International', kcal: 595, p: 17.0, c: 21.2, f: 53.8, fiber: 9.3, groups: ['nut_seed'], pkg: {g: 454,price: 5.99,label: '16 oz jar'}, search: 'tahini sesame paste', addedBy: 'mediterranean' },
   bacon: { name: 'Bacon, sliced', aisle: 'Meat & Seafood', kcal: 417, p: 13, c: 1.4, f: 39.7, fiber: 0, groups: ['pork','processed'], pkg: {g: 454,price: 5.99,label: '16 oz'}, search: 'thick cut bacon', addedBy: 'grill' },
   chuck_roast: { name: 'Beef chuck roast', aisle: 'Meat & Seafood', kcal: 214, p: 18.9, c: 0, f: 15.4, fiber: 0, groups: ['red_meat'], pkg: {g: 1361,price: 19.99,label: '3 lb'}, search: 'beef chuck roast', addedBy: 'grill' },
   pork_shoulder: { name: 'Pork shoulder (Boston butt)', aisle: 'Meat & Seafood', kcal: 196, p: 17.4, c: 0, f: 14, fiber: 0, groups: ['pork'], pkg: {g: 1814,price: 10.99,label: '4 lb'}, search: 'pork shoulder boston butt', addedBy: 'grill' },

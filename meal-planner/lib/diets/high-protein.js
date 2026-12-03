@@ -60,8 +60,20 @@ export const DIET = {
     + 'Do not let strict mode push fat under 20% of kcal to close a protein gap; scale portions or add a protein snack instead. '
     + 'Without strict mode the diet still filters recipes and starts from its split, and variety/cost keep their normal weight. '
     + 'Carbs around training are guidance only (the planner does not know workout times). perDay.proteinMaxGPerKg, fatMinPctKcal, proteinMealsMin and perMealProteinGPerKg are extra fields the integrator may use for warnings/penalties. '
-    + 'Coverage at writing (built-in only, no chef files yet): 30 of 41 recipes; breakfast 7, lunch 11, dinner 17, snack 5. No meal is short; '
-    + 'snacks are thinnest, so more ≥ 25%-protein snacks (Greek yogurt, jerky, edamame, tuna packs) from the prep chef would help variety. '
+    + 'Library review (round two, lib/recipes.js with all chefs: 131 recipes): this diet allows 96; breakfast 23, lunch 57, dinner 55, snack 17. '
+    + 'Median protein density of allowed recipes is about 8 g per 100 kcal at every meal. '
+    + 'Best per calorie: breakfast turkey-egg-bake-squares, turkey-spinach-breakfast-patties, skillet-salmon-cakes (about 10–11 g/100 kcal); '
+    + 'lunch/dinner brown-butter-shrimp-skewers (13), tuna-salad-sandwich (13), butter-basted-chicken-thighs and tilapia-white-beans-tomato-skillet (11); '
+    + 'snack lemon-chicken-salad-lettuce-cups (17), smoky-tuna-white-bean-cucumber-bites (13), protein-shake and cottage-cheese-jammy-egg-bowl (11). '
+    + 'Best per dollar: breakfast diner-pork-patties-eggs (~25 g/$), protein-oats and chicken-cheddar-omelet (~24 g/$); '
+    + 'lunch/dinner butter-basted-chicken-thighs (~30 g/$, 43 g for $1.43), oven-pulled-pork (~29 g/$), lemon-tuna-potato-cakes (~22 g/$), chicken-black-bean-enchilada-skillet (~21 g/$); '
+    + 'snack lemon-chicken-salad-lettuce-cups and cottage-cheese-egg-muffins (~20 g/$), hard-boiled-eggs (~19 g/$). '
+    + 'Ingredients: shrimp, tuna, tilapia, egg whites and chicken breast lead per calorie; lentils, chicken breast/thighs, pork shoulder and canned tuna lead per dollar (see lib/protein.js PROTEIN_SOURCES). '
+    + 'When budget is tight, nudge toward chicken thighs, pork, eggs, canned fish and lentils; shrimp and steak are the priciest protein. '
+    + 'Gap: high protein + vegan is thin (breakfast 3, lunch 6, dinner 3, snack 2: tofu, tempeh, edamame dishes). Many legume dishes fall under 25% (dal, chana masala, rajma, mujadara); '
+    + 'the plant chef could lift them with tofu, tempeh, edamame or seitan, or a 22% floor could be used when the user also excludes animal foods. '
+    + 'When a day ends short on protein, show proteinTopUps(gap, diet) from lib/protein.js (whole foods first, diet-aware). '
+    + 'Data note for the integrator: beef_liver, cauliflower and tahini are used by recipes but missing from lib/ingredients.js. '
     + 'CKD: if the app ever learns a user has kidney disease, do not offer this diet; KDIGO 2024 advises 0.8 g/kg and avoiding > 1.3 g/kg.',
   sources: [
     { title: 'Jäger R et al. International Society of Sports Nutrition Position Stand: protein and exercise. JISSN 2017;14:20', url: 'https://jissn.biomedcentral.com/articles/10.1186/s12970-017-0177-8' },
