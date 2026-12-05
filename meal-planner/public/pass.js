@@ -22,7 +22,9 @@ import { markChannel } from '/channel.js';
 import { openCamera } from '/camera.js';
 import { applyTable, canDo, sharedTable, tableKey, tableTag, tableWelcome, tableHtml, bindTable } from '/table.js';
 import { termsHtml, bindTerms, lockDialog, signInHtml, bindSignIn, ownerLinksHtml, returnMessage } from '/members.js';
-import { syncLook, saveLook } from '/look.js';
+import { syncLook, saveLook, carrySearch } from '/look.js';
+import { openShortcut, shortcutNote } from '/shortcut.js';
+import { openBuildWeek, ctaHtml, weekDue, fitLine, planPrefs, chefTipHtml, difficultyHtml, dayNotesHtml, DIET_LIST, weekPrefs } from '/buildweek.js';
 
 hydrateIcons();
 
@@ -86,7 +88,20 @@ async function loadState() {
   state = withDefaults(newest);
   if (!newest && me?.name) state.people[0].name = me.name;
   if (newest && newest !== remote && canDo(me, 'plan')) api('/api/state', { method: 'PUT', body: JSON.stringify({ state }) }).catch(() => {});
+  if (state.plan && !state.plan.builtAt) { state.plan.builtAt = Date.now(); save(); } // weeks built before this was kept: start the clock now
 }
+
+/** Fire the week: the pop-up with this week's choices, then the build. */
+function openWeek() {
+  if (!canDo(me, 'plan')) return;
+  const { min, max, step } = budgetRange();
+  openBuildWeek({
+    state, recipes, people, save, verb: 'Fire the week', budget: { min, max, step: step * 2 },
+    onBuild: () => buildPlan(),
+    onTargets: () => go('desk'),
+  });
+}
+const weekCta = () => ctaHtml(canDo(me, 'plan') ? weekDue(state.plan) : null, { verb: 'Fire the week' });
 
 function toast(msg) {
   const t = $('#toast');
@@ -183,13 +198,13 @@ function renderPass() {
   const el = $('#st-pass');
   const plan = state.plan;
   if (!plan) {
-    el.innerHTML = `
+    el.innerHTML = `${weekCta()}
       <div class="rail-wrap empty"><div class="rail" aria-hidden="true"></div>
         <div class="tickets"><article class="ticket blank" style="--r:-1deg"><span class="clip" aria-hidden="true"></span>
           <header><span class="a-label">No orders yet</span></header>
           <p class="dish-static">Nothing on the rail.</p>
-          <p class="muted">Set who's eating and your budget at the desk, then fire the week. The tickets land here.</p>
-          <footer><button class="btn primary" data-go="desk">Go to the desk</button></footer></article></div></div>`;
+          <p class="muted">Fire the week and the tickets land here. Who's eating and their targets are at the desk.</p>
+          <footer><button class="btn" data-go="desk">Go to the desk</button></footer></article></div></div>`;
     return;
   }
   const ppl = people();
@@ -201,7 +216,7 @@ function renderPass() {
   const totals = dayTotals(day, recipesById, ppl, sp);
   const when = next?.today ? 'Today' : next?.tomorrow ? 'Tomorrow' : plan.days[next?.d ?? 0].name;
 
-  el.innerHTML = `
+  el.innerHTML = `${weekCta()}
     <div class="service">
       <div class="next">
         <span class="a-label">Next up · ${esc(when)} ${esc(next?.meal || '')}</span>
@@ -222,6 +237,7 @@ function renderPass() {
     <div class="board">
       <div class="board-head"><span class="a-label">${esc(day.name)} on the plate</span><span class="muted small">Share of calories from protein, carbs and fat</span></div>
       <div class="plates">${ppl.map((p, i) => plateHtml(p, totals[i], i)).join('')}</div>
+      ${dayNotesHtml(day, recipesById, ppl, sp, state.weekPrefs?.diet)}
       <div class="legend"><span><i style="background:var(--c-data-2)"></i>Protein</span><span><i style="background:var(--c-data-3)"></i>Carbs</span><span><i style="background:var(--c-data-4)"></i>Fat</span></div>
     </div>
 
@@ -285,7 +301,7 @@ $('#st-pass').addEventListener('click', (e) => {
   if (b.dataset.remix) { const [d, meal] = b.dataset.remix.split(':'); return openRemix(+d, meal); }
   if (b.dataset.recipe) return openRecipe(b.dataset.recipe, b.dataset.meal);
   if (b.dataset.go) return go(b.dataset.go);
-  if (b.id === 'refire') return buildPlan();
+  if (b.id === 'refire' || b.dataset.buildWeek !== undefined) return openWeek();
 });
 
 function setSlot(d, meal, recipeId, { newGroceries = true } = {}) {
@@ -409,6 +425,7 @@ function openRecipe(id, meal) {
       <ul class="ing">${r.ingredients.map((line) => `<li><span>${esc(ingredientName(line))}</span><span class="leader"></span>
         ${detail ? detail.map((m, i) => `<span class="num small muted" title="${esc(ppl[i].name)}">${lineAmount(line, m.mult)}</span>`).join('') : ''}<b class="num">${lineAmount(line, total)}</b></li>`).join('')}</ul>
       ${detail ? `<p class="muted small">Columns: ${ppl.map((p) => esc(p.name)).join(', ')}, then the total to cook.</p>` : ''}
+      ${difficultyHtml(r)}${chefTipHtml(r)}
       <h3 class="menu-h">Method</h3>
       <ol class="method">${r.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>
       ${r.notes ? `<p class="note"><b>Chef's note.</b> ${esc(r.notes)}</p>` : ''}
@@ -499,6 +516,8 @@ function renderDesk() {
         <span class="a-label">Days to plan</span>
         <div class="leds days" role="group" aria-label="Days to plan">${[3, 4, 5, 7].map((n) => `<button data-days="${n}" aria-pressed="${state.days === n}"><span class="led"></span>${n}</button>`).join('')}</div>
         <div class="leds"><button id="veg" aria-pressed="${state.vegetarian}"><span class="led"></span>Vegetarian only</button></div>
+        <span class="a-label">Diet</span>
+        <select id="desk-diet" aria-label="Diet"><option value="">No diet</option>${DIET_LIST.map((x) => `<option value="${x.id}" ${state.weekPrefs?.diet === x.id ? 'selected' : ''}>${esc(x.label)}</option>`).join('')}</select>
 
         <button class="btn primary fire" id="fire">${state.plan ? 'Re-fire the week' : 'Fire the week'}</button>
         <p class="muted small">Meals you picked by hand stay on the rail.</p>
@@ -547,6 +566,7 @@ $('#st-desk').addEventListener('input', (e) => {
   deskChanged();
 });
 $('#st-desk').addEventListener('change', (e) => {
+  if (e.target.id === 'desk-diet') { weekPrefs(state).diet = e.target.value || null; save(); return toast(e.target.value ? 'Saved. Fire the week to plan around it.' : 'Saved: no diet.'); }
   const ch = e.target.closest('.channel[data-i]');
   if (!ch) return;
   if (e.target.dataset.k === 'name') { state.people[+ch.dataset.i].name = e.target.value.trim() || state.people[+ch.dataset.i].name; save(); }
@@ -577,7 +597,7 @@ $('#st-desk').addEventListener('click', (e) => {
   }
   if (b.dataset.days) { state.days = +b.dataset.days; save(); return renderDesk(); }
   if (b.id === 'veg') { state.vegetarian = !state.vegetarian; save(); return renderDesk(); }
-  if (b.id === 'fire') return buildPlan();
+  if (b.id === 'fire') return openWeek();
 });
 
 async function buildPlan() {
@@ -590,12 +610,12 @@ async function buildPlan() {
     });
     state.plan = await api('/api/plan', { method: 'POST', body: JSON.stringify({
       people: people(), budget: state.budget, days: state.days, meals: state.meals,
-      prefs: { vegetarian: state.vegetarian }, locks, seed: Math.floor(Math.random() * 1e9),
+      prefs: planPrefs(state), locks, seed: Math.floor(Math.random() * 1e9),
     }) });
     state.list = null;
     dayIdx = null;
     save();
-    toast('The week is on the rail');
+    toast(state.plan.overBudget ? 'The week is on the rail, a little over budget' : `The week is on the rail · ${fitLine(state.plan)}`);
     go('pass');
   } catch (e) {
     toast(e.message);
@@ -1174,7 +1194,9 @@ async function openPhone() {
       <p><b>1. Open it.</b> Scan the code with your phone's camera, or type:</p>
       <p>${info.urls.map((u) => `<code>${esc(u)}</code>`).join('<br>')}</p></div></div>
     <p><b>2. Add it to your home screen.</b> iPhone: Share → Add to Home Screen. Android: ⋮ → Add to Home screen.</p>
-    <p><b>3. Send TikToks to it.</b> iPhone: make a Shortcut that opens <code>${esc(info.url)}/share?url=</code> followed by the Shortcut Input, and turn on Show in Share Sheet. Android: once installed, the app shows up in TikTok's Share menu.</p>`, { wide: true });
+    ${me?.features?.shortcut ? '<p><b>3. Send TikToks to it.</b> iPhone: <button type="button" class="btn" id="sc-open">Set up the one-tap shortcut</button>, then in TikTok tap Share → Save video, and in the pop-up More → Meal Planner. Android: once installed, the app shows up in TikTok\'s Share menu.</p>' : ''}
+    <p${me?.features?.shortcut ? ' hidden' : ''}><b>3. Send TikToks to it.</b> iPhone: make a Shortcut that opens <code>${esc(info.url)}/share?url=</code> followed by the Shortcut Input, and turn on Show in Share Sheet. Android: once installed, the app shows up in TikTok's Share menu.</p>`, { wide: true });
+  document.getElementById('sc-open')?.addEventListener('click', () => { document.getElementById('sc-open').closest('dialog')?.close(); openShortcut({ api, toast }); });
 }
 
 const LAYOUTS = [
@@ -1246,7 +1268,7 @@ if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWor
   try { me = await api('/api/me'); } catch (e) { toast('Could not reach the kitchen: ' + e.message); return; }
   // The account's look wins over this device's (a new phone, the home-screen app, another browser).
   const look = syncLook(me, api);
-  if (look && look.layout !== 'pass') { location.replace('/' + location.hash); return; }
+  if (look && look.layout !== 'pass') { location.replace('/' + carrySearch() + location.hash); return; }
   if (look) { document.documentElement.dataset.colors = look.colors; window.MP_LOOK.setPalette(); }
   applyTable(me);
   $('#cam-btn').hidden = !me.features?.camera;
@@ -1261,8 +1283,12 @@ if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWor
   else welcomeOrTour();
   // TikToks shared from the phone arrive as ?import=…
   const shared = params.get('import');
+  const job = params.get('job'); // an import already started (the iPhone shortcut's pickup page)
   const start = (location.hash || '').slice(1);
   history.replaceState(null, '', '/pass' + location.hash);
+  const note = shortcutNote(params.get('shortcut')); // the iPhone shortcut opened the planner to explain something
+  if (note) { go('printer'); $('#pr-feed').innerHTML = `<div class="ticket-out"><p class="error">${esc(note)}</p></div>`; return; }
+  if (job) { go('printer'); startImport(Promise.resolve({ id: job })); return; }
   if (shared !== null) {
     go('printer');
     const link = shared.match(/https?:\/\/\S+/)?.[0];
@@ -1270,5 +1296,5 @@ if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWor
     else if (shared.trim()) { $('#pr-text').value = shared; $('.more-ways').open = true; }
     return;
   }
-  go(STATIONS.includes(start) ? start : state.plan ? 'pass' : 'desk');
+  go(STATIONS.includes(start) ? start : 'pass'); // no week yet: the pass shows the big Fire the week
 })();

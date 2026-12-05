@@ -11,7 +11,7 @@
 // These are the sites' private requests, so a site redesign can break a store here; each adapter fails loudly.
 (() => {
   if (window.__mpFill) return window.__mpFill.focus();
-  const VERSION = 5; // shown in the panel; bump when the bookmark needs reinstalling
+  const VERSION = 6; // shown in the panel; bump when the bookmark needs reinstalling
   const host = location.hostname.replace(/^www\./, '');
 
   // ------------------------------------------------------------------ panel
@@ -79,6 +79,10 @@
   }
   async function json(url, opts = {}) {
     const r = await fetch(url, { credentials: 'include', ...opts, headers: { Accept: 'application/json', ...(opts.body ? { 'Content-Type': 'application/json' } : {}), ...(opts.headers || {}) } });
+    // A store that wants to check a person is there answers with a block or a web page instead of data. The filler
+    // stops right there and leaves the check to the shopper; it never tries to answer it or get round it.
+    const page = !/json/i.test(r.headers.get('content-type') || '');
+    if (r.status === 403 || r.status === 429 || (r.ok && page)) throw Object.assign(new Error('check'), { check: true });
     if (!r.ok) throw new Error(`${r.status} from ${new URL(url, location.href).pathname}`);
     return r.json();
   }
@@ -94,17 +98,20 @@
       try { sl = (await json('/api/v1/cart/cartByCartId', { method: 'POST', body: JSON.stringify({ cartId: String(cartId), includeServiceLocation: true }) })).body?.serviceLocationId; } catch { /* try the profile */ }
       if (!sl) sl = (await json(`/api/v6.0/user/${userId}/profile`)).response?.refData?.customerDefaultDeliveryServiceLocation?.serviceLocationId;
       if (!sl) throw new Error('Pick your Food Lion store first, then tap the bookmark again.');
-      return { userId, cartId: String(cartId), sl };
+      return { userId, cartId: String(cartId), sl, store: String(sl) };
     },
+    // As light as it can be: one search at a time, small result pages, and remembered matches skip the search.
+    lanes: 1,
     async search(ctx, term) {
-      const q = new URLSearchParams({ sort: 'bestMatch asc', filter: '', start: '0', rows: '12', flags: 'true', keywords: term, nutrition: 'false', facetExcludeFilter: 'true', semanticSearch: 'false', platform: 'web', includeSponsoredProducts: 'false' });
+      const q = new URLSearchParams({ sort: 'bestMatch asc', filter: '', start: '0', rows: '8', flags: 'true', keywords: term, nutrition: 'false', facetExcludeFilter: 'true', semanticSearch: 'false', platform: 'web', includeSponsoredProducts: 'false' });
       const j = await json(`/api/v6.0/products/${ctx.userId}/${ctx.sl}?${q}`);
       return (j.response?.products || []).map((p) => ({ id: p.prodId, brand: p.brand, name: label(p.brand, p.name), size: p.size, price: p.price, out: p.flags?.outOfStock || p.flags?.longTermOutOfStock }));
     },
     async add(ctx, picks) {
       const done = [];
       for (const { item, match } of picks) {
-        const r = await json('/api/v1/cart/item', { method: 'PUT', body: JSON.stringify({ cartId: ctx.cartId, productId: match.id, quantity: item.qty }) }).catch((e) => ({ error: e.message }));
+        const r = await json('/api/v1/cart/item', { method: 'PUT', body: JSON.stringify({ cartId: ctx.cartId, productId: match.id, quantity: item.qty }) })
+          .catch((e) => { if (e.check) throw Object.assign(e, { done }); return { error: e.message }; });
         done.push(r?.result === 'SUCCESS' || r?.body?.product?.code === 'SUCCESS');
       }
       return done;
@@ -150,7 +157,7 @@
       const gql = (op, vars) => json(`/graphql?operationName=${op}&variables=${encodeURIComponent(JSON.stringify(vars))}&extensions=${encodeURIComponent(JSON.stringify({ persistedQuery: { version: 1, sha256Hash: hash[{ SearchResultsPlacements: 'search', Items: 'items', ActiveCartId: 'cart' }[op]] } }))}`);
       const basket = (await gql('ActiveCartId', { addressId: null, shopId: shop.shopId })).data?.shopBasket;
       if (!basket?.cartId) throw new Error('Couldn’t find your cart on this site. Sign in or pick delivery/pickup, then tap the bookmark again.');
-      return { hash, shop, gql, cartId: basket.cartId, cartType: basket.cartType || 'grocery' };
+      return { hash, shop, gql, cartId: basket.cartId, cartType: basket.cartType || 'grocery', store: shop.shopId };
     },
     async search(ctx, term) {
       const v = { action: null, query: term, pageViewId: crypto.randomUUID(), elevatedProductId: null, searchSource: 'search', filters: [], disableReformulation: false, disableLlm: false, forceInspiration: false, orderBy: 'bestMatch', clusterId: null, includeDebugInfo: false, clusteringStrategy: null, contentManagementSearchParams: { itemGridColumnCount: 4 }, ...ctx.shop, first: 8 };
@@ -226,32 +233,75 @@
     const list = await listData();
     if (!list) return fail('No list to add. In the meal planner, tap Fill cart for this store first.');
     if (list.s !== siteId) return fail(`This list is for another store. In the meal planner, tap Fill cart for this store.`);
+    const STORE = { foodlion: 'Food Lion', aldi: 'Aldi', 'costco-sameday': 'Costco' }[siteId];
+    // The store asked to check a person is there: stop, keep what's done, and let the shopper do the check.
+    const pause = () => {
+      $('.h b').textContent = 'Paused for the store’s check';
+      status(`${STORE} wants to check a person is shopping. Do that on the page yourself, then tap the bookmark again: it carries on from here.`);
+      finish([['Close', () => $('.x').click()]]);
+    };
     let ctx;
-    try { status('Finding your store and cart…'); ctx = await site.setup(); } catch (e) { return e.soft ? status(e.message) : fail(e.message); }
+    try { status('Finding your store and cart…'); ctx = await site.setup(); } catch (e) { return e.check ? pause() : e.soft ? status(e.message) : fail(e.message); }
+
+    // Matches found on earlier runs at this store, so a repeat list (most of a weekly shop) needs no searching.
+    const memoKey = `mpfill-memo:${siteId}:${ctx.store}`;
+    const memo = (() => { try { return JSON.parse(localStorage.getItem(memoKey) || '{}'); } catch { return {}; } })();
+    const MONTH = 30 * 864e5;
+    const remember = () => { try { localStorage.setItem(memoKey, JSON.stringify(memo)); } catch { /* storage full */ } };
+    // Items this list already put in the cart before a pause, so they aren't added twice.
+    const listKey = sessionStorage.getItem('mpfill') || '';
+    const doneKey = 'mpfill-done';
+    const prior = (() => { try { const d = JSON.parse(sessionStorage.getItem(doneKey) || '{}'); return d.list === listKey ? d : { list: listKey, names: [] }; } catch { return { list: listKey, names: [] }; } })();
+    const saveDone = (names) => sessionStorage.setItem(doneKey, JSON.stringify({ list: listKey, names: [...new Set([...prior.names, ...names])] }));
 
     // Costco sells bulk packs, so the list's package counts (sized for a regular store) would mean 4 cases, not 4 cans.
     const bulk = siteId === 'costco-sameday';
-    const items = list.i.slice(0, 120).map(([name, term, qty]) => ({ name: String(name), term: String(term || name).toLowerCase(), qty: bulk ? 1 : Math.max(1, Math.min(12, +qty || 1)) })), picks = [], missing = [];
-    let n = 0;
-    status(`Matching ${items.length} items…`);
-    await pool(items, 4, async (item) => {
+    const all = list.i.slice(0, 120).map(([name, term, qty]) => ({ name: String(name), term: String(term || name).toLowerCase(), qty: bulk ? 1 : Math.max(1, Math.min(12, +qty || 1)) }));
+    const already = all.filter((it) => prior.names.includes(it.name));
+    const items = all.filter((it) => !prior.names.includes(it.name)), picks = [], missing = [];
+    let n = 0, stopped = false;
+    status(already.length ? `Carrying on: ${items.length} items left…` : `Matching ${items.length} items…`);
+    await pool(items, site.lanes || 4, async (item) => {
+      if (stopped) return;
       let match = null;
-      try { match = pick(item.term, await site.search(ctx, item.term)); } catch { /* counted as not found */ }
+      const m = memo[item.term];
+      if (m && Date.now() - m.t < MONTH) match = m;
+      else {
+        try { match = pick(item.term, await site.search(ctx, item.term)); } catch (e) { if (e.check) { stopped = true; return; } }
+        if (match) memo[item.term] = { id: match.id, brand: match.brand, name: match.name, size: match.size, qtyType: match.qtyType, max: match.max, t: Date.now() };
+      }
       if (match) picks.push({ item, match }); else missing.push(item);
       meter(++n, items.length * 1.25);
     });
-    if (!picks.length) return fail('None of the items matched anything on this site. Is the right store picked?');
+    remember();
+    if (stopped) {
+      // Add what's already matched before pausing, unless the store is blocking everything right now.
+      if (picks.length) { try { const ok = await site.add(ctx, picks); saveDone(picks.filter((_, i) => ok[i]).map((p) => p.item.name)); } catch (e) { if (e.done) saveDone(picks.filter((_, i) => e.done[i]).map((p) => p.item.name)); } }
+      return pause();
+    }
+    if (!picks.length && !already.length) return fail('None of the items matched anything on this site. Is the right store picked?');
     status(`Adding ${picks.length} items to your cart…`);
-    let ok;
-    try { ok = await site.add(ctx, picks); } catch (e) { return fail(e.message); }
+    let ok = [];
+    if (picks.length) {
+      try { ok = await site.add(ctx, picks); } catch (e) {
+        if (!e.check) return fail(e.message);
+        if (e.done) saveDone(picks.filter((_, i) => e.done[i]).map((p) => p.item.name));
+        return pause();
+      }
+    }
+    // A remembered match the store wouldn't take is probably gone; search for it fresh next time.
+    picks.forEach(({ item }, i) => { if (!ok[i]) delete memo[item.term]; });
+    remember();
     meter(1, 1);
-    const added = picks.filter((_, i) => ok[i]);
+    const added = [...already.map((item) => ({ item, match: { name: 'Added before the pause' } })), ...picks.filter((_, i) => ok[i])];
+    for (const item of already) line('✓', `${esc(item.name)}<em>Added before the pause</em>`);
     for (const [i, { item, match }] of picks.entries()) line(ok[i] ? '✓' : '✕', `${esc(item.name)}${item.qty > 1 ? ` × ${item.qty}` : ''}<em>${esc(match.name)}${match.size ? ` · ${esc(match.size)}` : ''}</em>`);
     const searchUrl = (term) => (siteId === 'foodlion' ? `/product-search/${encodeURIComponent(term)}` : `${location.pathname.split('/').slice(0, 3).join('/')}/s?k=${encodeURIComponent(term)}`);
     for (const item of [...missing, ...picks.filter((_, i) => !ok[i]).map((p) => p.item)]) line('?', `${esc(item.name)}<em>Not found. <a href="${searchUrl(item.term)}">Search for it</a></em>`);
     sessionStorage.removeItem('mpfill');
-    $('.h b').textContent = `Added ${added.length} of ${items.length}`;
-    status(added.length === items.length ? 'Everything’s in your cart. Check it over, then check out.' : 'Check the cart, and add the rest by hand.');
+    sessionStorage.removeItem(doneKey);
+    $('.h b').textContent = `Added ${added.length} of ${all.length}`;
+    status(added.length === all.length ? 'Everything’s in your cart. Check it over, then check out.' : 'Check the cart, and add the rest by hand.');
     finish([['See cart', () => location.reload()], ['Close', () => $('.x').click(), true]]);
-  })().catch((e) => fail(e.message || String(e)));
+  })().catch((e) => fail(e.check ? 'The store wants to check a person is shopping. Do that on the page yourself, then tap the bookmark again.' : e.message || String(e)));
 })();

@@ -35,6 +35,7 @@ const { parseSize } = await import('./stores/pricing.js');
 const { INGREDIENTS } = await import('../lib/ingredients.js');
 const { ocrAvailable, ocrImage } = await import('./recipe/ocr.js');
 const tiktok = await import('./tiktok.js');
+const shortcut = await import('./shortcut.js');
 const QR = (await import('qrcode')).default;
 const db = await import('./db.js');
 const auth = await import('./auth.js');
@@ -87,6 +88,9 @@ function send(res, status, body, type = 'application/json') {
   res.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store' });
   res.end(type === 'application/json' ? JSON.stringify(body) : body);
 }
+
+/** MP4 / MOV files say "ftyp" at byte 4 (what TikTok's Save video and the Photos app share). */
+const looksLikeVideo = (buf) => buf.toString('latin1', 4, 8) === 'ftyp';
 
 function readBody(req, limit) {
   return new Promise((resolve, reject) => {
@@ -177,9 +181,32 @@ async function handle(req, res) {
   if (p.startsWith('/media/')) return serveMedia(req, res, p);
   if (await auth.handleAuth(req, res, url, { send, readBody })) return;
 
+  // ---- iPhone shortcut (server/shortcut.js). The shortcut file itself (nothing private in it), for the iCloud link.
+  if (p === '/shortcut/meal-planner.shortcut' && req.method === 'GET') {
+    try {
+      const file = await shortcut.signedShortcut(auth.publicOrigin(req));
+      res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Disposition': 'attachment; filename="Meal Planner.shortcut"', 'Cache-Control': 'no-store' });
+      return res.end(file);
+    } catch (e) {
+      console.warn('[shortcut]', e.stderr || e.message);
+      return send(res, 503, { error: 'Couldn’t build the shortcut on this server.' });
+    }
+  }
+  // The shortcut drops the shared video here (it has no sign-in), and gets a one-time pickup page to open.
+  if (p === '/api/shortcut/drop' && req.method === 'POST') {
+    const home = auth.publicOrigin(req);
+    if (auth.limited('drop:' + (req.socket.remoteAddress || ''), 30, 60 * 60e3)) return send(res, 200, { open: `${home}/?shortcut=busy#import` });
+    const buf = await readBody(req, MAX_VIDEO);
+    if (buf.length < 1000 || !looksLikeVideo(buf)) return send(res, 200, { open: `${home}/?shortcut=notvideo#import` });
+    return send(res, 200, { open: `${home}/claim/${await shortcut.saveDrop(buf)}` });
+  }
+
   const me = auth.currentUser(req, res);
   if (!me) {
     if (p.startsWith('/api/')) return send(res, 401, { error: 'Not signed in' });
+    // A TikTok shared from the phone while this browser is signed out: keep it, and import it right after sign-in.
+    // A TikTok link, or a video the iPhone shortcut dropped off, while this browser is signed out: pick it up after sign-in.
+    if (p === '/share' || p.startsWith('/claim/')) auth.rememberReturn(req, res, p + url.search);
     res.writeHead(303, { Location: '/login' });
     return res.end();
   }
@@ -192,6 +219,22 @@ async function handle(req, res) {
   const chainsOn = features.on('chains', me);
 
   // Android share sheet / iPhone Shortcut: /share?url=… opens the app and imports it.
+  // The iPhone shortcut's pickup page: the video it dropped off becomes this member's import.
+  const claim = p.match(/^\/claim\/([\w-]{20,})$/);
+  if (claim && req.method === 'GET') {
+    const note = (why) => { res.writeHead(303, { Location: `/?shortcut=${why}#import` }); res.end(); };
+    if (!features.on('shortcut', me)) return note('off');
+    if (!may('recipes')) return note('noperm');
+    if (tiktok.importsToday(uid) >= tiktok.IMPORTS_PER_DAY) return note('limit');
+    const buf = await shortcut.takeDrop(claim[1]);
+    if (!buf) return note('expired');
+    const job = await tiktok.startImport({ userId: uid, videoBuffer: buf });
+    db.activity.add(uid, 'tiktok_import');
+    db.events.track(me, 'tiktok_import', { via: 'shortcut' });
+    res.writeHead(303, { Location: `/?job=${job.id}` });
+    return res.end();
+  }
+
   if (p === '/share') {
     const shared = [url.searchParams.get('url'), url.searchParams.get('text'), url.searchParams.get('title')].filter(Boolean).join(' ');
     const link = shared.match(/https?:\/\/\S*tiktok\.com\S*/i)?.[0] || '';
@@ -431,8 +474,11 @@ async function handle(req, res) {
     const body = await readJson(req);
     if (!Array.isArray(body.people) || !body.people.length) return send(res, 400, { error: 'people required' });
     const plan = buildPlan({ ...body, recipes: allRecipes(tid) });
+    plan.builtAt = Date.now();
     db.activity.add(uid, 'plan_built');
-    db.events.track(me, 'plan_built', { budget: body.budget, days: body.days, meals: body.meals, vegetarian: !!body.vegetarian, people: body.people.length });
+    const pr = body.prefs || {};
+    db.events.track(me, 'plan_built', { budget: body.budget, days: body.days, meals: body.meals, vegetarian: !!pr.vegetarian, people: body.people.length,
+      strict: !!pr.strict, variety: plan.options.variety, diet: plan.options.diet, include: pr.include?.length || 0, exclude: pr.exclude?.length || 0, picked: pr.recipes?.length || 0 });
     return send(res, 200, plan);
   }
 
@@ -510,6 +556,21 @@ async function handle(req, res) {
   }
 
   if ((p === '/api/tiktok' || p === '/api/tiktok/upload' || p === '/api/remix/create') && req.method === 'POST' && !may('recipes')) return noPerm('adding recipes');
+
+  // ---- iPhone shortcut: setup info for the Phone sheet, and the pickup page the shortcut opens
+  if (p === '/api/shortcut' && req.method === 'GET') {
+    if (!features.on('shortcut', me)) return send(res, 403, { error: 'The iPhone shortcut is not switched on for you yet.' });
+    return send(res, 200, { link: process.env.SHORTCUT_LINK || null, file: '/shortcut/meal-planner.shortcut', owner: !!me.is_admin });
+  }
+  // The owner saves the shortcut's iCloud link (made once in the Shortcuts app: Share → Copy iCloud Link).
+  if (p === '/api/admin/shortcut-link' && req.method === 'PUT') {
+    if (!me.is_admin) return send(res, 403, { error: 'Only the owner can do that.' });
+    const { link = '' } = await readJson(req);
+    if (link && !/^https:\/\/www\.icloud\.com\/shortcuts\/[0-9a-f]{32}\/?$/i.test(String(link).trim())) return send(res, 400, { error: 'That doesn’t look like an iCloud shortcut link (https://www.icloud.com/shortcuts/…).' });
+    db.settings.set('SHORTCUT_LINK', String(link).trim());
+    return send(res, 200, { link: process.env.SHORTCUT_LINK || null });
+  }
+
   if (p === '/api/tiktok' && req.method === 'POST') {
     const { url: videoUrl, text } = await readJson(req);
     if (!videoUrl && !text) return send(res, 400, { error: 'Paste a TikTok link or the caption text' });

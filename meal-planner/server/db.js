@@ -433,7 +433,7 @@ export const priceHistory = {
 
 // ------------------------------------------------------------------ server settings (owner setup page)
 export const SETTING_KEYS = ['GMAIL_USER', 'GMAIL_APP_PASSWORD', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET',
-  'INSTACART_API_KEY', 'INSTACART_ENV', 'KROGER_CLIENT_ID', 'KROGER_CLIENT_SECRET'];
+  'INSTACART_API_KEY', 'INSTACART_ENV', 'KROGER_CLIENT_ID', 'KROGER_CLIENT_SECRET', 'SHORTCUT_LINK'];
 
 export const storeLinks = {
   get: (userId, provider) => db.prepare('SELECT * FROM store_links WHERE user_id = ? AND provider = ?').get(userId, provider) || null,

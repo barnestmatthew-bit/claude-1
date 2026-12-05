@@ -85,8 +85,12 @@ Pick a chain under **Groceries → Where are you shopping?**, enter your ZIP, an
 
 ```
 lib/                     shared by browser and server
-  ingredients.js         84 ingredients: USDA macros per 100 g, aisle, typical package + price
-  recipes.js             41 built-in recipes, each written as one base serving in grams
+  ingredients.js         138 ingredients: USDA macros per 100 g, aisle, typical package + price
+  recipes.js             131 recipes (41 original + 90 from the chef team), one base serving each, in grams; each rated skill 1–3, activeMin, totalMin
+  chefs/                 the chef team: grill, mediterranean, latin, asian, plant, prep (recipes + style, tips, swaps)
+  diets/                 the nutrition team's diets: carnivore, keto, paleo, mediterranean, vegan, high-protein
+  nutrition.js           general nutrition: fiber data, daily targets, nutrient density (NRF9.3), dayStats / nutritionPenalty / dayNotes
+  protein.js             whole-food protein sources and quick top-ups that fit each diet (proteinTopUps)
   units.js               amounts → grams: quantities, units, cup weights, ingredient matching
   planner.js             planning, portion scaling, daily totals, shopping list
 server/
@@ -100,12 +104,33 @@ tests/                   node --test
 data/                    your recipes and price book (created on first save, not committed)
 ```
 
-**Planning.** Each meal gets a share of each person's daily calories (breakfast 25%, lunch 30%, dinner 35%, snack 10%). For every slot, the planner scores each recipe on three things:
-- how closely its protein/carb/fat balance fits both people (missing protein counts most)
+**Planning.** Each meal gets a share of each person's daily calories (breakfast 25%, lunch 30%, dinner 35%, snack 10%). A first pass fills the week slot by slot, scoring each recipe on:
+- how closely its protein/carb/fat balance fits everyone (missing protein counts most)
 - the extra money it adds to the grocery list, given what's already in the cart
-- how often it has already appeared this week
+- variety: the same meal again (worse the more often, and two days running), the same main protein or base (rice, oats, bread…) again, the same food twice in a day, and last week's meals
 
-If the shopping list (whole packages) is over budget, it plans again with more weight on cost.
+Then a few swap rounds try other recipes in each slot, and trade two days' recipes for the same meal, keeping any move that makes the whole week better (the week score also counts each day's total protein, nutrition, nutrient density and cooking difficulty). A second start at the chosen cost weighting is kept if it scores better. If the shopping list (whole packages) is over budget, it plans again with more weight on cost; when nothing fits, it takes the most varied of the cheapest weeks that still make every picked recipe. Some ingredient reuse is deliberate: it's how a tight budget works.
+
+**Diets and nutrition.** A member can pick one diet (setup / desk, or the Build my week pop-up). Each diet in `lib/diets` was researched and written by an AI specialist (sources in each file): which food groups it allows or denies, per-serving rules (net carbs, protein share), daily limits, soft caps, a default macro split (one tap applies it), guidance and cautions. The planner only uses recipes the diet allows (`dietAllows`), nudges toward its preferred food groups, and penalises going over a daily net-carb cap. `lib/nutrition.js` scores every planned day for everyone (fiber, vegetables, fruit, added sugar, protein, whole grains, packaged food, calorie floor), switching off targets a diet can't meet; its notes show under each day. Ingredients carry food `groups` (the shared language) and `fiber`. The team brief and checker: `docs/team/BRIEF.md`, `node scripts/team-check.mjs <file>`. Round two added carnivore breakfasts, vegetable-forward keto, paleo snacks and 8 high-protein recipes, and capped packaged food at 15% of any recipe. Coverage: carnivore 16, paleo 33, keto 36, vegan 28, high-protein 96. Thin spots: high-protein + vegan together, and quick keto/carnivore (on Easy those diets still use some longer recipes). When a day falls 12 g or more short on protein, its notes suggest diet-friendly top-ups.
+
+**Build my week** (both layouts) opens a pop-up before every build: budget, days, meals, vegetarian, **Macros** (Flexible, or **Strict · fitness**: each day's protein and calories held within a few percent, protein overshoot counted too), **Cooking** (Easy: skill 1, ~15 min hands-on, 30 min total; Moderate: skill ≤2, 30 min hands-on; Any; soft limits, make-ahead counts half; the fit line says how many meals went past the level), **Variety** (Save money / Balanced / Mix it up), **Foods this week** (tap a food once to work it in, twice to skip it; search any food), and **Make these this week** (pick recipes, or take a suggestion: your own imports first, then meals you didn't have last week). Picked recipes are always made. The choices are kept in `state.weekPrefs`; a new week clears the picks. The big Build my week card shows on a first visit and again once the week has run its course (`plan.builtAt`); Rebuild / Re-fire stay small. `public/buildweek.js`, `lib/planner.js`.
+
+## iPhone shortcut (Just me)
+
+On an iPhone, in TikTok: **Share → Save video**. In the "Share to" pop-up TikTok shows next, tap **More → Meal Planner**. The recipe opens in the planner. A saved video shared from Photos works too.
+
+- **Install:** one iCloud shortcut link for everyone. The Phone sheet's **Add the Meal Planner shortcut** opens it, and you tap Add Shortcut.
+  - **Making the link (owner, once per planner address):** open `/shortcut/meal-planner.shortcut` on the Mac, add it, then in Shortcuts right-click → Share → Copy iCloud Link. Paste it into the owner box in the same sheet. It's saved as the `SHORTCUT_LINK` setting.
+  - The server builds that file for its own address and signs it with `shortcuts sign --mode anyone` (`server/shortcut.js`).
+- **How it signs in without a key:** the shortcut POSTs the shared video to `/api/shortcut/drop` (no sign-in), which keeps it under a one-time code for 15 minutes. The shortcut then opens `/claim/<code>` in Safari, where the member's own session turns it into their import and deletes the drop.
+  - Signed out, the pickup is kept through sign-in (`mp_share` cookie).
+  - Unclaimed drops are deleted after 15 minutes.
+  - The drop door takes only MP4/MOV files, 30 an hour per address.
+- **Nothing downloaded from TikTok:** the video is TikTok's own saved file, picked by the member. The shortcut only takes video files, so it never appears for a link.
+- **Credit:** the creator's @name is read from TikTok's watermark in the on-screen text (the local-AI engine does this).
+- **Also:** when a TikTok link download fails, the server updates yt-dlp (at most once a day) and retries.
+
+Switch: `shortcut` on the dashboard's Experimental tab.
 
 ## Remix and the recipe book
 

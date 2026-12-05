@@ -20,3 +20,11 @@ export function syncLook(me, api) {
   try { localStorage.setItem('mp-layout', me.look.layout); localStorage.setItem('mp-colors', me.look.colors); } catch { /* private mode */ }
   return me.look;
 }
+
+/** The parts of the address worth keeping when switching between / and /pass: a shared TikTok or a started import. */
+export function carrySearch() {
+  const q = new URLSearchParams(location.search), keep = new URLSearchParams();
+  for (const k of ['import', 'job']) if (q.has(k)) keep.set(k, q.get(k));
+  const s = keep.toString();
+  return s ? '?' + s : '';
+}

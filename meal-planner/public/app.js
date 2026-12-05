@@ -13,7 +13,9 @@ import { markChannel } from '/channel.js';
 import { openCamera } from '/camera.js';
 import { applyTable, canDo, sharedTable, tableKey, tableTag, tableWelcome, tableHtml, bindTable } from '/table.js';
 import { termsHtml, bindTerms, lockDialog, signInHtml, bindSignIn, ownerLinksHtml, returnMessage } from '/members.js';
-import { syncLook, saveLook } from '/look.js';
+import { syncLook, saveLook, carrySearch } from '/look.js';
+import { openShortcut, shortcutNote } from '/shortcut.js';
+import { openBuildWeek, ctaHtml, weekDue, fitLine, planPrefs, chefTipHtml, difficultyHtml, dayNotesHtml, DIET_LIST, weekPrefs } from '/buildweek.js';
 
 hydrateIcons();
 
@@ -86,6 +88,7 @@ async function loadState() {
   state = withDefaults(newest);
   if (!newest && me?.name) state.people[0].name = me.name;
   if (newest !== remote && canDo(me, 'plan')) pushState();
+  if (state.plan && !state.plan.builtAt) { state.plan.builtAt = Date.now(); if (canDo(me, 'plan')) save(); } // weeks built before this was kept: start the clock now
   try { localStorage.setItem(localKey(), JSON.stringify(state)); } catch { /* private mode */ }
 }
 
@@ -299,6 +302,8 @@ function renderOptions() {
   $('#meal-checks').innerHTML = MEALS.map((m) =>
     `<button type="button" class="a-chip" data-meal="${m}" aria-pressed="${state.meals.includes(m)}">${cap(m)}</button>`).join('');
   $('#vegetarian').checked = state.vegetarian;
+  $('#diet').innerHTML = `<option value="">No diet</option>${DIET_LIST.map((x) => `<option value="${x.id}">${esc(x.label)}</option>`).join('')}`;
+  $('#diet').value = state.weekPrefs?.diet || '';
   $$('#days button').forEach((b) => b.setAttribute('aria-pressed', String(+b.dataset.days === state.days)));
 }
 $('#meal-checks').addEventListener('click', (e) => {
@@ -310,6 +315,7 @@ $('#meal-checks').addEventListener('click', (e) => {
   renderOptions(); save();
 });
 $('#vegetarian').addEventListener('change', (e) => { state.vegetarian = e.target.checked; save(); });
+$('#diet').addEventListener('change', (e) => { weekPrefs(state).diet = e.target.value || null; save(); toast(e.target.value ? 'Saved. Build my week to plan around it, and use its macros there if you like.' : 'Saved: no diet.'); });
 $('#days').addEventListener('click', (e) => {
   const b = e.target.closest('[data-days]');
   if (!b) return;
@@ -318,7 +324,26 @@ $('#days').addEventListener('click', (e) => {
 
 // ------------------------------------------------------------------ plan
 
-$('#build').addEventListener('click', () => buildPlan());
+$('#build').addEventListener('click', () => openWeek());
+$('#week-cta').addEventListener('click', (e) => { if (e.target.closest('[data-build-week]')) openWeek(); });
+
+/** Build my week: the pop-up with this week's choices, then the build. */
+function openWeek() {
+  const { min, max, step } = budgetRange();
+  openBuildWeek({
+    state, recipes, people, save, verb: 'Build my week', budget: { min, max, step: step * 2 },
+    onBuild: () => { renderBudget(); renderOptions(); buildPlan(); },
+    onTargets: () => { $('#setup').open = true; $('#setup').scrollIntoView({ behavior: 'smooth', block: 'start' }); },
+  });
+}
+
+/** The big Build my week card: first visit, and again once the week has run its course. */
+function renderCta() {
+  const due = canDo(me, 'plan') ? weekDue(state.plan) : null;
+  const el = $('#week-cta');
+  el.innerHTML = ctaHtml(due, { verb: 'Build my week' });
+  el.hidden = !due;
+}
 
 async function buildPlan() {
   const btn = $('#build');
@@ -334,12 +359,13 @@ async function buildPlan() {
       method: 'POST',
       body: JSON.stringify({
         people: people(), budget: state.budget, days: state.days, meals: state.meals,
-        prefs: { vegetarian: state.vegetarian }, locks, seed: Math.floor(Math.random() * 1e9),
+        prefs: planPrefs(state), locks, seed: Math.floor(Math.random() * 1e9),
       }),
     });
     state.list = null;
     save();
     renderPlan();
+    toast(state.plan.overBudget ? 'Your week is ready, a little over budget' : `Your week is ready · ${fitLine(state.plan)}`);
     $('#setup').open = false;
     dayFilter = document.documentElement.dataset.layout === 'console' ? 0 : 'all';
     scrollTo({ top: 0, behavior: 'smooth' });
@@ -379,6 +405,7 @@ $('#day-chips').addEventListener('click', (e) => {
 function renderPlan() {
   const plan = state.plan;
   renderDayChips();
+  renderCta();
   if (!plan) { $('#plan').innerHTML = ''; $('#week-summary').classList.add('hidden'); return; }
   const ppl = people();
   const sp = plan.split || split();
@@ -396,6 +423,7 @@ function renderPlan() {
       <div class="day-meals">
         ${Object.entries(day.meals).map(([meal, slot]) => slotHtml(d, meal, slot, ppl, sp)).join('')}
       </div>
+      ${dayNotesHtml(day, recipesById, ppl, sp, state.weekPrefs?.diet)}
     </article>`;
   }).join('');
   renderSummary();
@@ -644,6 +672,7 @@ function openRecipe(id, meal) {
         </tr>`).join('')}</tbody>
       </table></div>
     </div>
+    ${difficultyHtml(r)}${chefTipHtml(r)}
     <div class="modal-section">
       <span class="a-title3">Method</span>
       <ol class="steps">${r.steps.map((s) => `<li><span>${esc(s)}</span></li>`).join('')}</ol>
@@ -1177,11 +1206,13 @@ async function openPhone() {
     <span class="a-title3">3. Send TikToks straight to it</span>
     <ul class="steps-plain">
       <li><b>Android:</b> once it's installed over HTTPS (see “Away from home”), “Meals” appears in TikTok's <b>Share → More</b> menu.</li>
-      <li><b>iPhone:</b> make a one-time Shortcut. In the Shortcuts app: <b>+</b> → <b>Add Action</b> → <b>URL</b> and enter <code>${esc(shareUrl)}</code>. Then add <b>Shortcut Input</b> right after it (tap the end of the URL → <b>Select Variable</b> → Shortcut Input). Add the action <b>Open URLs</b>. In the shortcut's settings (ⓘ) turn on <b>Show in Share Sheet</b> and name it “Add to Meals”. In TikTok: <b>Share → More → Add to Meals</b>.</li>
+      ${me?.features?.shortcut ? '<li><b>iPhone:</b> <button type="button" class="a-btn a-btn--soft" id="sc-open">Set up the one-tap shortcut</button> Then in TikTok: <b>Share → Save video</b>, and in the pop-up <b>More → Meal Planner</b>.</li>' : ''}
+      <li${me?.features?.shortcut ? ' hidden' : ''}><b>iPhone:</b> make a one-time Shortcut. In the Shortcuts app: <b>+</b> → <b>Add Action</b> → <b>URL</b> and enter <code>${esc(shareUrl)}</code>. Then add <b>Shortcut Input</b> right after it (tap the end of the URL → <b>Select Variable</b> → Shortcut Input). Add the action <b>Open URLs</b>. In the shortcut's settings (ⓘ) turn on <b>Show in Share Sheet</b> and name it “Add to Meals”. In TikTok: <b>Share → More → Add to Meals</b>.</li>
     </ul>
     <span class="a-title3">Away from home</span>
     <p class="a-small">The app runs on this computer, so your phone needs to reach it. On your home Wi-Fi it just works. To reach it from anywhere, privately and for free, install <a href="https://tailscale.com/download" target="_blank" rel="noopener">Tailscale</a> on this computer and your phone (same account). Then run <code>tailscale serve --bg ${location.port || 3000}</code> on this computer and open the <code>https://…ts.net</code> address it prints. Over HTTPS, the app also keeps working offline in the store and can use your location to find stores.</p>
     <p class="a-small a-muted">Keep this computer awake while you use it from your phone (for example, run <code>caffeinate -s npm start</code> on a Mac).</p>`;
+  $('#sc-open')?.addEventListener('click', () => { $('#modal').close(); openShortcut({ api, toast }); });
   $('#modal').showModal();
 }
 $('#share-help').addEventListener('click', (e) => { e.preventDefault(); openPhone(); });
@@ -1444,8 +1475,16 @@ function handleSharedLink() {
   const params = new URLSearchParams(location.search);
   if ((params.has('design') || params.has('layout') || params.has('colors')) && !params.has('import')) history.replaceState(null, '', '/' + location.hash);
   const shared = params.get('import');
-  if (location.hash === '#import' || shared !== null) showTab('import');
-  if (shared !== null) {
+  const job = params.get('job'); // an import already started (the iPhone shortcut's pickup page)
+  const note = shortcutNote(params.get('shortcut')); // the iPhone shortcut opened the planner to explain something
+  if (location.hash === '#import' || shared !== null || job || note) showTab('import');
+  if (note) {
+    history.replaceState(null, '', '/#import');
+    $('#tt-progress').innerHTML = `<div class="a-card"><p class="error">${esc(note)}</p></div>`;
+  } else if (job) {
+    history.replaceState(null, '', '/#import');
+    startImport(Promise.resolve({ id: job }));
+  } else if (shared !== null) {
     history.replaceState(null, '', '/');
     const link = shared.match(/https?:\/\/\S+/)?.[0];
     if (link) {
@@ -1508,7 +1547,7 @@ document.addEventListener('visibilitychange', async () => {
   }
   // The account's look wins over this device's (a new phone, the home-screen app, another browser).
   const look = syncLook(me, api);
-  if (look?.layout === 'pass') { location.replace('/pass' + location.hash); return; }
+  if (look?.layout === 'pass') { location.replace('/pass' + carrySearch() + location.hash); return; }
   if (look) applyLook(look.layout, look.colors);
   applyTable(me);
   $('#cam-btn').hidden = !me.features?.camera;
@@ -1543,5 +1582,5 @@ document.addEventListener('visibilitychange', async () => {
     $('#build').textContent = 'Rebuild my week';
     renderPlan();
     if (state.list) renderList();
-  }
+  } else renderCta();
 })();

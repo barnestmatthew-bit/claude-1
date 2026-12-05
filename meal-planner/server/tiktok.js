@@ -64,12 +64,12 @@ export function importsToday(userId) {
   return sql.prepare('SELECT COUNT(*) AS n FROM jobs WHERE user_id = ? AND created_at > ?').get(userId, Date.now() - 864e5).n;
 }
 
-export async function startImport({ userId, url, videoBuffer, extraText }) {
+export async function startImport({ userId, url, videoBuffer, creditUrl, creditAuthor, extraText }) {
   const id = randomUUID();
   let upload = null;
   if (videoBuffer) { upload = path.join(UPLOADS, `${id}.mp4`); await writeFile(upload, videoBuffer); }
   sql.prepare('INSERT INTO jobs (id, user_id, status, input, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
-    .run(id, userId, 'queued', JSON.stringify({ url: url || null, extraText: extraText || null, upload }), Date.now(), Date.now());
+    .run(id, userId, 'queued', JSON.stringify({ url: url || null, extraText: extraText || null, upload, creditUrl: creditUrl || null, creditAuthor: creditAuthor || null }), Date.now(), Date.now());
   pump();
   return { id };
 }
@@ -119,7 +119,7 @@ function pump() {
     live.set(job.id, job);
     save(job);
     running++;
-    (input.kind === 'invent' ? runInvent(job, input) : runImport(job, { url: input.url, videoPath: input.upload, extraText: input.extraText }))
+    (input.kind === 'invent' ? runInvent(job, input) : runImport(job, { url: input.url, videoPath: input.upload, creditUrl: input.creditUrl, creditAuthor: input.creditAuthor, extraText: input.extraText }))
       .catch((e) => { job.status = 'error'; job.error = e.message; })
       .finally(() => {
         save(job);
@@ -152,7 +152,17 @@ export function isTikTokUrl(u) {
 
 // ------------------------------------------------------------------ pipeline
 
-async function runImport(job, { url, videoPath, extraText }) {
+/** The creator's @name from a saved TikTok's watermark, as read off its frames: the handle seen most often. */
+export function watermarkHandle(ocrText = '') {
+  const counts = new Map();
+  for (const m of String(ocrText).matchAll(/@([A-Za-z0-9._]{2,24})/g)) {
+    const h = m[1].replace(/[._]+$/, '');
+    if (h.length >= 2 && !/^(gmail|yahoo|icloud|outlook|hotmail)$/i.test(h)) counts.set(h, (counts.get(h) || 0) + 1);
+  }
+  return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] || null;
+}
+
+async function runImport(job, { url, videoPath, creditUrl, creditAuthor, extraText }) {
   const dir = await mkdtemp(path.join(tmpdir(), 'mealplan-tt-'));
   try {
     let info = {};
@@ -219,7 +229,13 @@ async function runImport(job, { url, videoPath, extraText }) {
 
     if (!caption && !transcript && !frames.length && !ocrText && !extraText) throw new Error('Nothing to read: no caption, speech or on-screen text.');
 
-    const sources = { caption, transcript, ocrText, frames, extraText, author: info.uploader || info.creator };
+    // A video shared from the phone has no link, but TikTok's Save video stamps the creator's @name on it: credit that.
+    if (!url && !creditUrl && !creditAuthor) {
+      const h = watermarkHandle(ocrText);
+      if (h) { creditAuthor = h; creditUrl = `https://www.tiktok.com/@${h}`; step(job, `Credit: @${h}, from the video's TikTok watermark`); }
+    }
+
+    const sources = { caption, transcript, ocrText, frames, extraText, author: info.uploader || info.creator || creditAuthor };
     const draft = parseRecipe(sources);
     let raw;
     if (engine.name === 'claude') {
@@ -240,7 +256,7 @@ async function runImport(job, { url, videoPath, extraText }) {
     raw = finalize(raw);
     if (!raw.isRecipe) throw new Error(`Couldn't find a recipe in that video. ${raw.notes || ''} You can paste the recipe text under "Link not working?" and try again.`.trim());
     raw.engine = engine.label;
-    job.recipe = toLibraryRecipe(raw, { url: info.webpage_url || url, author: info.uploader || info.creator, thumbnail: info.thumbnail });
+    job.recipe = toLibraryRecipe(raw, { url: info.webpage_url || url || creditUrl, author: info.uploader || info.creator || creditAuthor, thumbnail: info.thumbnail });
     step(job, 'Done');
     job.status = 'done';
   } finally {
@@ -256,7 +272,34 @@ function run(cmd, args, { timeout = 180_000 } = {}) {
   });
 }
 
+// TikTok changes its site every so often and yt-dlp catches up within days. When a download fails, update yt-dlp
+// (at most once a day) and try once more, so a TikTok change fixes itself instead of breaking every import.
+let lastUpdate = 0;
+async function updateYtdlp() {
+  if (Date.now() - lastUpdate < 864e5) return false;
+  lastUpdate = Date.now();
+  const bin = process.env.YTDLP_PATH || (await run('/bin/sh', ['-c', 'command -v yt-dlp']).catch(() => '')).trim();
+  try {
+    if (/homebrew|Cellar|\/usr\/local\//.test(bin)) await run(existsSync('/opt/homebrew/bin/brew') ? '/opt/homebrew/bin/brew' : 'brew', ['upgrade', 'yt-dlp'], { timeout: 300_000 });
+    else if (bin) await run(bin, ['-U'], { timeout: 300_000 });
+    else await run('python3', ['-m', 'pip', 'install', '-U', 'yt-dlp'], { timeout: 300_000 });
+    console.log('[yt-dlp] updated after a failed download');
+    return true;
+  } catch (e) {
+    // "already up-to-date" also lands here on some installs; either way, retry once
+    console.warn('[yt-dlp] update:', (e.stderr || e.message).split('\n').filter(Boolean).pop());
+    return true;
+  }
+}
+
 async function ytdlp(url, dir) {
+  try { await ytdlpOnce(url, dir); } catch (e) {
+    if (/not installed/.test(e.message) || !(await updateYtdlp())) throw e;
+    await ytdlpOnce(url, dir);
+  }
+}
+
+async function ytdlpOnce(url, dir) {
   const args = [
     '--no-playlist', '--no-warnings', '--no-progress',
     '-f', 'b[ext=mp4]/b',

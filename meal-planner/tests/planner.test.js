@@ -80,3 +80,65 @@ test('imported (non-database) ingredients flow into nutrition and the list', () 
   const g = list.items.find((i) => i.name === 'gochujang');
   assert.ok(g && g.grams > 20 && g.price > 0.6);
 });
+
+// ---- variety, strict macros, and foods for the week
+const ids = (plan) => plan.days.flatMap((d) => Object.values(d.meals).map((s) => s.recipeId));
+
+test('variety: a roomy budget repeats almost nothing and never serves a meal two days running', () => {
+  const lib = recipes();
+  for (const seed of [1, 2, 3]) {
+    const plan = buildPlan({ people, recipes: lib, budget: 320, seed });
+    assert.ok(new Set(ids(plan)).size >= 24, `seed ${seed}: ${new Set(ids(plan)).size} different of 28`);
+    plan.days.forEach((d, i) => i && Object.entries(d.meals).forEach(([m, s]) => assert.notEqual(s.recipeId, plan.days[i - 1].meals[m].recipeId, `${d.name} ${m}`)));
+    assert.equal(plan.fit.different, new Set(ids(plan)).size);
+  }
+});
+
+test('variety: a tight budget may repeat, but still fits the budget', () => {
+  const plan = buildPlan({ people, recipes: recipes(), budget: 160, seed: 4 });
+  assert.ok(!plan.overBudget, String(plan.estimatedCost));
+  assert.ok(new Set(ids(plan)).size >= 10);
+});
+
+test('strict macros: protein lands closer to target than the flexible plan', () => {
+  let flex = 0, strict = 0;
+  for (const seed of [1, 2, 3, 4]) {
+    flex += buildPlan({ people, recipes: recipes(), budget: 300, seed }).fit.people[0].p;
+    const s = buildPlan({ people, recipes: recipes(), budget: 300, seed, prefs: { strict: true } });
+    assert.equal(s.options.strict, true);
+    strict += s.fit.people[0].p;
+  }
+  assert.ok(strict < flex, `strict ${strict / 4}% vs flexible ${flex / 4}%`);
+  assert.ok(strict / 4 < 6, `strict protein off by ${strict / 4}%`);
+});
+
+test('foods: skipped foods never appear, by id or by plain word', () => {
+  const lib = recipes();
+  const byId = new Map(lib.map((r) => [r.id, r]));
+  const plan = buildPlan({ people, recipes: lib, budget: 300, seed: 6, prefs: { exclude: ['chicken', 'eggs'] } });
+  for (const id of ids(plan)) for (const l of byId.get(id).ingredients) assert.ok(!/^chicken|^eggs$/.test(l.id), `${id} uses ${l.id}`);
+});
+
+test('foods: picked recipes are made, wanted foods are worked in', () => {
+  const lib = recipes();
+  const byId = new Map(lib.map((r) => [r.id, r]));
+  const plan = buildPlan({ people, recipes: lib, budget: 300, seed: 7, prefs: { recipes: ['lentil-soup', 'salmon-sweet-potato'], include: ['shrimp'] } });
+  assert.ok(ids(plan).includes('lentil-soup'));
+  assert.ok(ids(plan).includes('salmon-sweet-potato'));
+  assert.ok(ids(plan).some((id) => byId.get(id).ingredients.some((l) => l.id === 'shrimp')), 'shrimp worked in');
+});
+
+test('foods: last week’s meals are used less', () => {
+  const lib = recipes();
+  const last = buildPlan({ people, recipes: lib, budget: 300, seed: 8 });
+  const next = buildPlan({ people, recipes: lib, budget: 300, seed: 9, prefs: { recent: ids(last) } });
+  const again = ids(next).filter((id) => ids(last).includes(id)).length;
+  const fresh = buildPlan({ people, recipes: lib, budget: 300, seed: 9 });
+  assert.ok(again <= ids(fresh).filter((id) => ids(last).includes(id)).length, `again ${again}`);
+});
+
+test('foods: a picked recipe is made even when the budget is tight', () => {
+  const plan = buildPlan({ people: [people[0]], recipes: recipes(), budget: 60, seed: 3, prefs: { recipes: ['lentil-soup', 'salmon-sweet-potato'], strict: true } });
+  assert.ok(ids(plan).includes('lentil-soup'));
+  assert.ok(ids(plan).includes('salmon-sweet-potato'));
+});
