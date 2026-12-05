@@ -64,14 +64,12 @@ export function importsToday(userId) {
   return sql.prepare('SELECT COUNT(*) AS n FROM jobs WHERE user_id = ? AND created_at > ?').get(userId, Date.now() - 864e5).n;
 }
 
-export async function startImport({ userId, url, videoBuffer, audioBuffer, creditUrl, creditAuthor, extraText }) {
+export async function startImport({ userId, url, videoBuffer, creditUrl, creditAuthor, extraText }) {
   const id = randomUUID();
-  let upload = null, audio = null;
+  let upload = null;
   if (videoBuffer) { upload = path.join(UPLOADS, `${id}.mp4`); await writeFile(upload, videoBuffer); }
-  // Recipe Ears (the Chrome extension) sends the sound it heard: nothing is downloaded, the link is only the credit.
-  if (audioBuffer) { audio = path.join(UPLOADS, `${id}.wav`); await writeFile(audio, audioBuffer); }
   sql.prepare('INSERT INTO jobs (id, user_id, status, input, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
-    .run(id, userId, 'queued', JSON.stringify({ url: url || null, extraText: extraText || null, upload, audio, creditUrl: creditUrl || null, creditAuthor: creditAuthor || null }), Date.now(), Date.now());
+    .run(id, userId, 'queued', JSON.stringify({ url: url || null, extraText: extraText || null, upload, creditUrl: creditUrl || null, creditAuthor: creditAuthor || null }), Date.now(), Date.now());
   pump();
   return { id };
 }
@@ -121,13 +119,12 @@ function pump() {
     live.set(job.id, job);
     save(job);
     running++;
-    (input.kind === 'invent' ? runInvent(job, input) : runImport(job, { url: input.url, videoPath: input.upload, audioPath: input.audio, creditUrl: input.creditUrl, creditAuthor: input.creditAuthor, extraText: input.extraText }))
+    (input.kind === 'invent' ? runInvent(job, input) : runImport(job, { url: input.url, videoPath: input.upload, creditUrl: input.creditUrl, creditAuthor: input.creditAuthor, extraText: input.extraText }))
       .catch((e) => { job.status = 'error'; job.error = e.message; })
       .finally(() => {
         save(job);
         live.delete(job.id);
         if (input.upload) rm(input.upload, { force: true }).catch(() => {});
-        if (input.audio) rm(input.audio, { force: true }).catch(() => {});
         running--;
         pump();
       });
@@ -165,15 +162,13 @@ export function watermarkHandle(ocrText = '') {
   return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] || null;
 }
 
-async function runImport(job, { url, videoPath, audioPath, creditUrl, creditAuthor, extraText }) {
+async function runImport(job, { url, videoPath, creditUrl, creditAuthor, extraText }) {
   const dir = await mkdtemp(path.join(tmpdir(), 'mealplan-tt-'));
   try {
     let info = {};
     let video = null;
 
-    if (audioPath) {
-      step(job, 'Got the sound Recipe Ears heard (nothing downloaded)');
-    } else if (url) {
+    if (url) {
       if (!isTikTokUrl(url)) throw new Error('That does not look like a TikTok link.');
       step(job, 'Downloading video and caption', 'running');
       await ytdlp(url, dir);
@@ -200,14 +195,13 @@ async function runImport(job, { url, videoPath, audioPath, creditUrl, creditAuth
       transcript = vttToText(await readFile(path.join(dir, subs[0]), 'utf8'));
       transcriptSource = 'TikTok captions';
     }
-    if (!transcript && (video || audioPath)) {
-      step(job, audioPath ? 'Transcribing the sound Recipe Ears heard' : 'Transcribing audio', 'running');
-      const r = await transcribe(video || audioPath, dir);
+    if (!transcript && video) {
+      step(job, 'Transcribing audio', 'running');
+      const r = await transcribe(video, dir);
       transcript = r.text;
       transcriptSource = r.engine;
     }
     if (transcript) step(job, `Transcript from ${transcriptSource}: ${transcript.split(/\s+/).length} words`);
-    else if (audioPath) step(job, 'No speech heard in that clip');
     else if (video) step(job, 'No speech transcript. Install faster-whisper to transcribe voiceovers (see README).');
 
     // ---- engine

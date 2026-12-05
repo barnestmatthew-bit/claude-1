@@ -1283,7 +1283,7 @@ if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWor
   else welcomeOrTour();
   // TikToks shared from the phone arrive as ?import=…
   const shared = params.get('import');
-  const job = params.get('job'); // an import Recipe Ears (the Chrome extension) already started
+  const job = params.get('job'); // an import already started (the iPhone shortcut's pickup page)
   const start = (location.hash || '').slice(1);
   history.replaceState(null, '', '/pass' + location.hash);
   const note = shortcutNote(params.get('shortcut')); // the iPhone shortcut opened the planner to explain something

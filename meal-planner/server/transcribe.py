@@ -14,7 +14,7 @@ from faster_whisper import WhisperModel
 
 
 def load(path):
-    """The 16 kHz mono 16-bit WAV ffmpeg (or Recipe Ears) makes, as float samples. Reading it here skips
+    """The 16 kHz mono 16-bit WAV ffmpeg makes, as float samples. Reading it here skips
     faster-whisper's own decoder, which breaks with newer PyAV (open() got an unexpected keyword 'metadata_errors')."""
     with wave.open(path, "rb") as w:
         if w.getframerate() != 16000 or w.getnchannels() != 1 or w.getsampwidth() != 2:

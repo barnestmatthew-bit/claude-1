@@ -1475,7 +1475,7 @@ function handleSharedLink() {
   const params = new URLSearchParams(location.search);
   if ((params.has('design') || params.has('layout') || params.has('colors')) && !params.has('import')) history.replaceState(null, '', '/' + location.hash);
   const shared = params.get('import');
-  const job = params.get('job'); // an import Recipe Ears (the Chrome extension) already started
+  const job = params.get('job'); // an import already started (the iPhone shortcut's pickup page)
   const note = shortcutNote(params.get('shortcut')); // the iPhone shortcut opened the planner to explain something
   if (location.hash === '#import' || shared !== null || job || note) showTab('import');
   if (note) {
