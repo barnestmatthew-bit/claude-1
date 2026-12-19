@@ -1,0 +1,55 @@
+{
+ "units": "metres, Blender Z-up; Maya script converts to Y-up cm",
+ "pivots": {
+  "SM_ARM1_Base": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "SM_ARM1_Turntable": [
+   0.0,
+   0.0,
+   0.161
+  ],
+  "SM_ARM1_UpperArm": [
+   0.0,
+   0.0,
+   0.828
+  ],
+  "SM_ARM1_Forearm": [
+   0.58684,
+   0.0,
+   1.93168
+  ],
+  "SM_ARM1_Wrist": [
+   1.43631,
+   0.0,
+   1.31451
+  ],
+  "SM_ARM1_FingerL": [
+   1.42352,
+   0.0,
+   1.00783
+  ],
+  "SM_ARM1_FingerR": [
+   1.5411,
+   0.0,
+   1.00783
+  ]
+ },
+ "parent": {
+  "SM_ARM1_Turntable": "SM_ARM1_Base",
+  "SM_ARM1_UpperArm": "SM_ARM1_Turntable",
+  "SM_ARM1_Forearm": "SM_ARM1_UpperArm",
+  "SM_ARM1_Wrist": "SM_ARM1_Forearm",
+  "SM_ARM1_FingerL": "SM_ARM1_Wrist",
+  "SM_ARM1_FingerR": "SM_ARM1_Wrist"
+ },
+ "budget": {
+  "LOD0": 15000,
+  "LOD1": 6000,
+  "LOD2": 2000
+ },
+ "texture": 2048,
+ "td_target": 512
+}

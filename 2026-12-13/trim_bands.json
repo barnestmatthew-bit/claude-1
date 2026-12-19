@@ -1,0 +1,76 @@
+{
+ "size": 2048,
+ "density_px_per_m": 512,
+ "bands": [
+  {
+   "key": "steel_top",
+   "label": "Brushed stainless, worktops",
+   "v_top": 1.0,
+   "v_bottom": 0.84375,
+   "height_cm": 62.5
+  },
+  {
+   "key": "steel_front",
+   "label": "Stainless, counter fronts",
+   "v_top": 0.84375,
+   "v_bottom": 0.6875,
+   "height_cm": 62.5
+  },
+  {
+   "key": "edge",
+   "label": "Rolled edge",
+   "v_top": 0.6875,
+   "v_bottom": 0.65625,
+   "height_cm": 12.5
+  },
+  {
+   "key": "rubber",
+   "label": "Rubber kick plate",
+   "v_top": 0.65625,
+   "v_bottom": 0.59375,
+   "height_cm": 25.0
+  },
+  {
+   "key": "door",
+   "label": "Painted door panel, satin ivory",
+   "v_top": 0.59375,
+   "v_bottom": 0.4375,
+   "height_cm": 62.5
+  },
+  {
+   "key": "rail",
+   "label": "Handle and rail tube",
+   "v_top": 0.4375,
+   "v_bottom": 0.40625,
+   "height_cm": 12.5
+  },
+  {
+   "key": "wood",
+   "label": "Butcher-block maple, wood fronts",
+   "v_top": 0.40625,
+   "v_bottom": 0.25,
+   "height_cm": 62.5
+  },
+  {
+   "key": "tile",
+   "label": "10 cm glazed tile, tile fronts",
+   "v_top": 0.25,
+   "v_bottom": 0.09375,
+   "height_cm": 62.5
+  },
+  {
+   "key": "grille",
+   "label": "Hood baffle filter",
+   "v_top": 0.09375,
+   "v_bottom": 0.03125,
+   "height_cm": 25.0
+  },
+  {
+   "key": "stripe",
+   "label": "Terracotta safety stripe",
+   "v_top": 0.03125,
+   "v_bottom": 0.0,
+   "height_cm": 12.5
+  }
+ ]
+}

@@ -1,0 +1,19 @@
+{
+ "date": "2026-12-13",
+ "project": "kitchen",
+ "title": "Modular kit and trim sheet",
+ "status": "approved",
+ "summary": "A 17-piece modular kit for the Line Kitchen on a 50 cm grid: counters 50 to 200 cm, a corner, door and drawer cabinets, backsplash, shelves, wire rack, hood, walls (plain and pass-through) and floor tiles. Built by script in Blender and UV-mapped to one 2048 trim sheet whose bands match the parts they cover, so a counter front swaps from stainless to tile to wood by moving one band. Walls and floors use tiling textures. Placeholder trim art; the Substance Designer graph replaces it with the same layout.",
+ "tools": [
+  "Blender 5.3",
+  "Python",
+  "Substance Designer (hand-off)",
+  "Unreal Engine 5 (hand-off)"
+ ],
+ "review": {
+  "image": "review.jpg",
+  "ask": "Any kit piece missing? And which counter fronts: stainless, tile or wood?"
+ },
+ "final": {},
+ "decision": "Atlas, Dec 17: No pieces added; stainless counter fronts."
+}

@@ -1,0 +1,19 @@
+{
+ "date": "2026-12-10",
+ "project": "arm1",
+ "title": "ARM-1 textured in Substance Painter, presented in Unreal",
+ "status": "approved",
+ "summary": "Texture prep for ARM-1: low and high meshes for baking, a 2048 material ID map, a test normal bake and a six-row colour plan in the design bible palette, previewed in Blender at three wear levels before the Substance Painter and Unreal session.",
+ "tools": [
+  "Blender 5.3",
+  "Python",
+  "Substance Painter (hand-off)",
+  "Unreal Engine 5 (hand-off)"
+ ],
+ "review": {
+  "image": "review.jpg",
+  "ask": "OK the colour plan? And how much wear: A factory new, B lightly used or C worn?"
+ },
+ "final": {},
+ "decision": "Atlas, Dec 17: Colour plan as shown, lightly used wear (B)."
+}

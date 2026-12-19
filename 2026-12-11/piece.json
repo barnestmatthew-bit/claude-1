@@ -1,0 +1,18 @@
+{
+ "date": "2026-12-11",
+ "project": "kitchen",
+ "title": "The Line Kitchen: reference, plan and blockout",
+ "status": "approved",
+ "summary": "A 10 by 7 m commercial kitchen planned from published design guidelines: a straight hot line under one hood, a 1.4 m aisle, a pass with a 0.4 m pass-through shelf, and ARM-1 working the fryer inside a light-curtain cell. Greybox built in Blender with three camera setups, exported as FBX for the Unreal blockout.",
+ "tools": [
+  "Blender 5.3",
+  "Python",
+  "Unreal Engine 5 (next: blockout)"
+ ],
+ "review": {
+  "image": "review.jpg",
+  "ask": "Which camera is the hero shot: A through the pass, B ARM-1 at the fryer, or C across the kitchen? And which mood: warm morning service, late-night clean-up, or polished showroom?"
+ },
+ "final": {},
+ "decision": "Atlas, Dec 17: Hero camera B, ARM-1 at the fryer; warm morning service."
+}

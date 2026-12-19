@@ -1,0 +1,19 @@
+{
+ "date": "2026-12-12",
+ "project": "kitchen",
+ "title": "UE5 blockout and first light",
+ "status": "approved",
+ "summary": "Three lighting mood targets for the Line Kitchen rendered in Cycles (warm morning service, late-night clean-up, polished showroom), saved as light specs, plus the Unreal hand-off: greybox and ARM-1 FBX, an editor Python script that builds the level with the three cameras and Lumen lighting, studio folder naming and Git LFS setup.",
+ "tools": [
+  "Blender 5.3",
+  "Python",
+  "Unreal Engine 5 (hand-off, Lumen)",
+  "Git LFS"
+ ],
+ "review": {
+  "image": "review.jpg",
+  "ask": "Which mood should the kitchen take: warm morning service, late-night clean-up or polished showroom? The Unreal session (about 2 hours) waits on a machine that runs Unreal."
+ },
+ "final": {},
+ "decision": "Atlas, Dec 17: Warm morning service."
+}

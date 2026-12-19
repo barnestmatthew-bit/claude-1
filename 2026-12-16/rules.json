@@ -1,0 +1,145 @@
+{
+ "pcg_graph": "PCG_ShelfDressing",
+ "steps": [
+  [
+   "Shelf surfaces",
+   "Get the top face of every shelf tier tagged Dressable"
+  ],
+  [
+   "Surface sampler",
+   "points every 8 cm, 3 cm in from each edge and clear of the posts"
+  ],
+  [
+   "Shelf type",
+   "read the rack's tag: dry goods, cans or smallwares, which picks the prop list and weights"
+  ],
+  [
+   "Group into rows",
+   "runs of 2 to 5 of the same prop, the way cooks stock a shelf"
+  ],
+  [
+   "Density",
+   "keep 80% of rows when tidy and every row when busy; an empty row leaves one prop's width"
+  ],
+  [
+   "Jitter",
+   "turn up to 3 degrees and shift 0.5 cm when tidy; 18 degrees and 3 cm when busy"
+  ],
+  [
+   "Stack",
+   "busy only: half the low props get a second layer"
+  ],
+  [
+   "Fit checks",
+   "drop a prop that hits a neighbour or is taller than the gap to the tier above"
+  ],
+  [
+   "Spawn",
+   "static mesh spawner with per-prop weights, one instanced mesh per prop"
+  ]
+ ],
+ "props": {
+  "dry goods": [
+   [
+    "flour sack",
+    3
+   ],
+   [
+    "rice bag",
+    2
+   ],
+   [
+    "cereal box",
+    2
+   ],
+   [
+    "deli tub",
+    2
+   ]
+  ],
+  "cans": [
+   [
+    "#10 can",
+    4
+   ],
+   [
+    "sauce jar",
+    2
+   ],
+   [
+    "oil tin",
+    2
+   ]
+  ],
+  "smallwares": [
+   [
+    "hotel pan stack",
+    3
+   ],
+   [
+    "mixing bowl",
+    2
+   ],
+   [
+    "squeeze bottles",
+    2
+   ],
+   [
+    "sheet tray",
+    1
+   ]
+  ]
+ },
+ "moods": {
+  "tidy": {
+   "density": 0.8,
+   "rot_deg": 3,
+   "shift_cm": 0.5,
+   "stack": 0.0
+  },
+  "busy": {
+   "density": 1.0,
+   "rot_deg": 18,
+   "shift_cm": 3,
+   "stack": 0.5
+  }
+ },
+ "hda": {
+  "name": "atlas::wire_rack::1.0",
+  "parameters": [
+   [
+    "Width",
+    "60 to 183 cm, snaps to 15 cm"
+   ],
+   [
+    "Depth",
+    "35, 45, 53 or 61 cm"
+   ],
+   [
+    "Height",
+    "86 to 213 cm"
+   ],
+   [
+    "Tiers",
+    "2 to 6, evenly spaced or set by hand"
+   ],
+   [
+    "Wire spacing",
+    "2.5 cm"
+   ],
+   [
+    "Post diameter",
+    "2.5 cm, with a groove every 2.5 cm"
+   ],
+   [
+    "Casters",
+    "on or off"
+   ],
+   [
+    "Finish",
+    "chrome, black epoxy or green epoxy"
+   ]
+  ],
+  "outputs": "one mesh, a Dressable tag on each tier's top face, LOD1 that turns wires into a textured card"
+ }
+}

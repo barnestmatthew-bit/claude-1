@@ -1,0 +1,19 @@
+{
+ "date": "2026-12-15",
+ "project": "kitchen",
+ "title": "Hero props: range and hood",
+ "status": "approved",
+ "summary": "The Line Kitchen's two hero props, a 6-burner range and a 2 m canopy hood, modeled by script in Blender twice: a bevelled high-poly bake source with every grate finger, knob skirt, foot and baffle slat as geometry, and a game mesh 22 times lighter (1,120 and 276 triangles) that gets that detail back from a normal bake. The bake and Substance Painter texturing replace this render when a machine is ready.",
+ "tools": [
+  "Blender 5.3",
+  "Python",
+  "Substance Painter (hand-off)",
+  "Unreal Engine 5 (hand-off)"
+ ],
+ "review": {
+  "image": "review.jpg",
+  "ask": "Any shape changes before baking?"
+ },
+ "final": {},
+ "decision": "Atlas, Dec 17: No shape changes; bake as is."
+}

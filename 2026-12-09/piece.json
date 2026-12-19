@@ -1,0 +1,19 @@
+{
+ "date": "2026-12-09",
+ "project": "arm1",
+ "title": "ARM-1 game-ready in Maya: topology, UVs, LODs",
+ "status": "approved",
+ "summary": "ARM-1 split into seven animatable segments with pivots on each joint, three levels of detail (12,552, 5,814 and 1,934 triangles) and one 2048 UV atlas at an even 443 px/m, exported as FBX with a Maya script that checks budgets, texel density and pivots.",
+ "tools": [
+  "Blender 5.3",
+  "Python",
+  "Maya (hand-off)",
+  "Maya Python"
+ ],
+ "review": {
+  "image": "review.jpg",
+  "ask": "Are these budgets right for PC and console (15,000 / 6,000 / 2,000 triangles, one 2K texture at 443 px/m), or should they be tighter?"
+ },
+ "final": {},
+ "decision": "Atlas, Dec 17: Budgets as they are: 15k / 6k / 2k triangles, one 2K map."
+}

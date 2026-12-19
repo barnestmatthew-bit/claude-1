@@ -1,0 +1,9 @@
+# Copy to .gitignore in the Unreal project root.
+Binaries/
+DerivedDataCache/
+Intermediate/
+Saved/
+.vs/
+*.sln
+*.VC.db
+.DS_Store

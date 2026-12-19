@@ -1,0 +1,19 @@
+{
+ "date": "2026-12-16",
+ "project": "kitchen",
+ "title": "Procedural set dressing: PCG rules and a rack tool",
+ "status": "approved",
+ "summary": "Rules-driven shelf dressing for the Line Kitchen. A Blender stand-in for an Unreal PCG graph samples each wire-rack tier, picks props by the rack's type (dry goods, cans, smallwares), lays them in rows and keeps or jitters them by mood, so the same racks and seed give a tidy restaurant (134 props) or a busy one (170). A parametric wire rack with width, depth, height, tiers, finish and casters stands in for the Houdini HDA. The Unreal graph and the HDA replace the stand-ins when a machine is ready.",
+ "tools": [
+  "Blender 5.3",
+  "Python",
+  "Unreal PCG (hand-off)",
+  "Houdini Apprentice (hand-off)"
+ ],
+ "review": {
+  "image": "review.jpg",
+  "ask": "Tidy restaurant or busy service? I lean busy."
+ },
+ "final": {},
+ "decision": "Atlas, Dec 17: Busy service."
+}

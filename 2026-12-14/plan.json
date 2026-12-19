@@ -1,0 +1,25 @@
+{
+ "master": "M_Kitchen_Master",
+ "texel_density": "512 px per metre, 2048 tiles every 4 m (matches the Dec 13 trim sheet)",
+ "parameters": [
+  ["Switch", "IsMetal", "on for steel, off for the rest"],
+  ["Switch", "UseWorldAlignedUVs", "walls and floors tile in world space, no seams"],
+  ["Switch", "UseWearMask", "edge wear from a baked curvature mask"],
+  ["Scalar", "Wear", "0 to 1, chips, scratches, worn edges"],
+  ["Scalar", "Grime", "0 to 1, dirt that collects low"],
+  ["Scalar", "GrimeHeight", "cm above the floor the grime fades out, 40"],
+  ["Scalar", "TileScale", "repeats per metre"],
+  ["Scalar", "RoughnessScale", "multiplies the roughness map"],
+  ["Scalar", "NormalStrength", "0 to 2"],
+  ["Colour", "BaseTint", "multiplies base colour, for one-off variants"],
+  ["Colour", "WearColour", "what shows under a chip"],
+  ["Colour", "GrimeColour", "warm grey-brown kitchen grime"],
+  ["Texture", "BaseColor, Normal, ORM, Height", "ORM packs AO, roughness, metal"]
+ ],
+ "instances": {
+  "tile": ["MI_Tile_Glazed", "Tile Generator, bevel, grout as height, glaze roughness 0.08 with faint ripples"],
+  "steel": ["MI_Steel_Brushed", "directional noise for the brush, fine scratches, roughness 0.25 to 0.45"],
+  "wood": ["MI_Wood_ButcherBlock", "wood fibres warped along 4 cm strips, glue lines, oiled roughness 0.45"],
+  "concrete": ["MI_Concrete_Sealed", "clouds plus spots and pores, sealer keeps roughness near 0.35"]
+ }
+}

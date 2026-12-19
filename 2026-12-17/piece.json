@@ -1,0 +1,19 @@
+{
+ "date": "2026-12-17",
+ "project": "kitchen",
+ "title": "Lighting and mood: colour script",
+ "status": "approved",
+ "summary": "A colour script for the Line Kitchen: the three light rigs from Dec 12 (warm morning service, late-night clean-up, polished showroom) rendered from all three cameras, now with the Dec 15 range in place. Each frame carries its five main colours and a four-step value study, so the Unreal Lumen pass can be matched value first, then colour. The 3-up Unreal comparison replaces this when a machine is ready.",
+ "tools": [
+  "Blender 5.3",
+  "Python",
+  "Pillow",
+  "Unreal Engine 5 Lumen (hand-off)"
+ ],
+ "review": {
+  "image": "review.jpg",
+  "ask": "Which mood is the hero? I lean warm morning service, the same pick as Dec 12."
+ },
+ "final": {},
+ "decision": "Atlas, Dec 17: Warm morning service leads."
+}

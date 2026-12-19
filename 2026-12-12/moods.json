@@ -1,0 +1,289 @@
+{
+ "camera": "C",
+ "moods": {
+  "morning": {
+   "label": "Warm morning service",
+   "exposure": -0.6,
+   "world": [
+    [
+     1.0,
+     0.86,
+     0.7,
+     1
+    ],
+    0.35
+   ],
+   "heat_lamps": 4.0,
+   "gloss": 0.0,
+   "notes": "Low warm light from the dining side, long soft shadows, heat lamps glowing over the pass.",
+   "lights": [
+    {
+     "name": "Sun low",
+     "loc": [
+      4.5,
+      -3.0,
+      3.0
+     ],
+     "size": [
+      0.03,
+      0
+     ],
+     "watts": 8.0,
+     "colour": [
+      1.0,
+      0.7,
+      0.45
+     ],
+     "rot_deg": [
+      72,
+      0,
+      -18
+     ]
+    },
+    {
+     "name": "Dining windows",
+     "loc": [
+      4.5,
+      -1.2,
+      2.0
+     ],
+     "size": [
+      9.0,
+      1.6
+     ],
+     "watts": 380,
+     "colour": [
+      1.0,
+      0.82,
+      0.62
+     ],
+     "rot_deg": [
+      70,
+      0,
+      0
+     ]
+    },
+    {
+     "name": "Ceiling panel",
+     "loc": [
+      5.0,
+      3.5,
+      3.12
+     ],
+     "size": [
+      8.0,
+      5.5
+     ],
+     "watts": 150,
+     "colour": [
+      1.0,
+      0.92,
+      0.82
+     ],
+     "rot_deg": [
+      0,
+      0,
+      0
+     ]
+    },
+    {
+     "name": "Hood lights",
+     "loc": [
+      4.2,
+      6.3,
+      2.0
+     ],
+     "size": [
+      6.3,
+      0.8
+     ],
+     "watts": 160,
+     "colour": [
+      1.0,
+      0.88,
+      0.72
+     ],
+     "rot_deg": [
+      0,
+      0,
+      0
+     ]
+    }
+   ]
+  },
+  "night": {
+   "label": "Late-night clean-up",
+   "exposure": -0.9,
+   "world": [
+    [
+     0.35,
+     0.45,
+     0.7,
+     1
+    ],
+    0.015
+   ],
+   "heat_lamps": 0.0,
+   "gloss": 0.5,
+   "notes": "Cool overhead strip over the line, everything else falling to dark, heat lamps off, the floor still wet.",
+   "lights": [
+    {
+     "name": "Line strip",
+     "loc": [
+      4.2,
+      5.4,
+      3.1
+     ],
+     "size": [
+      5.0,
+      0.2
+     ],
+     "watts": 140,
+     "colour": [
+      0.78,
+      0.88,
+      1.0
+     ],
+     "rot_deg": [
+      0,
+      0,
+      0
+     ]
+    },
+    {
+     "name": "Hood lights",
+     "loc": [
+      2.6,
+      6.4,
+      2.0
+     ],
+     "size": [
+      1.6,
+      0.6
+     ],
+     "watts": 45,
+     "colour": [
+      0.85,
+      0.9,
+      1.0
+     ],
+     "rot_deg": [
+      0,
+      0,
+      0
+     ]
+    },
+    {
+     "name": "Walk-in spill",
+     "loc": [
+      8.4,
+      5.6,
+      1.4
+     ],
+     "size": [
+      0.6,
+      1.6
+     ],
+     "watts": 60,
+     "colour": [
+      0.7,
+      0.85,
+      1.0
+     ],
+     "rot_deg": [
+      0,
+      90,
+      0
+     ]
+    }
+   ]
+  },
+  "showroom": {
+   "label": "Polished showroom",
+   "exposure": -0.5,
+   "world": [
+    [
+     0.96,
+     0.96,
+     0.95,
+     1
+    ],
+    0.6
+   ],
+   "heat_lamps": 1.5,
+   "gloss": 1.0,
+   "notes": "Even, clean, neutral light like a trade-show booth; satin steel and a polished floor.",
+   "lights": [
+    {
+     "name": "Ceiling panel",
+     "loc": [
+      5.0,
+      3.5,
+      3.12
+     ],
+     "size": [
+      8.0,
+      5.5
+     ],
+     "watts": 1300,
+     "colour": [
+      1.0,
+      0.98,
+      0.95
+     ],
+     "rot_deg": [
+      0,
+      0,
+      0
+     ]
+    },
+    {
+     "name": "Front fill",
+     "loc": [
+      4.5,
+      -0.8,
+      2.6
+     ],
+     "size": [
+      8.0,
+      1.0
+     ],
+     "watts": 900,
+     "colour": [
+      1.0,
+      0.97,
+      0.94
+     ],
+     "rot_deg": [
+      55,
+      0,
+      0
+     ]
+    },
+    {
+     "name": "Hood lights",
+     "loc": [
+      4.2,
+      6.3,
+      2.0
+     ],
+     "size": [
+      6.3,
+      0.8
+     ],
+     "watts": 260,
+     "colour": [
+      1.0,
+      0.97,
+      0.92
+     ],
+     "rot_deg": [
+      0,
+      0,
+      0
+     ]
+    }
+   ]
+  }
+ }
+}

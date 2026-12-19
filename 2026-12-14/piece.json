@@ -1,0 +1,19 @@
+{
+ "date": "2026-12-14",
+ "project": "kitchen",
+ "title": "Tileable materials and a master material",
+ "status": "approved",
+ "summary": "Material plan for the Line Kitchen: glazed tile, brushed steel, butcher block and sealed concrete, previewed in Blender clean and worn with the same two controls (Wear and Grime) that the Unreal master material will expose. Each has colour and roughness targets for its Substance Designer graph, and the sheet lists every master material parameter. The Designer graphs and Unreal material balls replace these previews when a machine is ready.",
+ "tools": [
+  "Blender 5.3",
+  "Python",
+  "Substance Designer (hand-off)",
+  "Unreal Engine 5 (hand-off)"
+ ],
+ "review": {
+  "image": "review.jpg",
+  "ask": "Which material is the hero? I'd lead with brushed steel."
+ },
+ "final": {},
+ "decision": "Atlas, Dec 17: Brushed steel leads."
+}
