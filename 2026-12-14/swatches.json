@@ -1,0 +1,72 @@
+{
+ "tile": {
+  "label": "Glazed tile",
+  "base": [
+   0.86,
+   0.83,
+   0.77
+  ],
+  "grout": [
+   0.55,
+   0.52,
+   0.48
+  ],
+  "rough": 0.08,
+  "metal": 0.0,
+  "worn": [
+   0.33,
+   0.3,
+   0.26
+  ]
+ },
+ "steel": {
+  "label": "Brushed steel",
+  "base": [
+   0.62,
+   0.62,
+   0.6
+  ],
+  "rough": 0.32,
+  "metal": 1.0,
+  "worn": [
+   0.3,
+   0.29,
+   0.27
+  ]
+ },
+ "wood": {
+  "label": "Butcher block",
+  "base": [
+   0.55,
+   0.33,
+   0.17
+  ],
+  "light": [
+   0.78,
+   0.55,
+   0.32
+  ],
+  "rough": 0.45,
+  "metal": 0.0,
+  "worn": [
+   0.4,
+   0.25,
+   0.12
+  ]
+ },
+ "concrete": {
+  "label": "Sealed concrete",
+  "base": [
+   0.42,
+   0.4,
+   0.37
+  ],
+  "rough": 0.35,
+  "metal": 0.0,
+  "worn": [
+   0.22,
+   0.2,
+   0.18
+  ]
+ }
+}
