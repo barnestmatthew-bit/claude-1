@@ -5,7 +5,7 @@ A cute, fully 3D-printed vertical dock for a **MacBook Pro 14" (M5, 2025)** with
 itself in. The monitor, keyboard, mouse and power stay plugged into the hub.
 
 ![Dock with laptop](renders/assembly.png)
-![Back: hub ports and heart-vent lid](renders/back.png)
+![Back: hub ports and vented lid](renders/back.png)
 
 > **Status: draft.** The hub and plug sizes are estimates from a photo. Fill in
 > [MEASUREMENTS.md](MEASUREMENTS.md) and print the test coupon before the full body.
@@ -19,7 +19,7 @@ itself in. The monitor, keyboard, mouse and power stay plugged into the hub.
   small **carrier** you can swap: if the plug is a fraction of a millimetre off,
   reprint the 10-minute carrier with `adj_x` / `adj_y`, not the 12-hour body.
 - The hub lies in a slot along the back with its USB ports facing out. A
-  **heart-vent lid** clicks on top. The HDMI plug sits in a pocket at the hub's
+  **vented lid** clicks on top. The HDMI plug sits in a pocket at the hub's
   end, and its cable comes out the back.
 - The hub's cable goes down a hole into a hidden **cable cave** under the cradle
   and comes up into the carrier. A **bottom plate** clicks over the cave and props
@@ -38,7 +38,7 @@ port, which passes up to about 90 W through to the laptop.
 | `stl/carrier.stl` | as exported (upright) | PETG if you have it (tougher). 100% infill. |
 | `stl/wedge.stl` | as exported (on its side) | Tiny. |
 | `stl/body.stl` | as exported (upright) | 246 × 110 × 82 mm. No supports. |
-| `stl/lid.stl` | as exported (top face down) | Hearts print through cleanly. |
+| `stl/lid.stl` | as exported (top face down) | Vent slots print through cleanly. |
 | `stl/plate.stl` | as exported (flat) | |
 
 Suggested settings: 0.2 mm layers, 3 walls, 15% gyroid infill, PLA or PETG. Try a

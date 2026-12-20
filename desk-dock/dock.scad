@@ -17,7 +17,7 @@
 //    assembly  preview (laptop and hub ghosts)
 //    coupon    SHORT TEST PRINT of the plug end: print this FIRST
 //    body      cloud base + cradle (one piece)
-//    lid       covers the hub slot (cute heart vents)
+//    lid       covers the hub slot (cooling slots)
 //    carrier   holds the USB-C plug in the cradle floor
 //    wedge     clamps the cable inside the carrier
 //    plate     bottom cover under the cable cave, holds the carrier up
@@ -106,12 +106,10 @@ base_h = 40;
 // name embossed on the front of the cloud ("" for none)
 name_text = "";
 name_font = "Liberation Sans:style=Bold";
-// heart on the front of the cradle
-heart = true;
 // show the laptop ghost in the preview
 show_laptop = true;
-// heart vents in the hub lid
-lid_hearts = true;
+// cooling slots in the hub lid
+lid_vents = true;
 
 /* [Hidden] */
 $fn = 64;
@@ -195,14 +193,6 @@ module peaked(c, z0 = -1) {
     hull() {
         translate([x0, y0, z0]) cube([x1 - x0, w, wh - z0]);
         translate([x0, y0 + w / 2 - eps, wh + w / 2 - eps]) cube([x1 - x0, 2 * eps, eps]);
-    }
-}
-
-module heart2d(s = 10) {
-    rotate(45) {
-        square(s, center = true);
-        translate([0, s / 2]) circle(d = s);
-        translate([s / 2, 0]) circle(d = s);
     }
 }
 
@@ -321,10 +311,6 @@ module body() {
 
         // grooves for the bottom plate's snap hooks
         for (s = plate_snap_sites()) plate_groove(s);
-
-        if (heart)
-            translate([0, -cr_y + 1, floor_z + wall_h * 0.48])
-                rotate([90, 0, 0]) linear_extrude(2) heart2d(9);
     }
 }
 
@@ -344,10 +330,10 @@ module lid() {
             translate([0, 0, lid_z]) linear_extrude(lid_t) lid2d(0);
             cloud_solid();
         }
-        if (lid_hearts)
-            for (i = [0 : 4])
-                translate([hub_x0 + 14 + i * (hub_l - 28) / 4, (tr_y0 + back_y) / 2, lid_z - 1])
-                    linear_extrude(lid_t + 2) heart2d(6);
+        if (lid_vents)
+            for (i = [0 : 6])
+                translate([hub_x0 + 12 + i * (hub_l - 24) / 6, (tr_y0 + back_y) / 2, lid_z - 1])
+                    linear_extrude(lid_t + 2) hull() for (y = [-8, 8]) translate([0, y]) circle(d = 3.5);
         // finger notch at the back to lift it off
         translate([(tr_x0 + gar_x1) / 2, back_y + 1, base_h]) rotate([0, 90, 0])
             cylinder(r = 3, h = 20, center = true);
