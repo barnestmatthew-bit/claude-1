@@ -3,7 +3,20 @@
 A beautiful printed shell for the MK270's mouse (an M185 inside), reusing all of its electronics.
 Everything follows **[DESIGN_BIBLE.md](DESIGN_BIBLE.md)**: beauty first, comfort close behind, and mechanics fitted last.
 
-## Status: form studies, pick one
+## Status: round 2, rule-breaking concepts (pick one)
+
+Round 1 (below) was rejected: three variations of the same smooth hump. Each round-2 concept breaks a different rule
+(`forms/wild.py`):
+
+| | Concept | Rule it breaks |
+|---|---|---|
+| ![](forms/renders/r2_ribbon.png) | **Ribbon**: one bent cream sheet resting on a clay body, curling down at the back to frame a see-through eye | solid body; the back is a loop, not a hump |
+| ![](forms/renders/r2_cairn.png) | **Cairn**: balanced stones (clay base, cream palm stone, two blush finger stones) | one-piece shell |
+| ![](forms/renders/r2_strata.png) | **Strata**: terraced contour layers fading clay to cream, coloured by print height | smooth surface; colour follows the printer |
+| ![](forms/renders/r2_cushion.png) | **Cushion**: a little piped pillow | hard-product language |
+| ![](forms/renders/r2_pierced.png) | **Pierced stone**: tunnel through the rear (weakest; reads as a bite) | closed form |
+
+## Round 1 (rejected)
 
 ![compare](forms/renders/compare.png)
 
