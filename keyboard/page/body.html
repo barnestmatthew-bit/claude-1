@@ -1,0 +1,72 @@
+<main>
+  <header class="band top">
+    <div class="a-label">Cloud Keys · MK270 conversion</div>
+    <h1>Three ways to rebuild her keyboard</h1>
+    <p class="lede">All three keep the MK270's controller, wireless receiver and battery
+      contacts, so nothing needs reprogramming. Everything else is 3D printed, except the
+      switches and a little wire.</p>
+    <div class="a-seg" id="seg" role="group" aria-label="Option">
+      <button id="b-full" data-k="full" aria-pressed="false">A · Full size</button>
+      <button id="b-65" data-k="65" aria-pressed="true">B · 65%</button>
+      <button id="b-glow" data-k="glow" aria-pressed="false">C · 65% + glow</button>
+    </div>
+  </header>
+
+  <section class="band stage">
+    <figure class="shot a-card">
+      <img id="pic" src="B-65.png" alt="65% keyboard render">
+      <figcaption id="cap"></figcaption>
+    </figure>
+    <aside class="facts">
+      <div class="a-label">Keys</div>
+      <div class="a-hero" id="keys">68</div>
+      <p id="what" class="what"></p>
+      <div class="tiles">
+        <div class="a-card a-stat"><span class="a-label">Switches to buy</span><span class="a-stat__value" id="sw"></span></div>
+        <div class="a-card a-stat"><span class="a-label">Parts, about</span><span class="a-stat__value" id="cost"></span></div>
+        <div class="a-card a-stat"><span class="a-label">Case</span><span class="a-stat__value small" id="size"></span></div>
+        <div class="a-card a-stat"><span class="a-label">Print files</span><span class="a-stat__value" id="files"></span></div>
+      </div>
+      <p class="gives"><b>Gives up:</b> <span id="gives"></span></p>
+    </aside>
+  </section>
+
+  <section class="band">
+    <h2>Side by side</h2>
+    <div id="bars" class="bars"></div>
+    <p class="note">Costs are rough guides for budget switch packs, wire and (for C) a
+      USB LED strip. Filament isn't included.</p>
+  </section>
+
+  <section class="band split">
+    <div class="a-card">
+      <h2>Printed on the P1S</h2>
+      <ul>
+        <li>Case with the switch plate built in, in two halves joined along the gaps between keys</li>
+        <li>Bottom cover in two halves. Its seam is offset from the case seam, so it locks the case together</li>
+        <li>Rounded keycaps with legends cut into the tops, laid out ready on print plates</li>
+        <li>Stabiliser sliders and wire clips (the parts that keep long keys like the spacebar level)</li>
+        <li>Rear feet, battery cradle, controller holder</li>
+        <li>For C: a translucent PETG glow ring</li>
+      </ul>
+    </div>
+    <div class="a-card">
+      <h2>Reused or bought</h2>
+      <ul>
+        <li><b>From the MK270:</b> controller board, USB receiver (stays in the dock's hub), battery contacts and 2× AAA</li>
+        <li><b>Buy:</b> MX-style switches, 1.2 mm steel wire, thin hook-up wire</li>
+        <li><b>For C:</b> a 5 V USB LED strip, 5 mm wide, plugged into a spare port on the dock's hub</li>
+        <li><b>Borrow if needed:</b> a soldering iron and a multimeter</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="band">
+    <h2>Before printing the whole thing</h2>
+    <ol class="steps">
+      <li>Open the MK270 and send photos of the controller board and each membrane layer, so I can map which contacts belong to each key.</li>
+      <li>Check the board's contact pads are gold (solderable), not black carbon.</li>
+      <li>Print one case half and four keycaps. Check the switches click in firmly and the caps fit snugly.</li>
+    </ol>
+  </section>
+</main>
