@@ -1,0 +1,303 @@
+{
+ "$about": "Base tokens for the Atlas design system. Everything except colour lives here. Colour lives in ../palettes/*.json so palettes can be swapped without touching anything else.",
+ "font": {
+  "display": "'Fraunces', 'Iowan Old Style', Georgia, serif",
+  "sans": "'Inter Tight', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif",
+  "mono": "'IBM Plex Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace",
+  "dot": "'Doto', 'IBM Plex Mono', ui-monospace, monospace",
+  "googleFontsUrl": "https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600&family=Inter+Tight:wght@300;400;500;600;800&family=IBM+Plex+Mono:wght@400;500&family=Doto:wght@500;700&display=swap"
+ },
+ "type": {
+  "$about": "size / line-height / weight / tracking. Mobile-first; scale up 1.15x above 900px for display sizes only.",
+  "hero": {
+   "size": 72,
+   "line": 0.92,
+   "weight": 300,
+   "tracking": "-0.04em",
+   "family": "sans",
+   "use": "The one big number on a screen (time, temperature, total)."
+  },
+  "poster": {
+   "size": 64,
+   "line": 0.9,
+   "weight": 800,
+   "tracking": "-0.04em",
+   "family": "sans",
+   "use": "Giant word laid over a photo, allowed to bleed off the card."
+  },
+  "display": {
+   "size": 40,
+   "line": 1.0,
+   "weight": 400,
+   "tracking": "-0.02em",
+   "family": "display",
+   "use": "Editorial headline (serif) on calm, light screens."
+  },
+  "title1": {
+   "size": 28,
+   "line": 1.1,
+   "weight": 600,
+   "tracking": "-0.02em",
+   "family": "sans"
+  },
+  "title2": {
+   "size": 22,
+   "line": 1.15,
+   "weight": 600,
+   "tracking": "-0.01em",
+   "family": "sans"
+  },
+  "title3": {
+   "size": 17,
+   "line": 1.25,
+   "weight": 600,
+   "tracking": "-0.005em",
+   "family": "sans"
+  },
+  "stat": {
+   "size": 32,
+   "line": 1.0,
+   "weight": 400,
+   "tracking": "-0.03em",
+   "family": "sans",
+   "use": "Numbers inside stat tiles. Always tabular-nums."
+  },
+  "body": {
+   "size": 16,
+   "line": 1.45,
+   "weight": 400,
+   "tracking": "0",
+   "family": "sans"
+  },
+  "bodySm": {
+   "size": 14,
+   "line": 1.4,
+   "weight": 400,
+   "tracking": "0",
+   "family": "sans"
+  },
+  "caption": {
+   "size": 12,
+   "line": 1.3,
+   "weight": 500,
+   "tracking": "0",
+   "family": "sans"
+  },
+  "label": {
+   "size": 11,
+   "line": 1.2,
+   "weight": 500,
+   "tracking": "0.14em",
+   "family": "mono",
+   "case": "upper",
+   "use": "Instrument-panel labels above values. Never for sentences."
+  },
+  "unit": {
+   "size": "0.42em",
+   "line": 1,
+   "weight": 400,
+   "tracking": "0",
+   "family": "sans",
+   "use": "pm, %, kcal, \u00b0: set beside a number at ~40% its size in textMuted."
+  }
+ },
+ "space": {
+  "0": 0,
+  "1": 4,
+  "2": 8,
+  "3": 12,
+  "4": 16,
+  "5": 20,
+  "6": 24,
+  "8": 32,
+  "10": 40,
+  "14": 56,
+  "18": 72
+ },
+ "radius": {
+  "xs": 8,
+  "sm": 12,
+  "md": 18,
+  "lg": 24,
+  "xl": 32,
+  "device": 44,
+  "pill": 999
+ },
+ "size": {
+  "tap": 44,
+  "iconButton": 44,
+  "tabBar": 64,
+  "chip": 36,
+  "button": 52
+ },
+ "elevation": {
+  "$about": "Light palettes use soft, long, warm shadows. Dark palettes use no drop shadow: a 1px top highlight plus a faint vertical gradient instead.",
+  "light": {
+   "1": "0 1px 2px rgba(40,30,20,.06), 0 4px 12px rgba(40,30,20,.05)",
+   "2": "0 2px 6px rgba(40,30,20,.06), 0 14px 32px rgba(40,30,20,.08)",
+   "3": "0 6px 16px rgba(40,30,20,.08), 0 28px 64px rgba(40,30,20,.14)"
+  },
+  "dark": {
+   "1": "inset 0 1px 0 rgba(255,255,255,.06)",
+   "2": "inset 0 1px 0 rgba(255,255,255,.08), 0 12px 32px rgba(0,0,0,.35)",
+   "3": "inset 0 1px 0 rgba(255,255,255,.10), 0 24px 60px rgba(0,0,0,.5)"
+  }
+ },
+ "motion": {
+  "ease": "cubic-bezier(.2,.8,.2,1)",
+  "easeSpring": "cubic-bezier(.34,1.56,.64,1)",
+  "fast": 120,
+  "base": 220,
+  "slow": 360,
+  "reveal": 600,
+  "breathe": 8000
+ },
+ "grain": {
+  "opacity": 0.08,
+  "baseFrequency": 0.85,
+  "use": "Over every gradient or glow. Never over plain flat surfaces or text blocks."
+ },
+ "layout": {
+  "screenPad": 20,
+  "gap": 12,
+  "maxContent": 1240,
+  "phoneWidth": 390
+ },
+ "depth": {
+  "$about": "Section 13.3. Five levels; z is scene units where 1 = card height. CSS uses perspective and tilt for hover and hero scenes only.",
+  "perspective": 1200,
+  "tiltMax": 6,
+  "z": {
+   "0": 0,
+   "1": 0.02,
+   "2": 0.08,
+   "3": 0.25,
+   "4": 0.5
+  },
+  "lift": {
+   "0": 0,
+   "1": 2,
+   "2": 8,
+   "3": 24,
+   "4": 48
+  }
+ },
+ "light": {
+  "$about": "Section 13.4. One soft key light from the top-left. Shadows fall down and slightly right.",
+  "angle": 135,
+  "elevation": 45,
+  "shadowX": 0.25,
+  "shadowY": 1,
+  "key": {
+   "strength": 1.0,
+   "tintToGlow": 0.1,
+   "position": [
+    -3,
+    4,
+    3
+   ],
+   "size": 4
+  },
+  "fill": {
+   "strength": 0.3,
+   "position": [
+    4,
+    1,
+    2
+   ]
+  },
+  "rim": {
+   "strengthDark": 0.6,
+   "strengthLight": 0.25,
+   "position": [
+    2,
+    3,
+    -3
+   ]
+  },
+  "environment": {
+   "strength": 0.3
+  },
+  "toneMapping": "AgX",
+  "bloomThreshold": 1.0
+ },
+ "materials": {
+  "$about": "Section 13.5. PBR values for Blender Principled BSDF and three.js MeshPhysicalMaterial. 'from' names the palette role for the base colour.",
+  "clay": {
+   "from": "surface",
+   "roughness": 0.65,
+   "metalness": 0,
+   "specular": 0.3,
+   "subsurface": 0.05
+  },
+  "softPlastic": {
+   "from": "surface",
+   "roughness": 0.45,
+   "metalness": 0,
+   "clearcoat": 0.2,
+   "clearcoatRoughness": 0.4
+  },
+  "frostedGlass": {
+   "from": "surface",
+   "roughness": 0.4,
+   "metalness": 0,
+   "transmission": 1,
+   "ior": 1.45,
+   "thickness": 0.5
+  },
+  "glossOrb": {
+   "from": "accent",
+   "roughness": 0.15,
+   "metalness": 0,
+   "clearcoat": 1,
+   "emissive": "accent",
+   "emissiveStrength": 0.6
+  },
+  "fabricMesh": {
+   "from": "surface2",
+   "roughness": 0.9,
+   "metalness": 0,
+   "sheen": 1,
+   "sheenRoughness": 0.5
+  },
+  "brushedMetal": {
+   "from": "textMuted",
+   "roughness": 0.35,
+   "metalness": 1,
+   "anisotropy": 0.6
+  },
+  "mattePanel": {
+   "from": "surface",
+   "roughness": 0.8,
+   "metalness": 0
+  },
+  "led": {
+   "from": "accent",
+   "roughness": 0.5,
+   "metalness": 0,
+   "emissive": "accent",
+   "emissiveStrength": 4
+  },
+  "ground": {
+   "from": "bg",
+   "roughness": 0.9,
+   "metalness": 0
+  }
+ },
+ "camera": {
+  "$about": "Section 13.6.",
+  "hero": {
+   "yaw": 25,
+   "pitch": 10,
+   "lensMm": 65,
+   "fStop": 2.8
+  },
+  "flatLay": {
+   "inPlaneRotation": 32,
+   "orthographic": true
+  },
+  "grid": {
+   "perspective": 1200
+  }
+ }
+}

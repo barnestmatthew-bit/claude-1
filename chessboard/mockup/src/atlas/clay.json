@@ -1,0 +1,36 @@
+{
+  "id": "clay",
+  "name": "Clay",
+  "from": "Atlas palette 6: warm ivory, taupe, terracotta, olive, walnut",
+  "mode": "light",
+  "bg": "#ECE2D6",
+  "surface": "#F7F1E9",
+  "surface2": "#E0D3C3",
+  "surfaceInverse": "#4B311F",
+  "onInverse": "#F7F1E9",
+  "text": "#2E2016",
+  "textMuted": "#6B5A4B",
+  "textFaint": "#A6927F",
+  "border": "#2E201614",
+  "accent": "#9E4E2E",
+  "accentSoft": "#9E4E2E1F",
+  "onAccent": "#FFFFFF",
+  "success": "#5A6B3A",
+  "warning": "#A9752A",
+  "danger": "#A33A2A",
+  "data": [
+    "#9E4E2E",
+    "#5A4D30",
+    "#A08770",
+    "#4B311F",
+    "#C99A7A"
+  ],
+  "gradient": [
+    "#ECE2D6",
+    "#CFBBA7",
+    "#B87452",
+    "#9E4E2E"
+  ],
+  "glow": "#E3C7A8",
+  "owner": "atlas"
+}

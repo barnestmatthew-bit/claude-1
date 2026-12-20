@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Remote chess board · simulator</title>
+  <link rel="stylesheet" href="ui/atlas/tokens.css">
+  <link rel="stylesheet" href="ui/atlas/atlas-ui.css">
+  <link rel="stylesheet" href="ui/style.css">
+</head>
+<body class="a-app" data-palette="lichen">
+  <header class="top">
+    <div>
+      <div class="a-label">Remote chess board</div>
+      <h1 class="a-title1">Simulator</h1>
+      <div class="a-chips" role="group" aria-label="Opponent" data-modes>
+        <button class="a-chip" data-mode="local" aria-pressed="true">Two boards</button>
+        <button class="a-chip" data-mode="bot" aria-pressed="false">Against a bot</button>
+        <button class="a-chip" data-mode="lichess" aria-pressed="false">Lichess</button>
+      </div>
+    </div>
+    <div class="hero">
+      <div class="a-label">Move</div>
+      <div class="a-hero" data-hero>1</div>
+    </div>
+  </header>
+
+  <section class="a-card controls">
+    <button class="a-btn a-btn--accent" data-new data-not="lichess">New game</button>
+    <div class="ctl">
+      <div class="a-label">Gantry speed</div>
+      <div class="a-seg" role="group" aria-label="Gantry speed" data-speed>
+        <button data-k="1" aria-pressed="false">Real</button><button data-k="4" aria-pressed="true">×4</button><button data-k="16" aria-pressed="false">×16</button>
+      </div>
+    </div>
+    <div class="ctl" data-only="bot">
+      <div class="a-label">You play</div>
+      <div class="a-seg" role="group" aria-label="Your colour" data-color>
+        <button data-c="w" aria-pressed="true">White</button><button data-c="b" aria-pressed="false">Black</button>
+      </div>
+    </div>
+    <form class="lichess" data-only="lichess" data-lichess autocomplete="off">
+      <label class="field"><span class="a-label">API token (board:play)</span>
+        <input type="password" name="token" placeholder="lip_…" required></label>
+      <button class="a-btn a-btn--soft" type="submit">Connect</button>
+      <label class="field"><span class="a-label">Challenge a friend</span>
+        <input name="user" placeholder="Lichess username"></label>
+      <button class="a-btn a-btn--ghost" type="button" data-challenge>Send 15+10</button>
+    </form>
+  </section>
+
+  <main class="boards" data-boards></main>
+
+  <section class="lower">
+    <div class="a-card legend">
+      <div class="a-label">Edge LEDs</div>
+      <ul>
+        <li><i style="--c:var(--c-accent)"></i>Pick this piece up</li>
+        <li><i style="--c:var(--c-text)"></i>Put it down here</li>
+        <li><i style="--c:var(--c-danger)"></i>Take this piece off</li>
+        <li><i style="--c:var(--c-warning)"></i>Something's out of place</li>
+        <li><i style="--c:var(--c-success)"></i>Your move was sent</li>
+      </ul>
+      <p class="a-muted">A square is lit by its file LED along the near edge plus its rank LED on the left. Drag pieces to move them. Drop a piece on another piece to capture it.</p>
+    </div>
+    <div class="a-card log">
+      <div class="a-label">Event log</div>
+      <ol data-log></ol>
+    </div>
+  </section>
+
+  <script type="module" src="ui/app.js"></script>
+</body>
+</html>

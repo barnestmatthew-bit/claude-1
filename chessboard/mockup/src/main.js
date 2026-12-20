@@ -1,0 +1,423 @@
+// 3D mockup of the remote chess board (Iteration 1 and Iteration 2), built to the dimensions in
+// chessboard/sim/core/geometry.js. Units: millimetres inside `model`, scaled to 1 unit = 100 mm.
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { atlas3d } from './atlas/atlas-3d.js';
+import palette from './atlas/clay.json';
+import base from './atlas/base.json';
+import { SQ, BOARD, BASE, HEIGHT, PARK_SLOTS, FRAME, LED_FILE_Y, LED_RANK_X, sqCenter } from '../../sim/core/geometry.js';
+import { parseFEN, START_FEN, makeMove, uciToMove, sqIndex } from '../../sim/core/chess.js';
+
+const A = atlas3d(THREE, palette, base);
+const canvas = document.querySelector('canvas');
+const renderer = A.setupRenderer(new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true }));
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+const scene = new THREE.Scene();
+const rig = A.addRig(scene);
+rig.key.shadow.camera.left = -5; rig.key.shadow.camera.right = 5; rig.key.shadow.camera.top = 5; rig.key.shadow.camera.bottom = -5;
+rig.key.shadow.camera.far = 40; rig.key.shadow.mapSize.set(4096, 4096); rig.key.shadow.radius = 4; rig.key.shadow.bias = -0.0002;
+rig.key.position.set(-4, 7, 4);
+scene.add(A.ground(60));
+
+const camera = new THREE.PerspectiveCamera(30, 1, 0.05, 200);
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true;
+controls.target.set(0, 0.35, 0);
+controls.maxPolarAngle = Math.PI * 0.47;
+controls.minDistance = 2.5; controls.maxDistance = 18;
+
+const model = new THREE.Group();
+model.scale.setScalar(0.01);
+scene.add(model);
+
+// mm → model coords: x toward h, y (chess) toward rank 8 maps to -Z, height is +Y. Board centred.
+const P = (x, y, h = 0) => new THREE.Vector3(x - BOARD / 2, h, BOARD / 2 - y);
+
+// ---------- materials (palette colours only) ----------
+const C = palette;
+const mat = {
+  frame: new THREE.MeshPhysicalMaterial({ color: new THREE.Color(C.gradient[1]), roughness: 0.62, clearcoat: 0.1 }),
+  tray: new THREE.MeshPhysicalMaterial({ color: new THREE.Color(C.surface2), roughness: 0.7 }),
+  grid: new THREE.MeshPhysicalMaterial({ color: new THREE.Color(C.surface), roughness: 0.7 }),
+  white: new THREE.MeshPhysicalMaterial({ color: new THREE.Color(C.surface), roughness: 0.55, clearcoat: 0.25, clearcoatRoughness: 0.5 }),
+  black: new THREE.MeshPhysicalMaterial({ color: new THREE.Color(C.surfaceInverse), roughness: 0.5, clearcoat: 0.3, clearcoatRoughness: 0.4 }),
+  felt: new THREE.MeshStandardMaterial({ color: new THREE.Color(C.data[1]), roughness: 1 }),
+  copper: new THREE.MeshStandardMaterial({ color: new THREE.Color('#B87452'), roughness: 0.35, metalness: 1 }),
+  steel: A.material('brushedMetal'),
+  glass: new THREE.MeshPhysicalMaterial({ color: new THREE.Color('#E8F0EA'), roughness: 0.1, transmission: 0.7, thickness: 1, ior: 1.5 }),
+  diode: new THREE.MeshPhysicalMaterial({ color: new THREE.Color('#C0602A'), roughness: 0.2, transmission: 0.3 }),
+  motor: new THREE.MeshStandardMaterial({ color: new THREE.Color('#B9BCC0'), roughness: 0.35, metalness: 0.9 }),
+  motorCap: new THREE.MeshStandardMaterial({ color: new THREE.Color('#3E6FA8'), roughness: 0.5 }),
+  pcb: new THREE.MeshStandardMaterial({ color: new THREE.Color('#2F6B4A'), roughness: 0.6 }),
+  pcbBlue: new THREE.MeshStandardMaterial({ color: new THREE.Color('#283F63'), roughness: 0.6 }),
+  chip: new THREE.MeshStandardMaterial({ color: new THREE.Color('#1D1D1F'), roughness: 0.4 }),
+  servo: new THREE.MeshStandardMaterial({ color: new THREE.Color('#3E6FA8'), roughness: 0.45 }),
+  magnet: new THREE.MeshPhysicalMaterial({ color: new THREE.Color('#D8D8D4'), roughness: 0.15, metalness: 1, clearcoat: 1 }),
+  ledOff: new THREE.MeshPhysicalMaterial({ color: new THREE.Color('#F4EFE6'), roughness: 0.2, transmission: 0.4 }),
+  ledOn: new THREE.MeshStandardMaterial({ color: new THREE.Color('#FFF6E8'), emissive: new THREE.Color('#FFF1DC'), emissiveIntensity: 4 }),
+  rack: new THREE.MeshPhysicalMaterial({ color: new THREE.Color(C.data[2]), roughness: 0.6 }),
+  beam: new THREE.MeshPhysicalMaterial({ color: new THREE.Color(C.accent), roughness: 0.55, clearcoat: 0.15 }),
+};
+
+function mesh(geo, m, shadow = true) {
+  const o = new THREE.Mesh(geo, m);
+  o.castShadow = shadow; o.receiveShadow = true;
+  return o;
+}
+
+function roundedRect(x0, y0, x1, y1, r) {
+  const s = new THREE.Shape();
+  s.moveTo(x0 + r, y0); s.lineTo(x1 - r, y0); s.quadraticCurveTo(x1, y0, x1, y0 + r);
+  s.lineTo(x1, y1 - r); s.quadraticCurveTo(x1, y1, x1 - r, y1); s.lineTo(x0 + r, y1);
+  s.quadraticCurveTo(x0, y1, x0, y1 - r); s.lineTo(x0, y0 + r); s.quadraticCurveTo(x0, y0, x0 + r, y0);
+  return s;
+}
+
+// Extrude a shape drawn in board mm (x, y) upward from height h0 by `depth`.
+function slab(shape, h0, depth, m, bevel = 0.8) {
+  const g = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: bevel > 0, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 3, curveSegments: 16 });
+  g.rotateX(-Math.PI / 2);                 // shape y → -Z, extrude → +Y
+  g.translate(-BOARD / 2, h0, BOARD / 2);
+  return mesh(g, m);
+}
+
+// ---------- layers ----------
+const layers = {};
+const layer = (name) => (layers[name] = Object.assign(new THREE.Group(), { name }));
+['tray', 'gantry', 'grid', 'top', 'ring', 'pieces'].forEach((n) => model.add(layer(n)));
+
+// Heights (mm). Iteration 2 needs a deep tray for the gantry; Iteration 1 sits on a thin base.
+const H = { tray2: 62, tray1: 10, grid: 2.5, card: 2.2, ring: 6 };
+const TOP_X0 = -50, TOP_X1 = BOARD + 50;  // card + paper span the board and both parking strips
+
+// Tray: floor + walls.
+function buildTray(height) {
+  layers.tray.clear();
+  const outer = roundedRect(FRAME.x0, FRAME.y0, FRAME.x1, FRAME.y1, FRAME.radius);
+  layers.tray.add(slab(outer, 0, 3, mat.tray, 1));
+  const wall = roundedRect(FRAME.x0, FRAME.y0, FRAME.x1, FRAME.y1, FRAME.radius);
+  wall.holes.push(roundedRect(FRAME.x0 + 6, FRAME.y0 + 6, FRAME.x1 - 6, FRAME.y1 - 6, FRAME.radius - 6));
+  layers.tray.add(slab(wall, 3, height - 3, mat.tray, 1));
+}
+
+// Sensor grid: 4 printed quadrants + 2 parking strips, with reed switches, diodes and copper bus wires.
+function buildGrid() {
+  const g = layers.grid;
+  const plates = [[0, 0, 200, 200], [200, 0, 400, 200], [0, 200, 200, 400], [200, 200, 400, 400], [TOP_X0, 0, 0, 400], [BOARD, 0, TOP_X1, 400]];
+  for (const [x0, y0, x1, y1] of plates) g.add(slab(roundedRect(x0 + 0.6, y0 + 0.6, x1 - 0.6, y1 - 0.6, 2), 0, H.grid - 0.6, mat.grid, 0.3));
+  const reedGeo = new THREE.CapsuleGeometry(1.1, 12, 4, 12); reedGeo.rotateZ(Math.PI / 2);
+  const leadGeo = new THREE.CylinderGeometry(0.3, 0.3, 26, 6); leadGeo.rotateZ(Math.PI / 2);
+  const diodeGeo = new THREE.CapsuleGeometry(0.9, 2.4, 4, 10); diodeGeo.rotateZ(Math.PI / 2);
+  const reeds = new THREE.InstancedMesh(reedGeo, mat.glass, 64);
+  const leads = new THREE.InstancedMesh(leadGeo, mat.copper, 64);
+  const diodes = new THREE.InstancedMesh(diodeGeo, mat.diode, 64);
+  const m4 = new THREE.Matrix4();
+  for (let sq = 0; sq < 64; sq++) {
+    const c = sqCenter(sq);
+    reeds.setMatrixAt(sq, m4.makeTranslation(P(c.x, c.y, H.grid - 1.0)));
+    leads.setMatrixAt(sq, m4.makeTranslation(P(c.x, c.y, H.grid - 1.0)));
+    diodes.setMatrixAt(sq, m4.makeTranslation(P(c.x + 14, c.y + 9, H.grid - 1.0)));
+  }
+  [reeds, leads, diodes].forEach((o) => { o.castShadow = true; g.add(o); });
+  // Bus wires: rows on the lower channel, columns on the upper channel, so they never touch.
+  for (let i = 0; i < 8; i++) {
+    const row = mesh(new THREE.CylinderGeometry(0.5, 0.5, BOARD, 6), mat.copper, false);
+    row.rotation.z = Math.PI / 2; row.position.copy(P(BOARD / 2, SQ / 2 + SQ * i + 9, H.grid - 1.1)); g.add(row);
+    const col = mesh(new THREE.CylinderGeometry(0.5, 0.5, BOARD, 6), mat.copper, false);
+    col.rotation.x = Math.PI / 2; col.position.copy(P(SQ / 2 + SQ * i - 13, BOARD / 2, H.grid - 0.4)); g.add(col);
+  }
+}
+
+// Paper squares (laminated with packing tape) on 2 mm card, spanning the parking strips too.
+function paperTexture() {
+  const W = 2048, k = W / (TOP_X1 - TOP_X0);
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = Math.round(BOARD * k);
+  const x = cv.getContext('2d');
+  x.fillStyle = C.surface; x.fillRect(0, 0, cv.width, cv.height);
+  for (let sq = 0; sq < 64; sq++) {
+    const f = sq & 7, r = sq >> 3;
+    x.fillStyle = (f + r) % 2 === 0 ? C.data[2] : '#EFE5D8';
+    x.fillRect((50 + f * SQ) * k, (BOARD - SQ - r * SQ) * k, SQ * k + 0.5, SQ * k + 0.5);
+  }
+  x.strokeStyle = C.gradient[1]; x.lineWidth = 3;
+  for (const s of PARK_SLOTS) {
+    const cx = (s.x - TOP_X0) * k, cy = (BOARD - s.y) * k, h = 19 * k;
+    x.beginPath(); x.arc(cx, cy, h, 0, Math.PI * 2); x.stroke();
+  }
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  return t;
+}
+function buildTop() {
+  const top = mesh(new THREE.BoxGeometry(TOP_X1 - TOP_X0, H.card, BOARD), [
+    mat.grid, mat.grid, new THREE.MeshPhysicalMaterial({ map: paperTexture(), roughness: 0.5, clearcoat: 0.25, clearcoatRoughness: 0.35 }), mat.grid, mat.grid, mat.grid]);
+  top.position.copy(P((TOP_X0 + TOP_X1) / 2, BOARD / 2, H.card / 2));
+  layers.top.add(top);
+}
+
+// Frame ring on top with the 16 edge LEDs. `lit` = squares whose file+rank LEDs are on.
+const ledMeshes = [];
+function buildRing() {
+  const ring = roundedRect(FRAME.x0, FRAME.y0, FRAME.x1, FRAME.y1, FRAME.radius);
+  ring.holes.push(roundedRect(TOP_X0, 0, TOP_X1, BOARD, 3));
+  layers.ring.add(slab(ring, 0, H.ring, mat.frame, 1.2));
+  const dome = new THREE.SphereGeometry(3.2, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2);
+  for (let i = 0; i < 16; i++) {
+    const p = i < 8 ? P(SQ / 2 + SQ * i, LED_FILE_Y, H.ring + 1.2) : P(LED_RANK_X, SQ / 2 + SQ * (i - 8), H.ring + 1.2);
+    const led = mesh(dome, mat.ledOff, false);
+    led.position.copy(p);
+    layers.ring.add(led);
+    ledMeshes.push(led);
+  }
+  // A small USB-C port on the left wall for power.
+  const port = mesh(new RoundedBoxGeometry(3, 4, 10, 2, 1.2), mat.chip, false);
+  port.position.copy(P(FRAME.x0 - 0.5, 120, -10));
+  layers.ring.add(port);
+}
+function lightSquare(sq) {
+  ledMeshes.forEach((m, i) => { m.material = (i === (sq & 7) || i === 8 + (sq >> 3)) ? mat.ledOn : mat.ledOff; });
+}
+
+// ---------- pieces ----------
+const PROFILES = {
+  p: [[0, 0], [1, 0], [1, .07], [.9, .12], [.85, .16], [.62, .2], [.48, .3], [.36, .55], [.62, .6], [.62, .64], [.36, .66], [.48, .72], [.56, .8], [.5, .9], [.34, .97], [0, 1]],
+  r: [[0, 0], [1, 0], [1, .08], [.88, .13], [.82, .17], [.62, .23], [.55, .5], [.6, .72], [.8, .76], [.8, .8], [.68, .83], [.72, .86], [.78, 1], [.56, 1], [.56, .93], [0, .93]],
+  b: [[0, 0], [1, 0], [1, .06], [.88, .1], [.8, .14], [.55, .2], [.42, .45], [.36, .6], [.6, .63], [.6, .66], [.3, .68], [.44, .74], [.5, .8], [.42, .88], [.2, .93], [.24, .96], [.16, .99], [0, 1]],
+  q: [[0, 0], [1, 0], [1, .05], [.88, .09], [.8, .12], [.52, .18], [.4, .42], [.32, .6], [.58, .63], [.58, .66], [.3, .68], [.36, .72], [.62, .86], [.64, .88], [.4, .9], [.26, .93], [.2, .96], [0, 1]],
+  k: [[0, 0], [1, 0], [1, .05], [.88, .09], [.8, .12], [.52, .18], [.4, .42], [.32, .6], [.58, .63], [.58, .66], [.3, .68], [.36, .72], [.6, .84], [.6, .86], [.36, .88], [0, .88]],
+  n: [[0, 0], [1, 0], [1, .07], [.9, .12], [.84, .17], [.8, .22], [0, .22]],
+};
+const geoCache = {};
+function pieceGeo(t) {
+  if (geoCache[t]) return geoCache[t];
+  const R = BASE[t] / 2, Ht = HEIGHT[t];
+  const parts = [new THREE.LatheGeometry(PROFILES[t].map(([r, h]) => new THREE.Vector2(r * R, h * Ht)), 48)];
+  if (t === 'k') {
+    const v = new RoundedBoxGeometry(3.4, Ht * 0.14, 3.4, 2, 0.8); v.translate(0, Ht * 0.94, 0);
+    const h = new RoundedBoxGeometry(9, 3.2, 3.4, 2, 0.8); h.translate(0, Ht * 0.95, 0);
+    parts.push(v, h);
+  }
+  if (t === 'n') {
+    // Horse head: a side profile extruded and bevelled.
+    const s = new THREE.Shape();
+    const pts = [[-9, 13], [9, 13], [7.5, 21], [6, 27], [11, 32], [14.5, 37], [14, 42], [8.5, 46], [5.5, 51], [3.5, 58], [0.5, 53.5],
+      [-2.5, 56], [-5, 50], [-9.5, 44], [-11.5, 35], [-11, 24]];
+    s.moveTo(...pts[0]);
+    for (let i = 1; i < pts.length; i++) s.lineTo(...pts[i]);
+    s.lineTo(...pts[0]);
+    const head = new THREE.ExtrudeGeometry(s, { depth: 10, bevelEnabled: true, bevelSize: 1.4, bevelThickness: 2.2, bevelSegments: 4 });
+    head.computeVertexNormals();
+    head.translate(0, 0, -5);
+    head.scale(R / 13, Ht / 58, 1);
+    parts.push(head);
+  }
+  return (geoCache[t] = parts);
+}
+function makePiece(p) {
+  const t = p.toLowerCase(), g = new THREE.Group();
+  for (const geo of pieceGeo(t)) g.add(mesh(geo, p === p.toUpperCase() ? mat.white : mat.black));
+  if (p === 'n') g.rotation.y = Math.PI;   // knights face each other across the files, profile toward the players
+  return g;
+}
+
+// Position after 1.e4 d5 2.exd5 Qxd5 3.Nc3 Qa5: the gantry has parked White's pawn,
+// White's captured black pawn sits beside the board, and the LEDs point at a5.
+let pos = parseFEN(START_FEN);
+for (const u of ['e2e4', 'd7d5', 'e4d5', 'd8d5', 'b1c3', 'd5a5']) pos = makeMove(pos, uciToMove(pos, u));
+function buildPieces() {
+  pos.board.forEach((p, sq) => {
+    if (!p) return;
+    const c = sqCenter(sq), o = makePiece(p);
+    o.position.copy(P(c.x, c.y, 0));
+    layers.pieces.add(o);
+  });
+  const parked = makePiece('P'); parked.position.copy(P(PARK_SLOTS[4].x, PARK_SLOTS[4].y, 0)); layers.pieces.add(parked);
+  const aside = makePiece('p'); aside.position.copy(P(BOARD + 140, -60, 0)); aside.userData.onTable = true; layers.pieces.add(aside);
+  lightSquare(sqIndex('a5'));
+}
+
+// ---------- Iteration 2 gantry ----------
+function motor28BYJ() {
+  const g = new THREE.Group();
+  const can = mesh(new THREE.CylinderGeometry(14, 14, 19, 40), mat.motor); can.position.y = 9.5; g.add(can);
+  const cap = mesh(new RoundedBoxGeometry(17, 16, 16, 2, 2), mat.motorCap); cap.position.set(-14, 8, 0); g.add(cap);
+  const ears = mesh(new RoundedBoxGeometry(42, 1, 7, 1, 0.4), mat.motor); ears.position.y = 18.5; g.add(ears);
+  const shaft = mesh(new THREE.CylinderGeometry(2.5, 2.5, 10, 16), mat.steel); shaft.position.set(8, 24, 0); g.add(shaft);
+  return g;
+}
+function pinion(r = 10, w = 6) {
+  const g = new THREE.Group();
+  g.add(mesh(new THREE.CylinderGeometry(r - 1, r - 1, w, 32), mat.rack));
+  const tooth = new THREE.BoxGeometry(2, w, 2.2);
+  const teeth = new THREE.InstancedMesh(tooth, mat.rack, 20);
+  const m4 = new THREE.Matrix4();
+  for (let i = 0; i < 20; i++) {
+    const a = (i / 20) * Math.PI * 2;
+    teeth.setMatrixAt(i, m4.makeRotationY(-a).setPosition(Math.cos(a) * (r - 0.2), 0, Math.sin(a) * (r - 0.2)));
+  }
+  teeth.castShadow = true; g.add(teeth);
+  return g;
+}
+function rack(len, along = 'y') {
+  const g = new THREE.Group();
+  const bar = mesh(new RoundedBoxGeometry(10, 8, len, 2, 1.5), mat.rack); bar.position.y = 4; g.add(bar);
+  const n = Math.floor(len / 3.14);
+  const teeth = new THREE.InstancedMesh(new THREE.BoxGeometry(10, 2, 1.6), mat.rack, n);
+  const m4 = new THREE.Matrix4();
+  for (let i = 0; i < n; i++) teeth.setMatrixAt(i, m4.makeTranslation(0, 9, -len / 2 + 1.6 + i * 3.14));
+  teeth.castShadow = true; g.add(teeth);
+  if (along === 'x') g.rotation.y = Math.PI / 2;
+  return g;
+}
+const gantryState = { y: 75, x: 125 };   // carriage parked near the front after its last move
+function buildGantry() {
+  const g = layers.gantry;
+  g.clear();
+  const floor = 3;
+  // Y racks along both long sides (fixed to the tray floor), doubling as V-rails.
+  for (const x of [TOP_X0 - 22, TOP_X1 + 22]) { const r = rack(BOARD + 10); r.position.copy(P(x, BOARD / 2, floor)); g.add(r); }
+  // The moving beam, its cross shaft with a pinion at each end, and the Y motor that turns the shaft.
+  const beamY = gantryState.y, beamH = 24;
+  const beam = mesh(new RoundedBoxGeometry(TOP_X1 - TOP_X0 + 60, 12, 22, 3, 3), mat.beam);
+  beam.position.copy(P((TOP_X0 + TOP_X1) / 2, beamY, beamH)); g.add(beam);
+  const shaft = mesh(new THREE.CylinderGeometry(2, 2, TOP_X1 - TOP_X0 + 56, 16), mat.steel);
+  shaft.rotation.z = Math.PI / 2; shaft.position.copy(P((TOP_X0 + TOP_X1) / 2, beamY - 16, floor + 19)); g.add(shaft);
+  for (const x of [TOP_X0 - 22, TOP_X1 + 22]) {
+    const pn = pinion(10, 7); pn.rotation.z = Math.PI / 2; pn.position.copy(P(x, beamY - 16, floor + 19)); g.add(pn);
+  }
+  const ym = motor28BYJ(); ym.rotation.z = -Math.PI / 2; ym.position.copy(P(TOP_X1 + 6, beamY - 16, floor + 19)); ym.scale.setScalar(0.95); g.add(ym);
+  // X rack along the beam, and the carriage riding on it with the X motor, servo and magnet.
+  const xr = rack(TOP_X1 - TOP_X0, 'x'); xr.position.copy(P((TOP_X0 + TOP_X1) / 2, beamY + 14, beamH - 4)); xr.scale.set(0.8, 0.7, 1); g.add(xr);
+  const car = new THREE.Group();
+  car.add(mesh(new RoundedBoxGeometry(46, 10, 40, 3, 2.5), mat.rack));
+  const xm = motor28BYJ(); xm.scale.setScalar(0.9); xm.position.set(4, -22, 10); xm.rotation.x = Math.PI; car.add(xm);
+  const servo = mesh(new RoundedBoxGeometry(23, 22, 12, 2, 1.5), mat.servo); servo.position.set(-14, 9, -8); car.add(servo);
+  const arm = mesh(new RoundedBoxGeometry(18, 3, 6, 1, 1), mat.motorCap); arm.position.set(-2, 15, -8); arm.rotation.z = 0.25; car.add(arm);
+  const magnetPost = mesh(new THREE.CylinderGeometry(3, 3, 6, 16), mat.rack); magnetPost.position.set(5, 18, -4); car.add(magnetPost);
+  const magnet = mesh(new THREE.CylinderGeometry(7.5, 7.5, 5, 40), mat.magnet); magnet.position.set(5, 23.5, -4); car.add(magnet);
+  car.position.copy(P(gantryState.x - 5, beamY + 4, beamH + 11));
+  g.add(car);
+  // Electronics on the tray floor: ESP32-C3 SuperMini and two ULN2003 driver boards.
+  const board = (w, d, m, x, y) => {
+    const b = mesh(new RoundedBoxGeometry(w, 1.6, d, 1, 0.6), m); b.position.copy(P(x, y, floor + 0.8)); g.add(b);
+    const c = mesh(new RoundedBoxGeometry(w * 0.45, 2.5, d * 0.35, 1, 0.5), mat.chip); c.position.copy(P(x, y, floor + 2.6)); g.add(c);
+  };
+  board(22, 18, mat.pcbBlue, -20, 330);
+  board(35, 32, mat.pcb, -20, 60);
+  board(35, 32, mat.pcb, -20, 110);
+}
+
+// ---------- assembly & explode ----------
+let iteration = 2, explode = 0;
+const stack = () => {
+  const trayH = iteration === 2 ? H.tray2 : H.tray1;
+  return { tray: 0, gantry: 0, grid: trayH, top: trayH + H.grid, ring: trayH + H.grid + H.card - H.ring + 3, pieces: trayH + H.grid + H.card + 0.1 };
+};
+const EXPLODE = { tray: 0, gantry: 0, grid: 150, top: 285, ring: 285, pieces: 400 };
+// Layers also slide back as they rise, like a fanned-out stack, so each one shows below the next.
+const SLIDE = { tray: 0, gantry: 0, grid: 150, top: 300, ring: 300, pieces: 300 };
+function layout() {
+  const s = stack();
+  for (const [name, g] of Object.entries(layers)) { g.position.y = s[name] + EXPLODE[name] * explode; g.position.z = -SLIDE[name] * explode; }
+  layers.gantry.visible = iteration === 2;
+  // The captured pawn beside the board sits on the table, and the parked pawn only exists with the gantry.
+  layers.pieces.children.forEach((o) => { if (o.userData.onTable) { o.position.y = -s.pieces - EXPLODE.pieces * explode; o.position.z = P(0, -60).z + SLIDE.pieces * explode; } });
+}
+
+function setIteration(n) {
+  iteration = n;
+  buildTray(n === 2 ? H.tray2 : H.tray1);
+  layout();
+  updateUI();
+}
+
+buildTray(H.tray2); buildGrid(); buildTop(); buildRing(); buildPieces(); buildGantry();
+layout();
+
+// ---------- UI ----------
+const ui = {
+  it: document.querySelector('[data-it]'), ex: document.querySelector('[data-ex]'),
+  title: document.querySelector('[data-title]'), cost: document.querySelector('[data-cost]'), size: document.querySelector('[data-size]'),
+  callouts: document.querySelector('[data-callouts]'),
+};
+const COST = { 1: 16, 2: 31 };
+function updateUI() {
+  ui.it.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(+b.dataset.n === iteration)));
+  ui.ex.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String((b.dataset.e === '1') === (explodeTarget === 1))));
+  ui.title.textContent = iteration === 2 ? 'Iteration 2 · moving board' : 'Iteration 1 · sensing board';
+  ui.cost.textContent = COST[iteration];
+  ui.size.textContent = `${FRAME.x1 - FRAME.x0} × ${FRAME.y1 - FRAME.y0} × ${Math.round(stack().pieces + 3)} mm`;
+}
+let explodeTarget = 0;
+ui.it.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setIteration(+b.dataset.n); });
+ui.ex.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { explodeTarget = +b.dataset.e; updateUI(); } });
+
+const CALLOUTS = [
+  { layer: 'pieces', at: [sqCenter(sqIndex('e1')).x, sqCenter(sqIndex('e1')).y, 90], text: 'Printed pieces · 10×3 mm magnet sealed in' },
+  { layer: 'top', at: [430, 380, 3], text: 'Paper squares + packing tape on 2 mm card' },
+  { layer: 'ring', at: [LED_RANK_X, 330, 8], text: '16 edge LEDs (file + rank)' },
+  { layer: 'grid', at: [-30, 60, 3], text: 'Printed grid · 64 reed switches + diodes' },
+  { layer: 'gantry', at: [150, 75, 40], text: 'Gantry · 2× 28BYJ-48, servo-lifted magnet' },
+];
+ui.callouts.innerHTML = CALLOUTS.map((c) => `<div class="callout"><span class="a-label">${c.text}</span></div>`).join('');
+const calloutEls = [...ui.callouts.children];
+
+function placeCallouts() {
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  CALLOUTS.forEach((c, i) => {
+    const el = calloutEls[i];
+    const visible = explode > 0.6 && layers[c.layer].visible;
+    el.style.opacity = visible ? String((explode - 0.6) / 0.4) : '0';
+    if (!visible) return;
+    const v = P(...c.at).multiplyScalar(0.01);
+    v.y += layers[c.layer].position.y * 0.01;
+    v.z += layers[c.layer].position.z * 0.01;
+    v.project(camera);
+    el.style.transform = `translate(${(v.x * 0.5 + 0.5) * w}px, ${(-v.y * 0.5 + 0.5) * h}px)`;
+  });
+}
+
+function resize() {
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize);
+
+// Start in a 3/4 hero view from White's side (yaw 25°), looking down onto the board.
+camera.filmGauge = 36; camera.setFocalLength(50);
+{
+  const yaw = THREE.MathUtils.degToRad(-25), pitch = THREE.MathUtils.degToRad(34), d = 10.5;
+  camera.position.set(Math.sin(yaw) * Math.cos(pitch) * d, Math.sin(pitch) * d + 0.35, Math.cos(yaw) * Math.cos(pitch) * d);
+}
+
+const params = new URLSearchParams(location.search);
+if (params.get('it') === '1') iteration = 1;
+if (params.get('explode') === '1') explodeTarget = 1;
+setIteration(iteration);
+resize();
+
+const tmp = new THREE.Vector3(), sph = new THREE.Spherical();
+function frame() {
+  const before = explode;
+  explode += (explodeTarget - explode) * 0.08;
+  if (Math.abs(explodeTarget - explode) < 0.001) explode = explodeTarget;
+  if (explode !== before) {
+    // Pull back and look down more steeply as the layers spread, keeping the user's orbit direction.
+    sph.setFromVector3(tmp.copy(camera.position).sub(controls.target));
+    sph.radius *= (1 + 0.42 * explode) / (1 + 0.42 * before);
+    const pitch = (e) => THREE.MathUtils.degToRad(90 - (34 + 16 * e));
+    sph.phi += pitch(explode) - pitch(before);
+    controls.target.set(0, 0.35 + 1.7 * explode, -1.6 * explode);
+    camera.position.copy(controls.target).add(tmp.setFromSpherical(sph));
+  }
+  layout();
+  controls.update();
+  renderer.render(scene, camera);
+  placeCallouts();
+  requestAnimationFrame(frame);
+}
+frame();
+window.__ready = true;

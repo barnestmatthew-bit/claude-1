@@ -1,0 +1,228 @@
+/* Atlas UI components. Load AFTER dist/tokens.css.
+   Every colour, size and curve comes from a token, so a data-palette attribute restyles everything.
+   Class prefix: a-  (short, unlikely to clash). */
+
+/* ---------- Base ---------- */
+.a-app { background: var(--c-bg); color: var(--c-text); font-family: var(--font-sans);
+  font-size: var(--fs-body); line-height: var(--lh-body); -webkit-font-smoothing: antialiased;
+  font-feature-settings: "ss01", "cv11"; }
+.a-app *, .a-app *::before, .a-app *::after { box-sizing: border-box; }
+.a-num, .a-stat__value, .a-hero { font-variant-numeric: tabular-nums; }
+:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 3px; }
+
+/* ---------- Type ---------- */
+.a-hero    { font: var(--fw-hero) var(--fs-hero)/var(--lh-hero) var(--font-sans); letter-spacing: var(--ls-hero); }
+.a-poster  { font: var(--fw-poster) var(--fs-poster)/var(--lh-poster) var(--font-sans); letter-spacing: var(--ls-poster); }
+.a-display { font: var(--fw-display) var(--fs-display)/var(--lh-display) var(--font-display); letter-spacing: var(--ls-display); font-optical-sizing: auto; }
+.a-title1  { font: var(--fw-title1) var(--fs-title1)/var(--lh-title1) var(--font-sans); letter-spacing: var(--ls-title1); }
+.a-title2  { font: var(--fw-title2) var(--fs-title2)/var(--lh-title2) var(--font-sans); letter-spacing: var(--ls-title2); }
+.a-title3  { font: var(--fw-title3) var(--fs-title3)/var(--lh-title3) var(--font-sans); letter-spacing: var(--ls-title3); }
+.a-small   { font-size: var(--fs-bodySm); line-height: var(--lh-bodySm); }
+.a-caption { font: var(--fw-caption) var(--fs-caption)/var(--lh-caption) var(--font-sans); }
+.a-muted   { color: var(--c-muted); }
+.a-label   { font: var(--fw-label) var(--fs-label)/var(--lh-label) var(--font-mono);
+  letter-spacing: var(--ls-label); text-transform: uppercase; color: var(--c-muted); }
+.a-unit    { font-size: var(--fs-unit); font-weight: 400; letter-spacing: 0; color: var(--c-muted); margin-left: .12em; }
+.a-dot-type { font-family: var(--font-dot); font-weight: 700; letter-spacing: .04em; }
+
+/* ---------- Surfaces ---------- */
+.a-card { background: var(--c-surface); border-radius: var(--r-lg); padding: var(--space-5);
+  box-shadow: var(--shadow-1); position: relative; border: 1px solid var(--c-border); }
+.a-card--flat { box-shadow: none; }
+.a-card--raised { box-shadow: var(--shadow-2); }
+.a-card--inset { background: var(--c-surface-2); box-shadow: none; border-color: transparent; }
+.a-card--inverse { background: var(--c-inverse); color: var(--c-on-inverse); border-color: transparent; }
+.a-card--inverse .a-label, .a-card--inverse .a-unit, .a-card--inverse .a-muted { color: color-mix(in srgb, var(--c-on-inverse) 62%, transparent); }
+.a-card--glass { background: color-mix(in srgb, var(--c-surface) 55%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(1.2); backdrop-filter: blur(18px) saturate(1.2); }
+/* Pastel tiles: a data colour as the whole card, dark text on it (S2). */
+.a-card--tint { background: var(--tint, var(--c-data-1)); color: #15120E; border-color: transparent; }
+.a-card--tint .a-label, .a-card--tint .a-unit { color: rgba(21,18,14,.62); }
+
+/* Grain: add .a-grain to any element that holds a gradient, glow or photo. */
+.a-grain { position: relative; isolation: isolate; }
+.a-grain::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  opacity: var(--grain-opacity); mix-blend-mode: overlay; z-index: 1;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 1 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>"); }
+
+/* Sky: full-bleed grainy gradient (S9, S13). */
+.a-sky { background: var(--c-gradient); }
+/* Orb: soft glowing sphere or blurred blob (S5, S9, S12). */
+.a-orb { aspect-ratio: 1; border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, color-mix(in srgb, white 70%, var(--c-glow)) 0%, var(--c-glow) 38%, color-mix(in srgb, var(--c-glow) 40%, transparent) 62%, transparent 72%);
+  filter: blur(var(--orb-blur, 0px)); animation: a-breathe var(--dur-breathe) var(--ease) infinite alternate; }
+.a-orb--blob { --orb-blur: 28px; }
+@keyframes a-breathe { from { transform: scale(.96); } to { transform: scale(1.04); } }
+
+/* ---------- Stats ---------- */
+.a-stat { display: grid; gap: var(--space-1); align-content: start; }
+.a-stat__value { font: var(--fw-stat) var(--fs-stat)/var(--lh-stat) var(--font-sans); letter-spacing: var(--ls-stat); }
+.a-stat__delta { font: 500 var(--fs-caption)/1 var(--font-mono); padding: 4px 8px; border-radius: var(--r-pill);
+  border: 1px solid currentColor; justify-self: start; }
+.a-stat__delta--up { color: var(--c-success); } .a-stat__delta--down { color: var(--c-danger); }
+.a-stat__delta--accent { color: var(--c-accent); }
+.a-grid { display: grid; gap: var(--gap); grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr)); }
+
+/* ---------- Buttons ---------- */
+.a-btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
+  min-height: var(--size-button); padding: 0 var(--space-6); border-radius: var(--r-pill); border: 0;
+  font: 600 var(--fs-body)/1 var(--font-sans); cursor: pointer; text-decoration: none;
+  transition: transform var(--dur-fast) var(--ease), background var(--dur-base) var(--ease), opacity var(--dur-base); }
+.a-btn:active { transform: scale(.97); }
+.a-btn--primary { background: var(--c-inverse); color: var(--c-on-inverse); }
+.a-btn--accent  { background: var(--c-accent); color: var(--c-on-accent); }
+.a-btn--ghost   { background: transparent; color: var(--c-text); box-shadow: inset 0 0 0 1px var(--c-border); }
+.a-btn--soft    { background: var(--c-surface-2); color: var(--c-text); }
+.a-btn--block   { width: 100%; }
+/* Swipe-style CTA: pill with a round handle on the left (S9). */
+.a-btn--swipe { justify-content: center; position: relative; padding-left: 64px; background: transparent;
+  color: var(--c-text); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c-text) 40%, transparent); }
+.a-btn--swipe::before { content: "→"; position: absolute; left: 4px; top: 4px; bottom: 4px; aspect-ratio: 1;
+  border-radius: 50%; background: var(--c-text); color: var(--c-bg); display: grid; place-items: center; }
+.a-icon-btn { width: var(--size-iconButton); height: var(--size-iconButton); border-radius: 50%; border: 0;
+  display: inline-grid; place-items: center; background: var(--c-surface-2); color: var(--c-text); cursor: pointer; }
+.a-icon-btn--accent { background: var(--c-accent); color: var(--c-on-accent); }
+.a-icon-btn svg { width: 20px; height: 20px; }
+
+/* ---------- Selection ---------- */
+.a-chips { display: flex; gap: var(--space-2); overflow-x: auto; scrollbar-width: none; padding-block: 2px; }
+.a-chip { flex: none; height: var(--size-chip); padding: 0 var(--space-4); border-radius: var(--r-pill);
+  border: 1px solid var(--c-border); background: var(--c-surface); color: var(--c-text);
+  font: 500 var(--fs-bodySm)/1 var(--font-sans); display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.a-chip[aria-pressed="true"] { background: var(--c-inverse); color: var(--c-on-inverse); border-color: transparent; }
+
+.a-seg { display: inline-grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 4px; gap: 4px;
+  border-radius: var(--r-pill); background: var(--c-surface-2); }
+.a-seg button { min-height: 36px; padding: 0 var(--space-4); border: 0; border-radius: var(--r-pill);
+  background: transparent; color: var(--c-muted); font: 500 var(--fs-bodySm)/1 var(--font-sans); cursor: pointer;
+  transition: background var(--dur-base) var(--ease), color var(--dur-base); }
+.a-seg button[aria-pressed="true"] { background: var(--c-inverse); color: var(--c-on-inverse); }
+
+.a-toggle { appearance: none; width: 48px; height: 28px; border-radius: var(--r-pill); background: var(--c-surface-2);
+  position: relative; cursor: pointer; transition: background var(--dur-base) var(--ease); margin: 0; }
+.a-toggle::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%;
+  background: var(--c-text); transition: transform var(--dur-base) var(--ease-spring); }
+.a-toggle:checked { background: var(--c-accent); }
+.a-toggle:checked::after { transform: translateX(20px); background: var(--c-on-accent); }
+
+.a-stepper { display: inline-flex; align-items: center; gap: var(--space-2); }
+.a-stepper button { width: 28px; height: 28px; border-radius: 50%; border: 0; background: var(--c-surface-2); color: var(--c-text); cursor: pointer; }
+.a-stepper output { min-width: 2ch; text-align: center; font-variant-numeric: tabular-nums; }
+
+/* ---------- Navigation ---------- */
+/* Floating pill tab bar: detached from the edge, glassy, active tab is a filled pill (S1, S4, S11). */
+.a-tabbar { position: sticky; bottom: var(--space-4); margin: 0 auto; width: max-content; display: flex; gap: 4px;
+  padding: 6px; border-radius: var(--r-pill); background: color-mix(in srgb, var(--c-inverse) 92%, transparent);
+  -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); box-shadow: var(--shadow-2); }
+.a-tab { min-width: 52px; height: 52px; border-radius: var(--r-pill); border: 0; background: transparent; cursor: pointer;
+  color: color-mix(in srgb, var(--c-on-inverse) 55%, transparent); display: grid; place-items: center; }
+.a-tab[aria-current="page"] { background: var(--c-accent); color: var(--c-on-accent); }
+.a-tab svg { width: 22px; height: 22px; }
+.a-topbar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 56px; }
+
+/* ---------- Lists ---------- */
+.a-list { display: grid; gap: var(--space-2); }
+.a-row { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: var(--space-3);
+  padding: var(--space-3); border-radius: var(--r-md); background: var(--c-surface); }
+.a-row__thumb { width: 44px; height: 44px; border-radius: var(--r-sm); background: var(--c-surface-2); display: grid; place-items: center; }
+.a-row__title { font-weight: 600; } .a-row__sub { font-size: var(--fs-caption); color: var(--c-muted); }
+.a-row__end { font-variant-numeric: tabular-nums; font-weight: 600; text-align: right; white-space: nowrap; }
+
+/* ---------- Meters ---------- */
+/* Horizontal value bar with the number inside the fill (S13). */
+.a-meter { position: relative; height: 56px; border-radius: var(--r-md); background: var(--c-surface-2); overflow: hidden; }
+.a-meter__fill { position: absolute; inset: 0 auto 0 0; width: calc(var(--v, 50) * 1%);
+  background: linear-gradient(90deg, var(--c-grad-3), var(--c-grad-1)); border-radius: inherit;
+  transition: width var(--dur-reveal) var(--ease); }
+.a-meter__value { position: relative; z-index: 2; padding-left: var(--space-4); line-height: 56px; font-size: 28px; font-weight: 400; }
+/* Thin vertical indicator with a marker line, beside a stat (S13). */
+.a-tick { width: 6px; height: 44px; border-radius: 3px; position: relative;
+  background: linear-gradient(180deg, var(--c-data-1), var(--c-data-3)); }
+.a-tick::after { content: ""; position: absolute; left: -5px; right: -5px; height: 2px; background: var(--c-text);
+  top: calc((100 - var(--v, 50)) * 1%); }
+/* Segmented bar: N rounded cells, filled up to --v (S4 recipe difficulty). */
+.a-cells { display: flex; gap: 3px; } .a-cells i { width: 8px; height: 18px; border-radius: 3px; background: var(--c-surface-2); }
+.a-cells i.on { background: var(--c-accent); }
+
+/* ---------- Photo card with giant type (S11-style months) ---------- */
+.a-photo { position: relative; overflow: hidden; border-radius: var(--r-xl); min-height: 180px; display: flex; align-items: flex-end;
+  background: var(--photo, var(--c-gradient)) center/cover; }
+.a-photo .a-poster { color: color-mix(in srgb, white 78%, transparent); margin: 0 0 -0.16em 12px; mix-blend-mode: soft-light; }
+.a-photo .a-poster--solid { mix-blend-mode: normal; color: rgba(255,255,255,.88); text-shadow: 0 2px 24px rgba(0,0,0,.18); }
+.a-badge { display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: var(--r-pill);
+  font: 500 var(--fs-caption)/1 var(--font-sans); background: color-mix(in srgb, var(--c-surface) 30%, transparent);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); border: 1px solid rgba(255,255,255,.35); color: #fff; }
+
+/* ---------- Dial (SVG drawn by atlas-ui.js) ---------- */
+.a-dial { position: relative; display: grid; place-items: center; }
+.a-dial svg { width: 100%; height: auto; overflow: visible; }
+.a-dial__center { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; padding-top: 18%; }
+
+/* ---------- 3D and depth (BIBLE section 13) ----------
+   One key light, top-left. Shadows use --c-shade (the palette's text colour on light palettes, black on dark),
+   fall down and slightly right (--light-x), and stack a tight contact shadow with a wide soft one. */
+.a-3d-scene { perspective: var(--perspective); transform-style: preserve-3d; }
+/* Tilt: hover or pointer tilt up to --tilt-max, with a sheen that follows the light. Driven by AtlasUI.tilt(el). */
+.a-tilt { --rx: 0deg; --ry: 0deg; --sx: 30%; --sy: 20%; transform: perspective(var(--perspective)) rotateX(var(--ry)) rotateY(var(--rx));
+  transform-style: preserve-3d; transition: transform var(--dur-slow) var(--ease); will-change: transform; position: relative; }
+.a-tilt::before { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 2;
+  background: radial-gradient(circle at var(--sx) var(--sy), rgba(255,255,255,.22), transparent 55%); mix-blend-mode: soft-light; }
+.a-tilt.is-moving { transition-duration: var(--dur-fast); }
+/* Float: level 3, for things that leave the device frame (S2) or hover over photos (S11). */
+.a-float { transform: translateY(calc(var(--z-3) * -.25)); box-shadow:
+  calc(var(--light-x) * 10px) 3px 6px color-mix(in srgb, var(--c-shade) 12%, transparent),
+  calc(var(--light-x) * 40px) 32px 64px color-mix(in srgb, var(--c-shade) 22%, transparent); }
+.a-float--bob { animation: a-bob var(--dur-breathe) var(--ease) infinite alternate; }
+@keyframes a-bob { from { transform: translateY(calc(var(--z-3) * -.15)); } to { transform: translateY(calc(var(--z-3) * -.35)); } }
+/* Extruded tile: soft-touch plastic or a matte panel with a bevel catching the key light (S8, S10). */
+.a-extrude { background: var(--c-surface); border-radius: var(--r-lg); border: 0; box-shadow:
+  inset 1px 1px 0 color-mix(in srgb, white 18%, transparent),
+  inset -1px -2px 0 color-mix(in srgb, var(--c-shade) 18%, transparent),
+  calc(var(--light-x) * 4px) 2px 3px color-mix(in srgb, var(--c-shade) 16%, transparent),
+  calc(var(--light-x) * 16px) 14px 28px color-mix(in srgb, var(--c-shade) 16%, transparent); }
+/* Clay: matte rounded shell, like S3's phones and S1's pots. */
+.a-clay { background: var(--c-surface); border-radius: var(--r-device); box-shadow:
+  inset 0 2px 2px color-mix(in srgb, white 55%, transparent),
+  inset 0 -4px 10px color-mix(in srgb, var(--c-shade) 9%, transparent),
+  calc(var(--light-x) * 6px) 4px 6px color-mix(in srgb, var(--c-shade) 14%, transparent),
+  calc(var(--light-x) * 48px) 36px 60px color-mix(in srgb, var(--c-shade) 20%, transparent); }
+/* Knob (S6, S7): a round control lit from the top-left, with a metal ring and an accent indicator.
+   Set --angle (AtlasUI.knob does it). Add .a-knob--mesh for the fabric speaker top. */
+.a-knob { --size: 168px; --angle: 0deg; width: var(--size); aspect-ratio: 1; border-radius: 50%; position: relative; isolation: isolate;
+  /* The element itself is the brushed metal ring; ::before is the face; ::after is the indicator. */
+  background: conic-gradient(from 200deg, color-mix(in srgb, var(--c-text-muted) 55%, var(--c-surface)), color-mix(in srgb, white 35%, var(--c-surface-2)),
+    color-mix(in srgb, var(--c-text-muted) 35%, var(--c-surface)), color-mix(in srgb, var(--c-text-muted) 65%, var(--c-surface)),
+    color-mix(in srgb, white 25%, var(--c-surface-2)), color-mix(in srgb, var(--c-text-muted) 55%, var(--c-surface)));
+  box-shadow: calc(var(--light-x) * 8px) 10px 18px color-mix(in srgb, var(--c-shade) 28%, transparent),
+    calc(var(--light-x) * 24px) 30px 50px color-mix(in srgb, var(--c-shade) 22%, transparent);
+  cursor: grab; touch-action: none; }
+.a-knob::before { content: ""; position: absolute; inset: 6px; border-radius: 50%;
+  background: var(--knob-face, radial-gradient(circle at 32% 26%, color-mix(in srgb, white 14%, var(--c-surface-2)), var(--c-surface-2) 45%, color-mix(in srgb, var(--c-shade) 30%, var(--c-surface-2)) 100%));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, white 22%, transparent), inset 0 -6px 14px color-mix(in srgb, var(--c-shade) 20%, transparent); }
+.a-knob::after { content: ""; position: absolute; left: 50%; top: 11%; width: 6px; height: 13%; margin-left: -3px; border-radius: 3px;
+  background: var(--c-accent); box-shadow: 0 0 10px color-mix(in srgb, var(--c-accent) 70%, transparent);
+  transform-origin: 50% calc(var(--size) * .39); transform: rotate(var(--angle)); }
+.a-knob:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 6px; }
+.a-knob--mesh { --knob-face:
+  radial-gradient(circle at 32% 26%, color-mix(in srgb, white 16%, transparent), transparent 50%),
+  radial-gradient(circle, color-mix(in srgb, var(--c-shade) 55%, transparent) 1.1px, transparent 1.6px) 0 0 / 6px 6px,
+  radial-gradient(circle at 50% 50%, var(--c-surface-2), color-mix(in srgb, var(--c-shade) 35%, var(--c-surface-2))); }
+/* LED: an emissive dot (S10) or the lit part of a control (S7). Bloom only on things that are lit. */
+.a-led { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--c-accent);
+  box-shadow: 0 0 4px var(--c-accent), 0 0 14px color-mix(in srgb, var(--c-accent) 55%, transparent); }
+.a-led--off { background: var(--c-surface-2); box-shadow: inset 0 1px 1px color-mix(in srgb, var(--c-shade) 30%, transparent); }
+/* Glossy orb (S9): the one shiny thing in a scene. Highlight top-left, dark rim, outer glow. */
+.a-orb--gloss { filter: none; background: radial-gradient(circle at 32% 28%, #fff 0%, color-mix(in srgb, white 55%, var(--c-accent)) 7%,
+  var(--c-accent) 36%, color-mix(in srgb, var(--c-accent) 75%, black) 72%, color-mix(in srgb, var(--c-accent) 50%, black) 100%);
+  box-shadow: inset -8px -12px 28px color-mix(in srgb, black 25%, transparent), 0 0 70px color-mix(in srgb, var(--c-accent) 40%, transparent); }
+/* Contact shadow: put .a-contact on the wrapper of any object that rests on a surface (S1). */
+.a-contact { position: relative; isolation: isolate; }
+.a-contact::after { content: ""; position: absolute; left: 12%; right: 8%; bottom: -10px; height: 18px; z-index: -1; border-radius: 50%;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--c-shade) 35%, transparent), transparent); transform: translateX(calc(var(--light-x) * 12px)); }
+/* Press: buttons sink one level instead of scaling. */
+.a-press { transition: transform var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.a-press:active { transform: translateY(1px); box-shadow: var(--shadow-1); }
+
+@media (prefers-reduced-motion: reduce) {
+  .a-orb, .a-float--bob { animation: none; } .a-tilt { transform: none; transition: none; } .a-tilt::before { display: none; } .a-btn, .a-meter__fill, .a-toggle::after, .a-seg button { transition: none; }
+}
