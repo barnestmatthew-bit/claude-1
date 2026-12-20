@@ -1,273 +1,280 @@
-# Remote Chess Board: Design
+# Remote Chess Board: Design (v2, low-cost)
 
-Play over-the-board chess with someone far away. Each player has a physical board (or an app), and
-moves go back and forth over the internet.
+Play over-the-board chess with someone far away, using **Lichess** as the online platform.
 
-- **Iteration 1, "Sensing Board":** the board detects your moves and sends them. When your opponent
-  moves, LEDs show the move and you move their piece yourself.
-- **Iteration 2, "Moving Board":** the same board with a magnetic XY gantry underneath that moves
-  your opponent's pieces for you.
+- **Iteration 1, "Sensing Board":** the board detects your moves and sends them to Lichess. When your
+  opponent moves, lights on the board edge show the move and you move their piece yourself.
+- **Iteration 2, "Moving Board":** the same board with a slow, cheap magnetic gantry underneath that
+  moves your opponent's pieces for you.
 
-Both iterations can play board vs. board, board vs. phone app, or board vs. an online chess site.
+**Cost target:** 95% below v1 (v1: ~$160–240 for Iteration 1, plus ~$200–270 for Iteration 2).
 
----
-
-## 0. Key decision: chess.com vs. Lichess
-
-| | chess.com | Lichess |
-|---|---|---|
-| Public API can **send moves**? | **No.** The public API (PubAPI) is read-only. Only licensed manufacturers such as Square Off, Chessnut and DGT get private access. | **Yes.** The Board API is built for physical boards: stream a game, send moves, seek opponents, accept challenges. |
-| Cost / licensing | Partnership needed | Free, open source, OAuth personal token |
-| ToS risk for a DIY board | Driving the website with a browser bot breaks its terms and could get the account banned | None. This is the intended use. |
-
-**Decision:** build on **Lichess** first. Lichess is also the "server": it handles opponents, clocks,
-move legality and game history, so I don't need to run my own backend at the start. Your friend can play
-from the Lichess phone app or from their own board. Keep chess.com as a stretch goal: a hobby project can
-only reach it through a partnership, or by importing finished games as PGN to review them.
-
-The board's code talks to a small **"game transport" interface**. Lichess is the first implementation of
-that interface. A self-hosted relay for private games can be added later without touching the firmware's
-board logic.
-
----
-
-## 1. Shared architecture (both iterations)
-
-```
- ┌──────────────── Your board ────────────────┐                 ┌──── Opponent ────┐
- │ Hall sensors (64) ─┐                         │                 │ Their board      │
- │ LEDs (64)  ◄──────┤  ESP32                  │  Wi-Fi/HTTPS    │   or             │
- │ Buttons / OLED ◄──┤  - scan & debounce      │ ◄─────────────► │ Lichess app/web  │
- │ (Iter 2) Gantry ◄─┘  - move inference       │    Lichess      │   or             │
- │                      - chess rules          │   Board API     │ (later) your own │
- │                      - transport client     │                 │ relay server     │
- └──────────────────────────────────────────────┘                 └──────────────────┘
-          ▲  BLE (setup only: Wi-Fi credentials, Lichess token, choose game)
-          │
-     Companion phone app / web page
-```
-
-- **Microcontroller: ESP32-S3.** It has Wi-Fi and BLE, enough RAM to stream TLS from Lichess, and is cheap.
-  The board connects to Lichess on its own over Wi-Fi, so your phone is not needed during play.
-- **Chess logic on the board:** a small move generator in C++ (for example a port of
-  `thc-chess-library` or a minimal legal-move generator). The board must know the legal moves to turn
-  sensor changes into a move.
-- **Companion app:** for the MVP, a web page served by the ESP32 itself (captive portal) to enter Wi-Fi
-  details and paste a Lichess API token. Later, a phone app (React Native or Flutter) can add game
-  browsing and "play from the app" mode.
-
----
-
-## 2. Iteration 1: Sensing Board
-
-### 2.1 How the board sees pieces
-
-| Option | Detects | Cost (64 sq) | Notes |
+| | v1 | **v2** | Cut |
 |---|---|---|---|
-| **Hall-effect sensor + magnet in each piece** ✅ | Occupied / empty | ~$20 | Robust and cheap. **The magnets are reused by the Iteration 2 gantry.** |
-| Reed switches + magnets | Occupied / empty | ~$15 | Fragile glass. Can be triggered by the gantry magnet. |
-| RFID/NFC per square | Which piece | $150+ | Needs a multiplexed antenna. Overkill, because game state tells you which piece it is. |
-| Overhead camera + CV | Which piece | ~$30 | Lighting and hands get in the way, and the camera arm is awkward. |
+| Iteration 1 | $160–240 | **≈ $10** | ~95% |
+| Iteration 2 (added) | $200–270 | **≈ $12** | ~95% |
+| Both | $360–510 | **≈ $22** | ~95% |
 
-**Choice:** digital, omnipolar or unipolar Hall switches (for example DRV5032 or A3144) under each square,
-with a 6×3 mm neodymium magnet in the base of every piece. Occupancy is enough: given the
-previous position and the list of legal moves, the change in occupancy tells you which move was played.
+Prices are per-part AliExpress-style prices (Dec 2026 estimates). Parts come in packs, so what you
+pay up front is somewhat higher (about $30–35 for both iterations), but you get spares. Filament is
+counted at about $15/kg.
 
-**Readout:** 8 × `74HC165` shift registers chained in series give 64 inputs on 3 GPIO pins, read
-at about 100 Hz. Alternatively, 4 × `MCP23017` over I²C.
+### Where the savings come from
 
-**Display:** a 64-LED WS2812B (NeoPixel) grid, one LED per square, shining through a translucent board
-top or a small hole. A small OLED and 2–3 buttons handle menus, resign, draw offers and promotion choice.
+| v1 | v2 | Saving |
+|---|---|---|
+| ESP32-S3 dev board | ESP32-C3 SuperMini | $8 |
+| 64 Hall sensors + 8 shift registers | 64 reed switches + diodes in an 8×8 matrix | $20 |
+| 64 LEDs, one per square | **16 LEDs** on the board edge (8 files + 8 ranks) | $14 |
+| OLED + buttons | Lichess app/web for menus; board just plays | $8 |
+| Custom PCB | Hand-wired matrix in a **3D-printed sensor grid** | $30–60 |
+| Wood/acrylic top + frame | Cardboard + printed paper squares + packing tape, printed frame | $30–60 |
+| Bought chess set | **Printed pieces with magnets sealed inside** (pause-at-height) | $20–40 |
+| Separate 5 V supply | A USB charger you already own | $10 |
+| NEMA 17 + TMC2209 + rails + belts | **2× 28BYJ-48 steppers + ULN2003**, printed racks and rails | $120+ |
+| 12 V electromagnet + 12 V PSU | **Permanent magnet lifted by an SG90 servo**, all on 5 V USB | $35 |
+| Homing switches | Stall-home into a hard stop, then confirm with the reed sensors | $2 |
 
-### 2.2 Turning sensor changes into moves
+What you give up: Iteration 2 moves pieces slowly (about 15–20 mm/s, so roughly 5–15 s per move and up to
+about 30 s for a capture). Pieces are smaller than a club set. It takes an evening of hand-wiring.
 
-The board tracks *lift* and *place* events and resolves a move once the occupancy is stable
-(about 300 ms with no change):
+---
 
-| Move type | Event pattern |
+## 0. Platform: Lichess
+
+Chess.com's public API is read-only, so a homemade board can't send moves to it. Lichess's **Board
+API** supports physical boards directly:
+
+- Stream the game: `GET /api/board/game/stream/{gameId}` (newline-delimited JSON)
+- Send a move: `POST /api/board/game/{gameId}/move/{uci}`
+- Plus challenges, seeks, resign, draw offers and incoming events.
+
+Lichess handles opponents, clocks, legal moves and game history. Your opponent can use the Lichess
+phone app on the go, or their own board. **No custom phone app is needed.** The ESP32 shows a small
+setup page for Wi-Fi details and your Lichess API token. You create and accept games in the Lichess
+app, and the board joins whichever game is active.
+
+---
+
+## 1. Shared architecture
+
+```
+┌──────────── Your board (5 V USB) ───────────┐                  ┌──── Opponent ────┐
+│ 64 reed switches (8×8 diode matrix) ─┐       │                  │ Their board      │
+│ 16 WS2812B edge LEDs  ◄─────────────┤ ESP32-C3│   Wi-Fi/HTTPS    │   or             │
+│ 74HC595 (row drive)  ◄──────────────┤ SuperMini◄───────────────►│ Lichess app/web  │
+│ (Iter 2) 74HC595 → 2× ULN2003 → 2× 28BYJ-48 │   Lichess Board  │                  │
+│ (Iter 2) SG90 servo (magnet lift)  ◄─┘       │   API            │                  │
+└──────────────────────────────────────────────┘                  └──────────────────┘
+```
+
+### Pin budget (ESP32-C3 SuperMini, 13 usable GPIO)
+
+| Function | Pins |
 |---|---|
-| Normal | lift A → place B |
-| Capture | lift A, lift B (either order) → place B |
-| Castling | king + rook lifted and placed (4 events) → match the castling move |
-| En passant | lift A, lift captured-pawn square → place B |
-| Promotion | pawn reaches the last rank → OLED/app asks which piece (default: queen) |
-| Touched and put back | lift A → place A → no move |
+| 74HC595 chain (data, clock, latch): 8 matrix rows, plus (Iter 2) 8 stepper coil outputs | 3 |
+| Matrix columns (inputs, internal pull-ups) | 8 |
+| WS2812B data | 1 |
+| (Iter 2) servo PWM | 1 |
+| **Total** | **13** ✅ |
 
-Algorithm: after stability, `diff = occupancy_now XOR occupancy_at_turn_start`. Find the single legal
-move whose expected occupancy equals `occupancy_now`. If none matches, blink the changed squares red
-and wait. This also catches illegal moves.
+---
 
-### 2.3 Applying the opponent's move (you move their piece)
+## 2. Iteration 1: Sensing Board (≈ $10)
 
-1. A move arrives from Lichess, for example `g8f6`.
-2. The LEDs light **from-square** in blue and **to-square** in green. For a capture, the to-square
-   blinks red until it is cleared.
-3. The board watches the sensors until the occupancy matches the expected position, then switches
-   the LEDs off and starts your turn.
-4. If you knock pieces over or set them wrong, a "sync" mode lights every square whose occupancy is
-   wrong.
+### 2.1 Physical layout
 
-### 2.4 Game flow
+- **Squares: 40 mm.** Board 320 × 320 mm. That's larger than the P1S's 256 mm bed, so the printed
+  parts come in **4 quadrants** (160 × 160 mm each) that join with dovetails.
+- **Layer stack, top to bottom:**
+  1. Paper with the printed squares, laminated with **clear packing tape** (it's slick, which helps
+     pieces slide in Iteration 2)
+  2. 2 mm cardboard or foam board (free from a box, or $1)
+  3. **Printed sensor grid**, 2.5 mm thick, 4 quadrants: a lattice with one reed-switch pocket in the
+     centre of each square, and channels for the row and column wires and diodes. Its underside is
+     flat, so the Iteration 2 carriage can run beneath it.
+  4. Printed perimeter frame, which also holds the 16 edge LEDs and the ESP32 in a side pocket
+- **Pieces:** printed. Use a design with a pocket in the base, pause the print at that height in
+  Bambu Studio, drop in a **6×3 mm magnet**, and resume. The magnet ends up sealed inside, with no glue. Print one set
+  in white and one in black. **Base diameter ≤ 18 mm** (see §3.2). About 80 g for both sets.
 
-```
-Boot → Wi-Fi → Lichess token OK?
-  → choose: [Challenge friend by username] [Accept incoming challenge] [Seek random opponent]
-  → Setup check: all 32 start squares occupied? (LEDs show missing squares)
-  → Loop:
-       my turn:   detect move → POST /api/board/game/{id}/move/{uci}
-       their turn: stream /api/board/game/stream/{id} → show move → wait until physically done
-  → Game end: LED animation; result on OLED
-```
+### 2.2 Sensing: reed switch matrix
 
-Clocks: show both clocks on the OLED. The time for the move you make *for* your opponent on your own board
-counts on your clock, so leave a little slack. Correspondence or longer time controls suit this board best.
+- 64 glass reed switches (2×14 mm), one under each square centre, all with the **same polarity orientation** of
+  piece magnets (mark the magnet's north side on each piece when you insert it, and print in a jig).
+- **8×8 matrix, one 1N4148 diode per switch**, so several pieces down never create "ghost"
+  readings. The 74HC595 pulls one row low at a time, and the ESP32 reads 8 column pins with pull-ups.
+  A full scan takes under 1 ms. Scan at 100 Hz and debounce over about 30 ms.
+- The reed switches use no power when idle. The whole board draws about 100 mA.
+- **Build a test strip first:** print one row of 8 squares, check that a 6×3 magnet trips the reed
+  through 2 mm of card + tape reliably, and that it doesn't trip a neighbouring square. Adjust the pocket depth if needed.
 
-### 2.5 Iteration 1 bill of materials (approx.)
+Wiring: 8 row wires + 8 column wires + 64 diodes. Use 0.2 mm enamelled wire or a salvaged ribbon
+cable, pressed into the printed channels. This is a 2–3 hour soldering job.
+
+### 2.3 Showing the opponent's move with 16 edge LEDs
+
+Eight LEDs along the file edge (a–h) and eight along the rank edge (1–8). One square = one file LED
++ one rank LED. The board shows **one square at a time** and moves on as the sensors see you act:
+
+1. **Blue** at file + rank of the **from-square** → when you lift that piece, the board moves to step 2
+2. **Green** at the **to-square** → when you place it there, done
+3. Capture: a **red** step first, "remove the piece on this square"
+4. Castling and en passant: the extra steps are added in order (e.g. king, then rook)
+5. **Sync mode:** if the occupancy doesn't match, the board cycles through each wrong square in amber
+
+### 2.4 Turning sensor changes into moves (unchanged from v1)
+
+When the occupancy has been stable for about 300 ms, find the **single legal move** whose resulting
+occupancy matches what the sensors see. That covers normal moves, captures (lift, lift, place),
+castling, en passant, and touching a piece then putting it back. No match → sync mode. Promotion: the board picks a queen automatically
+(Lichess "auto-queen"). To choose a different piece, set it in the setup page before the game, or as a
+later feature tap the promoted square twice to cycle the piece type.
+
+### 2.5 Iteration 1 bill of materials
 
 | Part | Qty | ~Cost |
 |---|---|---|
-| ESP32-S3 dev board | 1 | $10 |
-| Hall switches (DRV5032 / A3144) | 64 | $20 |
-| 74HC165 shift registers | 8 | $5 |
-| WS2812B LEDs (strip or PCB) | 64 | $15 |
-| Neodymium magnets 6×3 mm | 32 (+spares) | $10 |
-| OLED 128×64 + buttons | 1 | $8 |
-| Custom PCB (2 × 4-row halves, or 8 strips) | 1 set | $30–60 |
-| Board top (3 mm wood veneer or acrylic), frame | — | $30–60 |
-| Chess pieces (drill and glue the magnets in) | 1 set | $20–40 |
-| USB-C 5 V / 3 A supply | 1 | $10 |
-| **Total** | | **≈ $160–240** |
-
-Square size: 45–55 mm. Pieces must be no wider than about 70% of a square. That matters in Iteration 2.
+| ESP32-C3 SuperMini | 1 | $2.00 |
+| Reed switches 2×14 mm (from a 100-pack ~$3) | 64 | $2.00 |
+| 1N4148 diodes (from a 100-pack) | 64 | $0.40 |
+| 74HC595 | 1 | $0.10 |
+| WS2812B LEDs (cut from a 60/m strip) | 16 | $0.80 |
+| Neodymium magnets 6×3 mm (from a 100-pack) | 34 | $0.85 |
+| Enamelled / ribbon wire | — | $0.50 |
+| PLA: sensor grid ~90 g + frame ~60 g + pieces ~80 g | ~230 g | $3.45 |
+| Cardboard, paper, packing tape | — | $0–0.50 |
+| USB charger + cable | — | $0 (you already have one) |
+| **Total** | | **≈ $10** |
 
 ---
 
-## 3. Iteration 2: Moving Board
+## 3. Iteration 2: Moving Board (≈ $12 more)
 
-The Iteration 1 board is kept as it is. A motion system is added beneath it.
+Everything from Iteration 1 stays. Iteration 2 adds a printed Cartesian gantry under the sensor grid,
+which makes a printed base about 60 mm deep.
 
 ### 3.1 Mechanism
 
-- **CoreXY gantry** under the board top. Two NEMA 17 steppers, GT2 belts and linear rails or V-slot.
-  CoreXY keeps both motors fixed to the frame, so the moving carriage is light and the build stays
-  low (about 50–70 mm under the board).
-- **Carriage:** a 12 V lifting **electromagnet** (20–25 mm, about 2.5–5 kg hold) on a small servo or
-  solenoid, so it can drop away from the underside of the board when it travels empty. Switch it with a MOSFET.
-  PWM the magnet power to tune the grip.
-- **Drivers:** TMC2209 (quiet StealthChop) on a small controller (BTT SKR Pico, or driven
-  directly by the ESP32). Sensorless homing or two microswitches.
-- **Board top:** at most 3 mm thick, with **felt pads** under every piece so they slide quietly.
-  Iteration 2 sets the magnet size in the pieces: test magnet strength against the top's thickness before you commit.
-- **Capture parking:** a 2-column "graveyard" strip on each side of the board (outside the 8×8 grid)
-  where captured pieces are parked in known slots. This makes auto-setup possible later.
+- **Motors:** two **28BYJ-48 5 V** geared steppers with ULN2003 driver boards (about $1.50 each). They
+  are slow and weak, but pulling a 10 g piece over packing tape takes almost no force. The coils are
+  driven through a **second 74HC595** chained after the row driver, so no extra pins are used.
+- **Drive: printed rack and pinion** instead of belts, so there's nothing to tension or buy.
+  - **Y axis:** a printed rack along both sides of the base. The Y motor turns a **cross shaft** (a 4 mm steel rod or
+    M4 threaded rod from a hardware store, about $1) with a printed pinion at each end, so both
+    sides of the beam move together and it can't twist.
+  - **X axis:** the X motor rides on the beam, with its pinion on a rack along the beam.
+  - With a 20 mm pinion at about 15–20 RPM, the carriage moves at **15–20 mm/s**.
+- **Rails:** printed V-rails with PLA sliding on PLA and a little dry PTFE lube or candle wax. Optional:
+  8× 623ZZ bearings as rollers (+$1) for smoother running.
+- **Gripper:** an **SG90 servo** raises a **15×5 mm N52 magnet** up to about 1 mm below the sensor grid to "grab",
+  and lowers it about 10 mm to "release". A permanent magnet plus a servo replaces the
+  electromagnet and its 12 V supply, so **the whole board runs from one 5 V USB charger** (≈ 2 A peak; motor coils are
+  switched off when idle).
+- **Homing:** drive slowly into printed end stops. A 28BYJ-48 just skips steps harmlessly when it stalls,
+  so it needs no switches. Then raise the magnet, move to square a1 and **confirm the position with the
+  reed switch there**. The sensor matrix doubles as a position check.
+
+Gap budget, carriage magnet to piece magnet: about 1 mm air + 2.5 mm grid + 2 mm card + paper and tape ≈ **5.5 mm**.
+That is within reach of an N52 15×5 magnet pulling a 6×3 magnet, but **check it on the test strip**. If it
+slips, reduce the grid thickness to 1.6 mm, or use a 20×5 carriage magnet.
 
 ### 3.2 Path planning
 
 | Move | Path |
 |---|---|
-| Clear straight or diagonal line | Move centre to centre directly |
-| Knight, or a blocked path | Move from the centre to a **square edge or corner**, travel along the grid lines between pieces, then step into the destination centre |
-| Capture | First move the captured piece to its graveyard slot along the grid lines, then make the move |
-| Castling | King moves first, then the rook travels along the grid line around the king |
-| En passant | Remove the captured pawn first, then move |
-| Promotion | Park the pawn and fetch the promotion piece from the graveyard if one is there. Otherwise light the square and ask the human to swap it in. |
+| Clear straight or diagonal line | Centre to centre |
+| Knight, or a blocked line | Step onto the **line between squares**, travel along the grid lines, step into the destination |
+| Capture | Take the captured piece off the board to the **parking strip** along the board edge, then make the move |
+| Castling | King first, then the rook travels along the grid line around the king |
+| En passant | Remove the captured pawn, then move |
+| Promotion | Park the pawn, then light the square and ask the human to put in the new piece |
 
-Travelling along grid lines works only if the pieces are small enough to pass between neighbours. That is
-why the bases must be at most about 70% of the square width. Use A* on a doubled grid (centres plus edges)
-to find the route.
+**Size correction from v1:** v1 said piece bases could be up to about 70% of a square. That was wrong.
+A piece travelling along the line between two occupied squares passes their centres at half a square's distance.
+So the two bases must together be less than half a square: **base ≤ 45% of the square** →
+**18 mm bases on 40 mm squares**. This is why the board uses 40 mm squares with small pieces.
 
-### 3.3 Interaction with the sensors
+Routes come from A* on a 17×17 grid of square centres and the lines between them.
 
-- Ignore Hall readings **while the gantry is moving**, because the electromagnet trips the sensors.
-  Afterwards, check that the occupancy matches what is expected. If a piece slipped, retry once,
-  then ask the human (LED sync mode).
-- Calibration: home the gantry, then visit the four corner squares and store the offsets, so square
-  centres stay accurate even if the board top shifts.
+Parking: a 40 mm strip along each side, inside the frame, with 16 slots per side. The gantry covers it, so the frame is
+about 400 × 320 mm overall.
 
-### 3.4 Extras that become possible
+### 3.3 Sensors during movement
 
-- **Auto-setup:** reset all pieces to the start position at the beginning of a game. Pieces and squares
-  are not identified, so this needs either a known layout of the graveyard after the game, or a short
-  "piece ID" step in the app.
-- **Take back / review:** replay a game physically.
-- **Play vs. engine** while offline (Stockfish on a server, or the Lichess AI).
+Ignore the reed switches while the carriage is moving, because its magnet trips them. After each move,
+check that the occupancy matches what's expected. If not, retry once, then fall back to the
+Iteration 1 LED prompts and let the human fix it.
 
-### 3.5 Iteration 2 added bill of materials (approx.)
+### 3.4 Iteration 2 added bill of materials
 
 | Part | Qty | ~Cost |
 |---|---|---|
-| NEMA 17 steppers | 2 | $30 |
-| TMC2209 drivers + controller board | 1 | $35 |
-| GT2 belts, pulleys, idlers | 1 kit | $20 |
-| Linear rails / V-slot + carriages | 1 set | $50–80 |
-| 12 V electromagnet + MOSFET + servo lift | 1 | $15 |
-| 12 V / 5 A supply + buck converter to 5 V | 1 | $25 |
-| Felt pads, deeper enclosure | — | $30–60 |
-| **Added total** | | **≈ $200–270** |
+| 28BYJ-48 5 V stepper + ULN2003 board | 2 | $3.00 |
+| SG90 micro servo | 1 | $1.00 |
+| N52 magnet 15×5 mm | 1 | $0.60 |
+| 74HC595 (coil driver) | 1 | $0.10 |
+| 4 mm rod / M4 threaded rod, about 400 mm | 1 | $1.00 |
+| M3 screws (assortment, or ones you have) | — | $0.50 |
+| PLA: base, racks, rails, beam, carriage, pinions | ~350 g | $5.25 |
+| 623ZZ bearings (optional) | 8 | ($1.00) |
+| **Total** | | **≈ $11.50–12.50** |
 
 ---
 
-## 4. Play modes (both iterations)
+## 4. Play modes
 
 | You | Opponent | How |
 |---|---|---|
-| Board | Board | Both boards log into Lichess. One challenges the other by username. |
-| Board | Lichess app / website | The opponent just plays on Lichess as usual. |
-| Lichess app (on the go) | Board | Same thing in reverse: the person at home uses the board. |
-| Board | Random online player | Seek a game on Lichess (rapid or classical). |
-| Board | chess.com | **Not possible directly** (see §0). The only realistic routes are a partnership or using an existing licensed board. |
+| Board | Board | Both log in to Lichess; one challenges the other by username |
+| Board | Lichess app / website | The opponent plays on Lichess as usual |
+| Lichess app (on the go) | Board | Same thing in reverse |
+| Board | Random online player | Seek a game in the Lichess app; the board joins it |
+
+Time controls: correspondence or long rapid (15+10 or slower) suit Iteration 1 best. In Iteration 2,
+the gantry's time moving pieces falls between your moves, so it does **not** use your clock time.
 
 ---
 
-## 5. Software components
+## 5. Software layout
 
 ```
 chessboard/
-├── firmware/            ESP32 (PlatformIO, C++)
-│   ├── sensors/         74HC165 scan, debounce, occupancy bitboard
-│   ├── leds/            WS2812B renderer: move hints, sync mode, animations
-│   ├── chess/           legal moves, FEN/UCI, occupancy→move resolver
-│   ├── transport/       GameTransport interface; LichessTransport (HTTPS + ND-JSON stream)
-│   ├── ui/              OLED menus, buttons
-│   └── motion/          (Iteration 2) CoreXY kinematics, path planner, magnet control
-├── app/                 Setup portal (served by the ESP32) → later a phone app
-├── relay/  (optional)   Self-hosted WebSocket relay for private board-to-board games
-└── sim/                 Desktop simulator: fake sensors + a virtual board in the browser
+├── firmware/          ESP32-C3 (PlatformIO, Arduino framework, C++)
+│   ├── matrix/        74HC595 row drive, column read, debounce → 64-bit occupancy
+│   ├── leds/          16-LED edge display: step prompts, sync mode
+│   ├── chess/         legal moves, FEN/UCI, occupancy→move resolver
+│   ├── lichess/       HTTPS client, ND-JSON game stream, move POST
+│   ├── portal/        setup page (Wi-Fi + token)
+│   └── motion/        (Iter 2) stepper sequencing, servo, A* path planner, homing
+├── cad/               Printable parts (sensor grid quadrants, frame, pieces, gantry)
+└── sim/               Browser simulator: click squares to fake sensors, see the edge LEDs
 ```
 
-**Build the simulator first.** A browser page that emulates the 64 sensors and the LEDs lets you test
-move resolution, all the edge cases and the Lichess integration before any hardware exists. The
-firmware's `chess/` and `transport/` code should compile for both the ESP32 and the desktop.
+The simulator comes first: test the move logic and a full Lichess game before buying anything.
 
 ---
 
 ## 6. Milestones
 
 **Iteration 1**
-1. Simulator plus occupancy→move resolver, with unit tests for every move type in §2.2.
-2. Lichess integration from the simulator: challenge a friend and play a full game.
-3. Hardware: one 8-square test strip (sensors + LEDs) to tune magnet size and sensor height.
-4. Full 8×8 PCB and enclosure, then play a real remote game.
-5. Polish: setup portal, OLED menus, clocks, reconnecting after Wi-Fi drops.
+1. Simulator plus move resolver, with tests for every move type
+2. Play a full Lichess game from the simulator
+3. Order parts (≈ $15 out of pocket with pack sizes). Print a **one-row test strip** to tune reed and magnet distance
+4. Print the 4 grid quadrants and the frame, wire the matrix, and play a real remote game
+5. Print pieces with magnets sealed in
 
 **Iteration 2**
-6. Bench-test the gantry: move one piece across the 3 mm top. Tune the magnet, the felt and the speed.
-7. Path planner in the simulator, with knight moves, captures to the graveyard and castling.
-8. Integrate the gantry into the board and verify each move with the sensors.
-9. Extras: auto-setup, engine play, take-back replay.
+6. Print one axis (rack + rail + 28BYJ-48) and check speed and pull through the full stack
+7. Full gantry, homing, and path planner tested in the simulator
+8. Integrate the gantry, with sensor checks after each move
 
 ---
 
-## 7. Risks and open questions
+## 7. Risks
 
-- **Sensor crosstalk:** neighbouring piece magnets could trip the next square's sensor. Test spacing
-  and magnet strength on the test strip in milestone 3.
-- **Gantry magnet vs. hall sensors:** handled by ignoring the sensors during motion, but check that nothing
-  stays latched.
-- **Noise:** steppers with TMC2209 in StealthChop plus felt pads should be quiet enough for a living room.
-- **Lichess rate limits:** the Board API is meant for humans playing; one game stream per board is fine.
-- **Open questions for you:**
-  1. Is Lichess OK as the platform, given chess.com's limits?
-  2. Budget and tools: do you have a 3D printer, a soldering iron, or access to a laser cutter?
-  3. Board size and piece style (do you already have a set to fit magnets into)?
-  4. Which time controls do you mainly want: casual or correspondence, or timed rapid?
+- **Reed sensitivity / crosstalk:** depends on magnet orientation and depth. Tune with the test strip (milestone 3).
+- **Glass reeds are fragile:** buy a 100-pack (that leaves 36 spares) and seat them gently.
+- **Speed in Iteration 2:** 28BYJ-48 motors are slow. If that becomes annoying, upgrading to NEMA 17 + A4988 would
+  cost about $15 and needs a 12 V supply. The rack-and-pinion design stays the same.
+- **Magnet coupling through 5.5 mm:** check it before printing the full grid. Ways to fix it are listed in §3.1.
