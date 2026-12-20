@@ -3,3 +3,4 @@ exports/*
 !exports/.gitkeep
 .certs/
 __pycache__/
+chessboard/firmware/test/test_core

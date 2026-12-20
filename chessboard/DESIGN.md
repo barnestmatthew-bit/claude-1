@@ -1,4 +1,4 @@
-# Remote Chess Board: Design (v3)
+# Remote Chess Board: Design (v3.1)
 
 Play over-the-board chess with someone far away, using **Lichess** as the online platform.
 
@@ -12,6 +12,23 @@ Try it before building anything:
 - **Simulator** (`chessboard/sim/`): the board's actual logic (sensing, LED prompts, gantry path planning, Lichess)
   running in a browser. See [sim/README.md](sim/README.md).
 - **3D mockup** (`chessboard/mockup/dist/mockup.html`): both iterations to scale, assembled or exploded.
+- **Firmware** (`chessboard/firmware/`): ESP32-C3 code. The board logic is the simulator's, ported to C++ and tested.
+- **Printables** (`chessboard/cad/`): a script that generates the STLs: test strip, grid quadrants, soldering comb,
+  magnet pucks and the gantry fit test.
+
+## What changed in v3.1
+
+| | v3 | **v3.1** | Why |
+|---|---|---|---|
+| Firmware | Simulator only | **ESP32 firmware**: core logic host-tested (70 checks, perft-verified); Lichess client, setup page, scanning, gantry | §1 |
+| Wire layout | Two wire levels on top with printed bridges | **Columns on top, rows underneath**, one hole per square | The plate itself insulates the crossings; no bridges to print or wires to thread |
+| Reed position | Centred | **Offset 5 mm, chosen on the test strip** (0 / 3 / 5 / 7 mm) | A flat reed centred under a vertical magnet can have a dead spot |
+| Y drive | One motor + 4 mm steel cross shaft | **One motor per beam end**, same signals | No rod to cut, no bearings or couplers, and homing re-squares the beam |
+| Gantry fixings | M3 screws, hardboard base | **No screws**: keyed, numbered parts; press-fit pinions; crush-rib motor sockets | §3.5: about 1 hour, no tools besides a flush cutter |
+| Gantry wiring | Soldered to the main board | **Plug-in**: the hub is built with Iteration 1; the gantry uses Dupont ribbon and a mini breadboard | Iteration 2 needs no soldering |
+| Magnet height | Servo stops ~1 mm under the grid | **Felt skid rides on the grid**; a printed flexure takes up the slack | Nothing to adjust |
+| Pinion | 20 mm | **24 mm** (module 1, 24 teeth) | ~18 mm/s at the 28BYJ-48's ~15 rpm |
+| Cost | ≈ $16 + $15 | **≈ $17 + $14** | A stripboard hub was missing from v3's list; no steel rod or hardboard now |
 
 ## What changed in v3
 
@@ -50,7 +67,7 @@ app, and the board joins the active game automatically. Setup needs a personal A
 │ 64 reed switches (8×8 diode matrix) ─┐       │                  │ Their board      │
 │ 16 WS2812B edge LEDs  ◄─────────────┤ ESP32-C3│   Wi-Fi/HTTPS    │   or             │
 │ 74HC595 (row drive)  ◄──────────────┤ SuperMini◄───────────────►│ Lichess app/web  │
-│ (Iter 2) 74HC595 → 2× ULN2003 → 2× 28BYJ-48 │   Lichess Board  │                  │
+│ (Iter 2) 74HC595 → 3× ULN2003 → 3× 28BYJ-48 │   Lichess Board  │                  │
 │ (Iter 2) SG90 servo (magnet lift)  ◄─┘       │   API            │                  │
 └──────────────────────────────────────────────┘                  └──────────────────┘
 ```
@@ -59,12 +76,22 @@ Pin budget (ESP32-C3 SuperMini, 13 usable GPIO): 3 for the 74HC595 chain (8 matr
 in Iteration 2), 8 matrix columns, 1 LED data line, 1 servo PWM = **13**.
 
 The simulator's `sim/core/` folder (`chess.js`, `resolver.js`, `controller.js`, `planner.js`, `geometry.js`) is
-written as the firmware's reference implementation: plain data structures, no browser APIs, all unit tested.
-Porting it to C++ for the ESP32 is the next software step.
+the reference implementation. `firmware/lib/core/` is its C++ port, with the same tests run on a PC
+(`make -C chessboard/firmware/test`): perft to depth 4, resolver, controller and planner cases. The rest of the firmware
+(`firmware/src/`) drives the hardware:
+
+- **Scanning.** A 2 kHz timer owns the 595 chain: one rank per tick (250 full scans a second) plus stepper half-steps.
+- **Lichess.** One ndjson stream at a time over HTTPS (certificates checked), plus a short-lived connection per move
+  sent. The board resyncs from the server whenever they disagree.
+- **Setup page.** On first boot, or if you power up with pieces on a1 and h8 only, the board opens its own Wi-Fi
+  network so you can enter your Wi-Fi and Lichess token.
+
+It is type-checked against stub headers but **not yet built with the ESP32 toolchain or run on hardware**
+(see `firmware/README.md`).
 
 ---
 
-## 2. Iteration 1: Sensing Board (≈ $16)
+## 2. Iteration 1: Sensing Board (≈ $17)
 
 ### 2.1 Size and layout
 
@@ -79,9 +106,10 @@ Layer stack, top to bottom:
 
 1. Paper with the printed squares, laminated with **clear packing tape** (slick, so pieces slide in Iteration 2)
 2. 2 mm card (500 × 400, covering the board and both parking strips)
-3. **Printed sensor grid**, 2.5 mm thick: 4 board quadrants (200 × 200 mm) + 4 parking-strip halves
-   (50 × 200 mm), joined with dovetails. Each square has a pocket for its reed switch and diode, and
-   two levels of wire channels (§2.3). The underside is flat for the gantry.
+3. **Printed sensor grid**, 2.8 mm thick: 4 board quadrants (200 × 200 mm, `cad/stl/grid_quadrant_*.stl`) joined by
+   dovetails on the inside edges only, plus plain 50 × 200 plates under the parking strips. Each square has an
+   L-shaped pocket for its reed switch and diode. Column wires run in channels on top, row wires in grooves
+   underneath (§2.3). The underside stays flat for the gantry: solder joints sit in counterbores.
 4. **Printed frame ring** holding the 16 edge LEDs, the ESP32 and the USB-C port. At 584 mm it's printed
    in 6 dovetailed segments (4 corners + 2 long sides) to fit the P1S's 256 mm bed.
 
@@ -99,28 +127,56 @@ That's about 200 g of PLA for both sets, printed in two colours. Add a few grams
 
 - 64 glass reed switches (2×14 mm), one under each square's centre, **8×8 matrix with one 1N4148 diode each** so
   several occupied squares never create ghost readings. A 74HC595 pulls one row low at a time; the ESP32 reads 8 column
-  pins with pull-ups. Scan at 100 Hz, debounce about 30 ms.
-- **Build a test strip first:** print one row of 8 squares and check that a 10×3 magnet trips the reed through
-  card + paper + tape, and doesn't trip the next square. Adjust the pocket depth if needed.
+  pins with pull-ups. Scan at 250 Hz, debounce about 30 ms.
+- **Build the test strip first** (`cad/stl/test_strip_4sq.stl`, 27 g). Its four squares place the reed 0, 3, 5 and
+  7 mm off-centre (count the dimples). A reed lying flat under a vertical magnet can have a dead spot right at its
+  centre, because both blades see the same pole. Put card, paper and tape on top, then slide a magnet puck
+  (`magnet_puck_20/28.stl`) across each square. Keep the offset that trips cleanly anywhere near the centre, and
+  doesn't trip from the next square. Set it as `REED_OFFSET` in `cad/printables.py` (default 5) and regenerate the
+  quadrants.
 
 ### 2.3 Printed aids that cut the soldering time
 
-Freehand wiring would be about 3 hours of measuring, stripping and soldering 192 joints. Four printed parts
-turn most of that into repetitive, quick joints:
+Freehand wiring is about 3 hours of measuring, stripping and soldering 192 joints. Instead, the printed parts set every
+wire and lead in place, so each joint is a quick touch of the iron.
 
-1. **Bend-and-tin comb (16 slots).** Each slot holds a reed switch and its diode. A printed radius bends the reed
-   leads 3 mm from the glass, where they won't crack. The diode's anode lead crosses the reed lead, so you solder
-   16 identical joints in a row, then flip the comb and trim. 64 joints in about 15 minutes.
-2. **Snap-in pockets in the grid.** Each reed-and-diode module clicks into its square's pocket in exactly one
-   orientation. Its two free leads then lie across that square's row wire and column wire.
-3. **Two-level bus channels.** Row wires run in a lower channel, column wires in an upper one, with printed bridges
-   holding them 1 mm apart where they cross. So you can use **bare tinned copper wire (0.6 mm)**: no insulation,
-   no stripping, and no cutting 16 lengths. Lay each wire full length in one go, then pre-tin it once with the iron.
-4. **Edge tension clips.** Small printed clips at the grid edge hold each bus wire straight and taut while you work.
+**1. Bend comb and press bar** (`reed_bend_comb.stl`, `reed_press_bar.stl`). The comb holds 8 modules in exactly the
+shape the grid pocket wants:
 
-After that, each of the 128 module-to-bus joints is a one-second touch of the iron, because both sides are already
-tinned and held in place. Estimate: **about 1 hour total**, and the wiring comes out neat enough to debug.
-The jigs use about 30 g of PLA.
+- Each reed's right lead wraps a printed post 4 mm from the glass, where it can't crack the seal.
+- The diode's anode lead lies beside it in the same groove.
+- Press the bar down to seat all the leads, then solder the 8 anode joints in a row.
+- The cathode lead pokes through a hole in the comb. Cut it flush underneath, which leaves the right length to reach
+  the row wire.
+
+Do 8 at a time, 8 times: 64 modules in about 15 minutes.
+
+**2. L-shaped pockets.** Each module drops into its square's pocket only one way round. The left reed lead then lies
+across the column wire's channel, and the cathode lead goes down through the square's hole.
+
+**3. Wires on opposite faces.** The two buses never touch, so you can use **bare tinned copper wire (0.6 mm)**: no
+insulation and no stripping.
+
+- **Columns:** 8 wires on top, one straight channel per file.
+- **Rows:** 8 wires in grooves underneath, one per rank.
+- The 2.8 mm plate insulates every crossing, so there are no bridges to print or wires to thread.
+- Each wire runs full length across both quadrants (the dovetails avoid the channels). Tape the ends, then tin it once.
+
+**4. Counterbores under every hole** keep the cathode-to-row solder joint below the flat underside, so the gantry's
+skid never catches on it.
+
+Result: 64 bench joints in the comb, then 128 one-second joints on wires that are already tinned and held in place.
+**About 1 hour in total.** The jigs, test strip and pucks use about 70 g of PLA.
+
+**5. The hub** (build it now, even if Iteration 2 comes later). One small stripboard holds:
+
+- the ESP32-C3 on header sockets;
+- **both** 74HC595s in sockets;
+- a 3-pin LED header;
+- 8 + 8 matrix wires;
+- a 13-pin **gantry header**: 8 coil lines, servo, 2× 5 V, 2× GND.
+
+The second 595 costs $0.10 and does nothing in Iteration 1, but with it in place Iteration 2 is entirely plug-in.
 
 ### 2.4 Showing the opponent's move with 16 edge LEDs
 
@@ -158,39 +214,64 @@ The board finds the move from which squares are occupied and which were lifted
 | ESP32-C3 SuperMini | 1 | $2.00 |
 | Reed switches 2×14 mm (from a 100-pack) | 64 | $2.00 |
 | 1N4148 diodes (from a 100-pack) | 64 | $0.40 |
-| 74HC595 | 1 | $0.10 |
+| 74HC595 (rows, plus the gantry's coil driver, fitted now) | 2 | $0.20 |
+| Stripboard, 2 DIP-16 sockets, header pins (the hub) | 1 | $0.60 |
 | WS2812B LEDs (cut from a 60/m strip) | 16 | $0.80 |
 | Neodymium magnets 10×3 mm (from a 100-pack) | 34 | $1.40 |
 | Tinned copper wire 0.6 mm, 10 m | 1 | $1.00 |
-| PLA: grid ~170 g, frame ~130 g, pieces ~200 g, jigs ~30 g | ~530 g | $8.00 |
+| PLA: grid ~170 g, frame ~130 g, pieces ~200 g, jigs + test strip ~70 g | ~570 g | $8.50 |
 | Card, paper, packing tape | — | $0.50 |
 | USB charger + cable | — | $0 (you already have one) |
-| **Total** | | **≈ $16** |
+| **Total** | | **≈ $17** |
 
 ---
 
-## 3. Iteration 2: Moving Board (≈ $15 more)
+## 3. Iteration 2: Moving Board (≈ $14 more)
 
 Everything from Iteration 1 stays. A gantry is added underneath, in a base about 62 mm deep.
 
-### 3.1 Mechanism
+### 3.1 Mechanism, designed for assembly
 
-- **Base:** 3 mm hardboard (or a stiff corrugated box) with printed corner brackets. The base is too big to print
-  cheaply, and it carries no load.
-- **Motors:** two **28BYJ-48 5 V** geared steppers with ULN2003 boards. Their coils are driven through a second
-  74HC595 chained after the row driver.
-- **Drive: printed rack and pinion.** There are no belts to buy or tension.
-  - **Y axis:** racks along both long sides. They double as V-rails. The beam carries a **4 mm steel cross shaft** with a
-    pinion at each end, turned by the Y motor, so both ends of the beam move together and it can't twist.
-  - **X axis:** a rack along the beam. The carriage rides on it with the X motor on board.
-- **Gripper:** an **SG90 servo** raises a **15×5 mm N52 magnet** to about 1 mm under the sensor grid to grab a piece,
-  and drops it about 10 mm to let go. No electromagnet and no 12 V supply: **everything runs from one 5 V USB charger**
-  (about 2 A peak, and the motor coils are switched off when idle).
-- **Homing:** drive slowly into printed end stops (the 28BYJ-48 simply skips steps when stalled), raise the magnet over a1,
-  and **check the position with a1's reed switch**.
+Goals of this pass:
 
-Magnet gap, carriage magnet to piece magnet: about 1 mm air + 2.5 mm grid + 2.2 mm card, paper and tape ≈ 5.7 mm.
-Check that the 15×5 magnet pulls a 10×3 magnet reliably through that on the test strip.
+- no screws, no cut metal and no soldering;
+- every printed part fits only one place, one way round;
+- nothing to adjust, because the firmware calibrates itself.
+
+- **Frame instead of a base.** Two printed side walls, each 2 segments, carry the Y racks on their inner faces. Two
+  tie bars (3 segments each) run front and back. The walls slot into the ties with one-way T-keys, so the frame comes
+  out square without measuring. It stands on the table: no hardboard. The Iteration 1 board lifts on and off, located
+  by 4 pegs.
+- **Racks.** Rack and pinion are module 1. Each wall segment is exactly 72 teeth (226.2 mm) long, so the teeth stay in
+  phase across joints. Segments join with a keyed lap and a printed pin, and are numbered 1→2.
+- **Y drive: one 28BYJ-48 at each end of the beam**, each with its own 24-tooth pinion on its own rack.
+  - Both ULN2003 boards take the same four coil lines from the second 595, with the right-hand one wired in mirror
+    order on the mini breadboard (diagram in §3.5).
+  - This replaces v3's 4 mm steel cross shaft and its bearings and couplers.
+  - The two ends can't drift apart for long: **homing drives both ends into the front stop every time**, which
+    re-squares the beam.
+- **Beam.** A U-channel in 3 keyed segments, with the X rack along its top. The carriage slides in from the end and an
+  end cap clicks on, so it's captured and can't fall off.
+- **Motors** drop into crush-ribbed sockets (the can is a press fit, two pins locate the ears). **Pinions** have a
+  D-flat bore that presses onto the motor shaft, chamfered so it starts straight. **ULN2003 boards and the servo**
+  clip into printed cradles.
+- **Gripper.** An SG90 servo lifts a **15×5 mm N52 magnet** on a printed flexure arm. A felt pad on the magnet rides
+  lightly on the grid's flat underside, and the flexure absorbs any extra servo travel, so there's **no height to set**.
+  Dropping it about 10 mm lets go of the piece.
+- **Power.** Everything runs from one 5 V USB charger: about 2 A peak, and coils switch off whenever the gantry stops.
+- **Homing and self-check** (firmware). Drive slowly into the front-left stops (a stalled 28BYJ-48 just skips), then
+  raise the magnet under an empty centre square and **confirm its reed switch closes**. If it doesn't, the serial log
+  says so and the board falls back to LED prompts.
+
+Magnet gap, carriage magnet to piece magnet: 0.5 mm felt + 2.8 mm grid + 2.2 mm card, paper and tape ≈ 5.5 mm.
+Check that the 15×5 magnet pulls a 10×3 magnet reliably through that on the test strip before printing the gantry.
+
+**Fit test first** (`cad/stl/gantry_fit_test.stl` + `gantry_pinion_m1_z24.stl`, 18 g):
+
+- a plate with the motor socket and a 20-tooth rack;
+- push the motor in and the pinion on, then run it from the board to check the mesh, the shaft fit and the speed.
+- The STL's rack and pinion are checked in CAD: they roll through a full tooth with zero overlap and about 0.27 mm of
+  radial play.
 
 ### 3.2 Path planning and piece size
 
@@ -233,15 +314,45 @@ the occupancy. If it doesn't match, it falls back to LED prompts so you can fix 
 
 | Part | Qty | ~Cost |
 |---|---|---|
-| 28BYJ-48 5 V stepper + ULN2003 board | 2 | $3.00 |
+| 28BYJ-48 5 V stepper + ULN2003 board | 3 | $4.50 |
 | SG90 micro servo | 1 | $1.00 |
-| N52 magnet 15×5 mm | 1 | $0.60 |
-| 74HC595 (coil driver) | 1 | $0.10 |
-| 4 mm steel rod, 600 mm | 1 | $1.20 |
-| M3 screws | — | $0.50 |
-| PLA: racks, rails, beam, carriage, pinions ~320 g, corner brackets ~60 g | ~380 g | $5.70 |
-| 3 mm hardboard base (or a box) | 1 | $3.00 |
-| **Total** | | **≈ $15** |
+| N52 magnet 15×5 mm + a felt pad | 1 | $0.80 |
+| 170-point mini breadboard (the beam's junction) | 1 | $0.50 |
+| Dupont jumper ribbon, 40 cm (peel off 13 + 9 wires) | 1 | $1.00 |
+| PLA: walls with racks ~160 g, tie bars ~105 g, beam ~90 g, carriage, pinions and clips ~60 g | ~415 g | $6.20 |
+| **Total** | | **≈ $14** |
+
+The coil-driver 595 is already on the hub from Iteration 1. No screws, no rod, no base board.
+
+### 3.5 Assembly, step by step (about 1 hour)
+
+Print plates for the P1S: walls (2 plates), tie bars (1), beam (1), and carriage + pinions + clips (1). Every part is
+embossed with its number and an arrow pointing to the front.
+
+1. **Frame.** Push wall segments 1→2 together on each side and pin them. Slide the four tie bars onto the walls' T-keys.
+   The keys only fit one way, and the frame squares itself.
+2. **Y motors.** Press a motor into the socket at each beam end and push a pinion onto each shaft until it's flush.
+   Clip a ULN2003 board into the cradle beside each motor, and plug each motor's own 5-pin cable into its board.
+3. **Carriage.** Fit the X motor and pinion the same way, clip in the servo, then press the magnet into the flexure arm
+   and stick on the felt. Clip the third ULN2003 board on top. Slide the carriage onto the beam and click the end cap
+   on.
+4. **Beam into frame.** Lower the beam so its shoes sit on the wall rails and both pinions mesh. It only goes in with
+   the arrows pointing to the front.
+5. **Wiring.** Clip the mini breadboard onto the beam, then make three runs of plug-in jumpers:
+
+   | From | To | Wires |
+   |---|---|---|
+   | Hub gantry header | Beam breadboard (13-wire ribbon in a loose loop under the beam) | X1–X4, Y1–Y4, servo, 2× 5 V, 2× GND |
+   | Beam breadboard | Left Y ULN2003 | Y1, Y2, Y3, Y4 → IN1–IN4, plus 5 V and GND |
+   | Beam breadboard | Right Y ULN2003 (mirrored) | Y4, Y3, Y2, Y1 → IN1–IN4, plus 5 V and GND |
+   | Beam breadboard | Carriage (9-wire ribbon loop) | X1–X4 → X ULN2003 IN1–IN4; servo signal; 2× 5 V; 2× GND |
+
+   Then clip the lid over the breadboard so the jumpers can't work loose.
+6. **Board on top.** Set the Iteration 1 board on its four pegs. In the setup page, choose "Iteration 2". At power-up,
+   the gantry homes and runs its self-check.
+
+If an axis runs backwards, flip `X_DIR` or `Y_DIR` in `firmware/src/config.h`. If the right-hand Y motor fights the
+left, its four jumpers are not mirrored.
 
 ---
 
@@ -264,13 +375,15 @@ time, between your opponent's move and yours, so leave some slack.
 **Iteration 1**
 1. ~~Simulator with the move resolver, LED prompts and tests~~ ✅ (`chessboard/sim`)
 2. Play a real Lichess game from the simulator (needs your token; see sim/README.md)
-3. Order parts (about $20 out of pocket with pack sizes). Print a **one-row test strip** and the bend-and-tin comb
-4. Port `sim/core` to ESP32 C++ (PlatformIO), run the same tests on desktop
+3. Order parts (about $20 out of pocket with pack sizes). Print the **test strip**, magnet pucks and bend comb
+   (STLs ready in `cad/stl/`); pick the reed offset
+4. ~~Port `sim/core` to ESP32 C++ (PlatformIO), run the same tests on desktop~~ ✅ (`firmware/`; still to do:
+   build with the ESP32 toolchain and flash)
 5. Print the grid and frame, wire the matrix, play a real remote game
 6. Print pieces with sealed magnets
 
 **Iteration 2**
-7. Print one axis and check speed and grip through the full layer stack
+7. Print the **gantry fit test** (STL ready); check the mesh, the speed, and the magnet's grip through the full layer stack
 8. Full gantry and homing; planner already tested in the simulator
 9. Integrate, with sensor checks after every move
 
@@ -278,10 +391,15 @@ time, between your opponent's move and yours, so leave some slack.
 
 ## 6. Risks
 
-- **Reed sensitivity / crosstalk** depends on magnet orientation and pocket depth. Tune them on the test strip.
-- **Glass reeds are fragile.** The bend-and-tin comb bends the leads at a safe distance. Buying a 100-pack leaves 36 spares.
+- **Reed sensitivity / crosstalk** depends on magnet orientation and reed offset. The test strip tries four offsets.
+- **Firmware is untested on hardware.** The board logic is host-tested; the hardware layer, Lichess client and setup
+  page have only been type-checked. Expect a debugging session on first flash.
+- **Two Y motors can slip apart** if one end binds. Homing squares the beam again, and the self-check catches a bad
+  position. If it happens often, home before every move (adds about 10 s).
+- **Glass reeds are fragile.** The bend comb bends the leads at a safe distance. Buying a 100-pack leaves 36 spares.
 - **Gantry speed:** a typical move takes about 19 s. Upgrading to NEMA 17 + A4988 (about +$15, needs a 12 V supply)
-  would make it 3–4× faster with the same racks.
-- **Magnet grip through ~5.7 mm:** check it before printing the full grid. If it slips, make the grid 1.6 mm thick, or use a 20×5 carriage magnet.
+  would make it 3–4× faster with the same racks (two drivers would share the Y step signal).
+- **Magnet grip through ~5.5 mm:** check it on the test strip before printing the full grid. If it slips, use a
+  20×5 carriage magnet or thinner card.
 - **Piece clearance is 1 mm.** If pieces brush each other in practice, raise `MARGIN` in `geometry.js`. More moves will
   then fall back to LED prompts, or you can make the pieces 1–2 mm smaller.

@@ -277,16 +277,22 @@ function buildGantry() {
   const floor = 3;
   // Y racks along both long sides (fixed to the tray floor), doubling as V-rails.
   for (const x of [TOP_X0 - 22, TOP_X1 + 22]) { const r = rack(BOARD + 10); r.position.copy(P(x, BOARD / 2, floor)); g.add(r); }
-  // The moving beam, its cross shaft with a pinion at each end, and the Y motor that turns the shaft.
+  // The moving beam. One Y motor at each end, each with its own pinion on its own rack: no cross shaft.
+  // Both motors get the same coil signals (mirrored wiring on one side), and homing squares the beam every time.
   const beamY = gantryState.y, beamH = 24;
   const beam = mesh(new RoundedBoxGeometry(TOP_X1 - TOP_X0 + 60, 12, 22, 3, 3), mat.beam);
   beam.position.copy(P((TOP_X0 + TOP_X1) / 2, beamY, beamH)); g.add(beam);
-  const shaft = mesh(new THREE.CylinderGeometry(2, 2, TOP_X1 - TOP_X0 + 56, 16), mat.steel);
-  shaft.rotation.z = Math.PI / 2; shaft.position.copy(P((TOP_X0 + TOP_X1) / 2, beamY - 16, floor + 19)); g.add(shaft);
-  for (const x of [TOP_X0 - 22, TOP_X1 + 22]) {
+  for (const [x, side] of [[TOP_X0 - 22, -1], [TOP_X1 + 22, 1]]) {
     const pn = pinion(10, 7); pn.rotation.z = Math.PI / 2; pn.position.copy(P(x, beamY - 16, floor + 19)); g.add(pn);
+    const ym = motor28BYJ(); ym.rotation.z = -side * Math.PI / 2; ym.scale.setScalar(0.95);
+    ym.position.copy(P(x - side * 16, beamY - 16, floor + 19)); g.add(ym);
+    // Y driver board clipped to the beam end.
+    const uln = mesh(new RoundedBoxGeometry(32, 1.6, 35, 1, 0.6), mat.pcb);
+    uln.position.copy(P(x - side * 40, beamY + 2, beamH + 7)); g.add(uln);
   }
-  const ym = motor28BYJ(); ym.rotation.z = -Math.PI / 2; ym.position.copy(P(TOP_X1 + 6, beamY - 16, floor + 19)); ym.scale.setScalar(0.95); g.add(ym);
+  // Solderless junction on the beam: a 170-point mini breadboard under a clip-on lid.
+  const bb = mesh(new RoundedBoxGeometry(46, 9, 34, 1.5, 1), mat.rack);
+  bb.position.copy(P(TOP_X1 - 70, beamY - 2, beamH + 10)); g.add(bb);
   // X rack along the beam, and the carriage riding on it with the X motor, servo and magnet.
   const xr = rack(TOP_X1 - TOP_X0, 'x'); xr.position.copy(P((TOP_X0 + TOP_X1) / 2, beamY + 14, beamH - 4)); xr.scale.set(0.8, 0.7, 1); g.add(xr);
   const car = new THREE.Group();
@@ -298,14 +304,12 @@ function buildGantry() {
   const magnet = mesh(new THREE.CylinderGeometry(7.5, 7.5, 5, 40), mat.magnet); magnet.position.set(5, 23.5, -4); car.add(magnet);
   car.position.copy(P(gantryState.x - 5, beamY + 4, beamH + 11));
   g.add(car);
-  // Electronics on the tray floor: ESP32-C3 SuperMini and two ULN2003 driver boards.
+  // The hub on the tray floor: ESP32-C3 SuperMini and both 74HC595s on one stripboard (built with Iteration 1).
   const board = (w, d, m, x, y) => {
     const b = mesh(new RoundedBoxGeometry(w, 1.6, d, 1, 0.6), m); b.position.copy(P(x, y, floor + 0.8)); g.add(b);
     const c = mesh(new RoundedBoxGeometry(w * 0.45, 2.5, d * 0.35, 1, 0.5), mat.chip); c.position.copy(P(x, y, floor + 2.6)); g.add(c);
   };
-  board(22, 18, mat.pcbBlue, -20, 330);
-  board(35, 32, mat.pcb, -20, 60);
-  board(35, 32, mat.pcb, -20, 110);
+  board(48, 30, mat.pcbBlue, -20, 320);
 }
 
 // ---------- assembly & explode ----------
@@ -341,7 +345,7 @@ const ui = {
   title: document.querySelector('[data-title]'), cost: document.querySelector('[data-cost]'), size: document.querySelector('[data-size]'),
   callouts: document.querySelector('[data-callouts]'),
 };
-const COST = { 1: 16, 2: 31 };
+const COST = { 1: 17, 2: 31 };
 function updateUI() {
   ui.it.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(+b.dataset.n === iteration)));
   ui.ex.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String((b.dataset.e === '1') === (explodeTarget === 1))));
@@ -358,7 +362,7 @@ const CALLOUTS = [
   { layer: 'top', at: [430, 380, 3], text: 'Paper squares + packing tape on 2 mm card' },
   { layer: 'ring', at: [LED_RANK_X, 330, 8], text: '16 edge LEDs (file + rank)' },
   { layer: 'grid', at: [-30, 60, 3], text: 'Printed grid · 64 reed switches + diodes' },
-  { layer: 'gantry', at: [150, 75, 40], text: 'Gantry · 2× 28BYJ-48, servo-lifted magnet' },
+  { layer: 'gantry', at: [150, 75, 40], text: 'Gantry · 3× 28BYJ-48 (one per beam end), servo-lifted magnet' },
 ];
 ui.callouts.innerHTML = CALLOUTS.map((c) => `<div class="callout"><span class="a-label">${c.text}</span></div>`).join('');
 const calloutEls = [...ui.callouts.children];

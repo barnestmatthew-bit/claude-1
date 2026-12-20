@@ -1,0 +1,7 @@
+{
+  "name": "rcb-core",
+  "version": "0.1.0",
+  "description": "Remote chess board logic: rules, move resolver, board controller, gantry planner. No Arduino dependencies.",
+  "frameworks": "*",
+  "platforms": "*"
+}
