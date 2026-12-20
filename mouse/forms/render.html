@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>mouse studio</title>
+<style>html,body{margin:0;background:#ECE2D6;overflow:hidden}</style>
+<script type="importmap">{"imports":{"three":"./three/build/three.module.js","three/addons/":"./three/examples/jsm/"}}</script>
+</head><body>
+<script type="module">
+import * as THREE from 'three';
+import { STLLoader } from 'three/addons/loaders/STLLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
+
+const q = new URLSearchParams(location.search);
+const names = (q.get('c') || 'stone').split(',');
+const view = q.get('view') || 'hero';
+const W = +(q.get('w') || 1600), H = +(q.get('h') || 1100);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(W, H);
+renderer.setPixelRatio(1);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.VSMShadowMap;
+document.body.appendChild(renderer.domElement);
+
+const bg = new THREE.Color('#E9DED0');
+const scene = new THREE.Scene();
+scene.background = bg;
+scene.fog = new THREE.Fog(bg, 500, 1400);
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.55;
+
+// desk
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(4000, 4000),
+  new THREE.MeshStandardMaterial({ color: '#E9DED0', roughness: 1.0 }));
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+
+// key light top-left, soft
+const key = new THREE.DirectionalLight('#FFF4E6', 2.6);
+key.position.set(-160, 260, 140);
+key.castShadow = true;
+key.shadow.mapSize.set(4096, 4096);
+const sc = key.shadow.camera; sc.left = -260; sc.right = 260; sc.top = 260; sc.bottom = -260; sc.near = 1; sc.far = 900;
+key.shadow.radius = 18; key.shadow.blurSamples = 25; key.shadow.bias = -0.0004;
+scene.add(key);
+const rim = new THREE.DirectionalLight('#FFE8D6', 0.7);
+rim.position.set(200, 120, -200);
+scene.add(rim);
+scene.add(new THREE.HemisphereLight('#FFF8F0', '#C9B8A4', 0.45));
+
+const meta = await (await fetch('out/scene.json')).json();
+const loader = new STLLoader();
+const spacing = 125;
+const root = new THREE.Group();
+root.rotation.x = -Math.PI / 2;   // models are z-up
+scene.add(root);
+
+for (const [k, n] of names.entries()) {
+  const g = new THREE.Group();
+  g.position.y = (names.length - 1) * spacing / 2 - k * spacing;  // spread along model y (left/right)
+  for (const p of meta[n].parts) {
+    let geo = await loader.loadAsync('out/' + p.file);
+    geo = toCreasedNormals(geo, Math.PI / 5);
+    const mat = new THREE.MeshPhysicalMaterial({
+      color: p.color, roughness: p.part === 'wheel' ? 0.75 : 0.48,
+      clearcoat: 0.25, clearcoatRoughness: 0.55, sheen: 0.3, sheenRoughness: 0.8,
+    });
+    const m = new THREE.Mesh(geo, mat);
+    m.castShadow = true; m.receiveShadow = true;
+    g.add(m);
+  }
+  root.add(g);
+}
+
+// cameras: target is the model centre; x forward in model space = -z in three after rotation? (x stays x)
+const cam = new THREE.PerspectiveCamera(22, W / H, 1, 3000);
+const views = {
+  hero:  [[230, 150, 215], [4, 12, 0]],    // front-left 3/4, from above
+  back:  [[-250, 150, 180], [0, 12, 0]],
+  side:  [[0, 70, 330], [0, 14, 0]],
+  top:   [[0.01, 420, 0], [0, 0, 0]],
+  front: [[330, 80, 0], [0, 14, 0]],
+  line:  [[260, 230, 0], [0, 10, 0]],
+};
+const [pos, tgt] = views[view];
+const s = names.length > 1 ? 1.9 : 1;
+cam.position.set(pos[0] * s, pos[1] * s, pos[2] * s);
+cam.lookAt(...tgt);
+renderer.render(scene, cam);
+window.__done = true;
+</script></body></html>
