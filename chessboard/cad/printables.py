@@ -327,21 +327,9 @@ def save(m, name):
 
 
 def main():
-    save(test_strip(), "test_strip_4sq")
-    for q in ["SW", "SE", "NW", "NE"]:
-        save(quadrant(q), f"grid_quadrant_{q}")
-    save(bend_comb(), "reed_bend_comb")
-    save(press_bar(), "reed_press_bar")
-    save(puck(20), "magnet_puck_20")
-    save(puck(28), "magnet_puck_28")
-    save(skin_quadrant(), "top_skin_quadrant_x4")
-    save(dark_tile(), "top_dark_tile_x32")
-    save(parking_strip(), "parking_strip_x4")
-    save(parking_dot(), "parking_dot_x16")
-    save(pinion(), "gantry_pinion_m1_z24")
-    save(gantry_fit_test(), "gantry_fit_test")
-    pause = MAG_Z + MAG_H
-    print(f"\nMagnet pucks and pieces: pause at the first layer above {pause:.1f} mm, drop the magnet in north-up, resume.")
+    """The STLs are now written by build.py (all parts of both boards, sorted into folders)."""
+    import build
+    build.main()
 
 
 if __name__ == "__main__":

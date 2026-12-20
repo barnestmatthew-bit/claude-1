@@ -1,0 +1,48 @@
+group,part,qty,g_each,g_total,print note
+frame,wall_side_0,2,52.4,104.8,upright; print one mirrored for the right side
+frame,wall_side_1,2,46.6,93.2,upright; print one mirrored for the right side
+frame,wall_side_2,2,52.4,104.9,upright; print one mirrored for the right side
+frame,wall_end_0,2,47.4,94.9,upright
+frame,wall_end_1,2,44.8,89.7,upright
+frame,wall_end_2,2,47.5,94.9,upright
+frame,wall_clip,8,1.4,11.3,upright
+frame,ring_SW,1,58.7,58.7,top up; ornament prints best at 0.12 mm layers
+frame,ring_S,1,33.6,33.6,top up; ornament prints best at 0.12 mm layers
+frame,ring_SE,1,58.6,58.6,top up; ornament prints best at 0.12 mm layers
+frame,ring_E,1,33.6,33.6,top up; ornament prints best at 0.12 mm layers
+frame,ring_NE,1,58.6,58.6,top up; ornament prints best at 0.12 mm layers
+frame,ring_N,1,33.6,33.6,top up; ornament prints best at 0.12 mm layers
+frame,ring_NW,1,58.6,58.6,top up; ornament prints best at 0.12 mm layers
+frame,ring_W,1,33.6,33.6,top up; ornament prints best at 0.12 mm layers
+deck,grid_SW,1,111.5,111.5,"flat, top up"
+deck,grid_SE,1,110.2,110.2,"flat, top up"
+deck,grid_NW,1,110.1,110.1,"flat, top up"
+deck,grid_NE,1,108.7,108.7,"flat, top up"
+deck,skin_quadrant,4,39.7,158.7,flat; light colour
+deck,dark_tile,32,2.5,78.4,flat; dark colour
+deck,band_side_0,2,35.3,70.6,flat; print one mirrored for the right side
+deck,band_side_1,2,35.3,70.6,flat; print one mirrored for the right side
+deck,tray_0,2,28.3,56.5,flat; print one mirrored for the back
+deck,tray_1,2,28.3,56.5,flat; print one mirrored for the back
+deck,parking_dot,16,0.0,0.7,flat; dark colour
+pieces,piece_pawn,16,3.4,53.8,upright; pause at z 3.8 mm for the magnet; half in each colour
+pieces,piece_knight,4,6.7,26.9,upright; pause at z 3.8 mm for the magnet; half in each colour
+pieces,piece_bishop,4,5.5,22.1,upright; pause at z 3.8 mm for the magnet; half in each colour
+pieces,piece_rook,4,6.7,26.7,upright; pause at z 3.8 mm for the magnet; half in each colour
+pieces,piece_queen,2,7.2,14.4,upright; pause at z 3.8 mm for the magnet; half in each colour
+pieces,piece_king,2,7.7,15.3,upright; pause at z 3.8 mm for the magnet; half in each colour
+gantry,rackrail_0,2,15.3,30.6,"upright, teeth vertical; one mirrored"
+gantry,rackrail_1,2,15.3,30.6,"upright, teeth vertical; one mirrored"
+gantry,rackrail_2,2,15.3,30.6,"upright, teeth vertical; one mirrored"
+gantry,y_stop,2,1.0,1.9,one mirrored
+gantry,beam_0,1,28.5,28.5,"upright, rack teeth vertical"
+gantry,beam_1,1,28.8,28.8,"upright, rack teeth vertical"
+gantry,beam_2,1,28.4,28.4,"upright, rack teeth vertical"
+gantry,shoe,2,19.0,38.0,"upside down, supports on; one mirrored"
+gantry,keeper,2,3.1,6.2,flat; one mirrored
+gantry,carriage,1,24.5,24.5,"upside down, supports on"
+gantry,plunger,1,2.4,2.4,cup down
+gantry,pinion_y,2,2.5,5.0,"flat, 0.12 mm layers"
+gantry,pinion_x,1,2.7,2.7,"flat, 0.12 mm layers"
+gantry,pin_4x30,6,0.5,2.7,lying down
+,TOTAL,,,2315,

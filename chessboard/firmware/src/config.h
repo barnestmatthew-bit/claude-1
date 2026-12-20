@@ -33,15 +33,15 @@ constexpr uint32_t LED_COLORS[6] = {0x000000, 0xC4E326, 0xFFFFFF, 0xFF3020, 0xFF
 // ---- Gantry (Iteration 2) ----
 // Steps per mm come from the 24 mm pinion: 4096 half-steps per output rev / (pi * 24 mm) = 54.3 steps/mm.
 constexpr int X_DIR = 1, Y_DIR = 1;        // flip to -1 if an axis runs backwards
-constexpr float X_HOME = -40.0f;           // carriage x (board mm, a1 centre = 25,25) when pushed against the left stop
-constexpr float Y_HOME = 10.0f;            // carriage y against the front stop
+constexpr float X_HOME = -27.0f;           // magnet x (board mm, a1 centre = 25,25) with the carriage against the left shoe (cad/layout.py HOME_MAG)
+constexpr float Y_HOME = 12.0f;            // magnet y with both shoes against the front stops
 constexpr float X_TRAVEL = 480.0f;         // longer than the real travel, so homing always reaches the stop
 constexpr float Y_TRAVEL = 400.0f;
 constexpr uint8_t STEP_TICKS_FAST = 2;     // ticks per half-step at cruise: 1000 steps/s = 18.4 mm/s
 constexpr uint8_t STEP_TICKS_SLOW = 4;     // ramp and homing speed
 constexpr int RAMP_STEPS = 80;
-constexpr int SERVO_DOWN_US = 1000;        // magnet lowered (piece released)
-constexpr int SERVO_UP_US = 2000;          // magnet raised to just under the sensor grid
+constexpr int SERVO_DOWN_US = 1167;        // horn at -30 degrees: magnet 10 mm down (piece released)
+constexpr int SERVO_UP_US = 1833;          // horn at +30 degrees: magnet cup touching the deck (swap if yours runs backwards)
 constexpr uint32_t MAGNET_MS = 600;
 
 // ---- Setup portal ----

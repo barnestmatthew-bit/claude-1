@@ -5,3 +5,10 @@ exports/*
 __pycache__/
 chessboard/firmware/test/test_core
 chessboard/firmware/.pio/
+
+# CAD: ornate-design STLs are generated on demand (python build.py --design NAME)
+chessboard/cad/stl/regency/**/*.stl
+chessboard/cad/stl/deco/**/*.stl
+chessboard/cad/stl/alhambra/**/*.stl
+__pycache__/
+.pytest_cache/

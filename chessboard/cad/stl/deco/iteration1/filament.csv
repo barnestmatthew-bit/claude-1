@@ -1,0 +1,35 @@
+group,part,qty,g_each,g_total,print note
+frame,wall_side_0,2,12.5,25.1,upright; print one mirrored for the right side
+frame,wall_side_1,2,11.1,22.3,upright; print one mirrored for the right side
+frame,wall_side_2,2,12.5,25.1,upright; print one mirrored for the right side
+frame,wall_end_0,2,11.4,22.9,upright
+frame,wall_end_1,2,10.9,21.9,upright
+frame,wall_end_2,2,11.4,22.9,upright
+frame,wall_clip,8,1.4,11.3,upright
+frame,ring_SW,1,61.7,61.7,top up; ornament prints best at 0.12 mm layers
+frame,ring_S,1,35.6,35.6,top up; ornament prints best at 0.12 mm layers
+frame,ring_SE,1,61.8,61.8,top up; ornament prints best at 0.12 mm layers
+frame,ring_E,1,35.6,35.6,top up; ornament prints best at 0.12 mm layers
+frame,ring_NE,1,61.7,61.7,top up; ornament prints best at 0.12 mm layers
+frame,ring_N,1,35.6,35.6,top up; ornament prints best at 0.12 mm layers
+frame,ring_NW,1,61.8,61.8,top up; ornament prints best at 0.12 mm layers
+frame,ring_W,1,35.6,35.6,top up; ornament prints best at 0.12 mm layers
+deck,grid_SW,1,111.5,111.5,"flat, top up"
+deck,grid_SE,1,110.2,110.2,"flat, top up"
+deck,grid_NW,1,110.1,110.1,"flat, top up"
+deck,grid_NE,1,108.7,108.7,"flat, top up"
+deck,skin_quadrant,4,39.7,158.7,flat; light colour
+deck,dark_tile,32,2.5,78.4,flat; dark colour
+deck,band_side_0,2,35.3,70.6,flat; print one mirrored for the right side
+deck,band_side_1,2,35.3,70.6,flat; print one mirrored for the right side
+deck,tray_0,2,28.3,56.5,flat; print one mirrored for the back
+deck,tray_1,2,28.3,56.5,flat; print one mirrored for the back
+deck,parking_dot,16,0.0,0.7,flat; dark colour
+pieces,piece_pawn,16,3.4,53.8,upright; pause at z 3.8 mm for the magnet; half in each colour
+pieces,piece_knight,4,6.7,26.9,upright; pause at z 3.8 mm for the magnet; half in each colour
+pieces,piece_bishop,4,5.5,22.1,upright; pause at z 3.8 mm for the magnet; half in each colour
+pieces,piece_rook,4,6.7,26.7,upright; pause at z 3.8 mm for the magnet; half in each colour
+pieces,piece_queen,2,7.2,14.4,upright; pause at z 3.8 mm for the magnet; half in each colour
+pieces,piece_king,2,7.7,15.3,upright; pause at z 3.8 mm for the magnet; half in each colour
+frame,foot,9,1.5,13.6,upright
+,TOTAL,,,1646,
