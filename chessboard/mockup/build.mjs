@@ -1,7 +1,7 @@
 // Bundles the mockup into one self-contained HTML file (three.js included): dist/mockup.html
 import { build } from 'esbuild';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
-const res = await build({ entryPoints: ['src/main.js'], bundle: true, minify: true, format: 'esm', write: false, loader: { '.json': 'json' } });
+const res = await build({ entryPoints: ['src/main.js'], bundle: true, minify: true, format: 'esm', write: false, loader: { '.json': 'json', '.bin': 'base64' } });
 const js = res.outputFiles[0].text.replace(/<\/script/g, '<\\/script');
 const css = ['../sim/ui/atlas/tokens.css', '../sim/ui/atlas/atlas-ui.css'].map((f) => readFileSync(f, 'utf8')).join('\n');
 const html = readFileSync('template.html', 'utf8').replace('/*CSS*/', () => css).replace('/*JS*/', () => js);

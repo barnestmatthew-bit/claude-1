@@ -515,5 +515,8 @@ windows and the status light, so it never blocks them; on Iteration 2's side wal
 
 ![The three designs](images/designs.png)
 
+The 3D mockup has a Plain / Regency / Art Deco / Alhambra switch: its frame ring and walls are the CAD meshes
+(`cad/export_mockup.py`), so what you see there is what prints.
+
 `python cad/build.py --design regency` (or `deco`, `alhambra`) writes that design's ring and walls into
 `cad/stl/<design>/`. Each adds about 40–60 g of PLA. Print the ring at 0.12 mm layers for the detail.

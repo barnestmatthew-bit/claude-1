@@ -8,6 +8,7 @@ import palette from './atlas/clay.json';
 import base from './atlas/base.json';
 import { SQ, BOARD, BASE, HEIGHT, PARK_SLOTS, FRAME, DECK, LED_FILE_Y, LED_RANK_X, sqCenter } from '../../sim/core/geometry.js';
 import { parseFEN, START_FEN, makeMove, uciToMove, sqIndex } from '../../sim/core/chess.js';
+import DESIGN_MESHES from './designs/index.js';
 
 const A = atlas3d(THREE, palette, base);
 const canvas = document.querySelector('canvas');
@@ -132,7 +133,7 @@ function buildGrid() {
 }
 
 // Printed top: a light PLA skin with 32 dark tiles inlaid flush, and dark dots marking the parking pockets.
-function topTexture() {
+function topTexture(dark = C.data[2]) {
   const W = 2048, k = W / (TOP_X1 - TOP_X0);
   const cv = document.createElement('canvas'); cv.width = W; cv.height = Math.round((TOP_Y1 - TOP_Y0) * k);
   const x = cv.getContext('2d');
@@ -142,10 +143,10 @@ function topTexture() {
   for (const y0 of [TOP_Y0, BOARD]) x.fillRect((6 - TOP_X0) * k, (TOP_Y1 - y0 - SQ + 6) * k, (BOARD - 12) * k, (SQ - 12) * k);
   for (let sq = 0; sq < 64; sq++) {
     const f = sq & 7, r = sq >> 3;
-    x.fillStyle = (f + r) % 2 === 0 ? C.data[2] : '#EFE5D8';
+    x.fillStyle = (f + r) % 2 === 0 ? dark : '#EFE5D8';
     x.fillRect((f * SQ - TOP_X0) * k, (TOP_Y1 - SQ - r * SQ) * k, SQ * k + 0.5, SQ * k + 0.5);
   }
-  x.fillStyle = C.data[2];
+  x.fillStyle = dark;
   for (const s of PARK_SLOTS) {
     const cx = (s.x - TOP_X0) * k, cy = (TOP_Y1 - s.y) * k;
     x.beginPath(); x.arc(cx, cy, 4 * k, 0, Math.PI * 2); x.fill();
@@ -153,23 +154,31 @@ function topTexture() {
   const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   return t;
 }
+const topMat = new THREE.MeshPhysicalMaterial({ roughness: 0.42, sheen: 0.2 });
+const topTextures = {};
+function setTopColor(dark) {
+  topMat.map = topTextures[dark] ??= topTexture(dark);
+  topMat.needsUpdate = true;
+}
 function buildTop() {
+  setTopColor(C.data[2]);
   const top = mesh(new THREE.BoxGeometry(TOP_X1 - TOP_X0, H.card, TOP_Y1 - TOP_Y0), [
-    mat.grid, mat.grid, new THREE.MeshPhysicalMaterial({ map: topTexture(), roughness: 0.42, sheen: 0.2 }), mat.grid, mat.grid, mat.grid]);
+    mat.grid, mat.grid, topMat, mat.grid, mat.grid, mat.grid]);
   top.position.copy(P((TOP_X0 + TOP_X1) / 2, (TOP_Y0 + TOP_Y1) / 2, H.card / 2));
   layers.top.add(top);
 }
 
 // Frame ring on top with the 16 edge LEDs. `lit` = squares whose file+rank LEDs are on.
 const ledMeshes = [];
-let statusDot = null;
+let statusDot = null, ringBody = null;
 function buildRing() {
   const ring = roundedRect(FRAME.x0, FRAME.y0, FRAME.x1, FRAME.y1, FRAME.radius);
   ring.holes.push(roundedRect(TOP_X0, TOP_Y0, TOP_X1, TOP_Y1, 0.5));
-  layers.ring.add(slab(ring, 0, H.ring, mat.frame, 1.2));
+  ringBody = slab(ring, 0, H.ring, mat.frame, 1.2);
+  layers.ring.add(ringBody);
   const dome = new THREE.SphereGeometry(3.2, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2);
   for (let i = 0; i < 16; i++) {
-    const p = i < 8 ? P(SQ / 2 + SQ * i, LED_FILE_Y, H.ring + 1.2) : P(LED_RANK_X, SQ / 2 + SQ * (i - 8), H.ring + 1.2);
+    const p = i < 8 ? P(SQ / 2 + SQ * i, LED_FILE_Y, H.ring - 1) : P(LED_RANK_X, SQ / 2 + SQ * (i - 8), H.ring - 1);
     const led = mesh(dome, mat.ledOff, false);
     led.position.copy(p);
     layers.ring.add(led);
@@ -178,12 +187,13 @@ function buildRing() {
   // Automatic board: no edge LEDs, just one status light (the ESP32's own LED, through a light pipe).
   statusDot = mesh(dome, mat.ledOn, false);
   statusDot.scale.setScalar(0.8);
-  statusDot.position.copy(P(LED_RANK_X, LED_FILE_Y, H.ring + 1.2));
+  statusDot.position.copy(P(LED_RANK_X, LED_FILE_Y, H.ring - 1));
   layers.ring.add(statusDot);
-  // A small USB-C port on the left wall for power.
+  // A small USB-C port on the left wall for power (on the wall layer, so it moves with the walls).
   const port = mesh(new RoundedBoxGeometry(3, 4, 10, 2, 1.2), mat.chip, false);
-  port.position.copy(P(FRAME.x0 - 0.5, 120, -10));
-  layers.ring.add(port);
+  port.position.copy(P(FRAME.x0 - 0.5, 120, 6));
+  port.userData.keep = true;
+  layers.tray.add(port);
 }
 function lightSquare(sq) {
   ledMeshes.forEach((m, i) => { m.material = (i === (sq & 7) || i === 8 + (sq >> 3)) ? mat.ledOn : mat.ledOff; });
@@ -324,6 +334,52 @@ function buildGantry() {
   board(48, 30, mat.pcbBlue, 200, -55);   // on the table under the front capture tray
 }
 
+// ---------- ornate designs: the frame ring and walls straight from the CAD (cad/export_mockup.py) ----------
+const DESIGNS = {
+  plain: { title: 'Plain', frame: C.gradient[1], tiles: C.data[2] },
+  regency: { title: 'Regency', frame: '#6B4630', tiles: '#6E5240' },
+  deco: { title: 'Art Deco', frame: '#C29A45', tiles: '#2A2A2D' },
+  alhambra: { title: 'Alhambra', frame: '#2F6C6E', tiles: '#9A5B3A' },
+};
+const BASE_H = { 1: H.tray1 - 3, 2: H.tray2 - 3 };   // wall height = deck underside - ring ledge
+const STEP = 0.02;
+const cadCache = new Map();
+async function cadGeometry(key) {
+  if (cadCache.has(key)) return cadCache.get(key);
+  const bytes = Uint8Array.from(atob(DESIGN_MESHES[key]), (c) => c.charCodeAt(0));
+  const buf = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  const [nv, nt] = new Uint32Array(buf.slice(0, 8));
+  const q = new Int16Array(buf.slice(8, 8 + nv * 6));
+  const idx = new Uint32Array(buf.slice(8 + nv * 6, 8 + nv * 6 + nt * 12));
+  const pos = new Float32Array(nv * 3);
+  for (let i = 0; i < nv; i++) {   // CAD (x, y, z) -> mockup (x - 200, z, 200 - y)
+    pos[i * 3] = q[i * 3] * STEP - BOARD / 2; pos[i * 3 + 1] = q[i * 3 + 2] * STEP; pos[i * 3 + 2] = BOARD / 2 - q[i * 3 + 1] * STEP;
+  }
+  let g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setIndex(new THREE.BufferAttribute(idx, 1));
+  g = g.toNonIndexed();          // flat shading: crisp edges on the relief and carving
+  g.computeVertexNormals();
+  cadCache.set(key, g);
+  return g;
+}
+const frameMats = {};
+let design = 'plain', designToken = 0;
+async function applyDesign() {
+  const token = ++designToken, it = iteration, d = DESIGNS[design];
+  const [ringG, wallG] = await Promise.all([cadGeometry(`${design}_${it}_ring`), cadGeometry(`${design}_${it}_walls`)]);
+  if (token !== designToken) return;   // the user switched again while this was loading
+  const m = frameMats[design] ??= new THREE.MeshPhysicalMaterial({ color: new THREE.Color(d.frame), roughness: 0.6, clearcoat: 0.12 });
+  layers.tray.children.filter((o) => !o.userData.keep).forEach((o) => layers.tray.remove(o));
+  layers.tray.add(mesh(wallG, m));
+  if (ringBody) layers.ring.remove(ringBody);
+  ringBody = mesh(ringG, m);
+  ringBody.position.y = -BASE_H[it];   // the ring layer sits at the walls' top
+  layers.ring.add(ringBody);
+  setTopColor(d.tiles);
+  updateUI();
+}
+
 // ---------- assembly & explode ----------
 let iteration = 2, explode = 0;
 const stack = () => {
@@ -343,7 +399,7 @@ function layout() {
 
 function setIteration(n) {
   iteration = n;
-  buildTray(n === 2 ? H.tray2 : H.tray1);
+  applyDesign();
   ledMeshes.forEach((m) => { m.visible = n === 1; });
   if (statusDot) statusDot.visible = n === 2;
   const ringNote = calloutEls[CALLOUTS.findIndex((c) => c.layer === 'ring')];
@@ -352,12 +408,12 @@ function setIteration(n) {
   updateUI();
 }
 
-buildTray(H.tray2); buildGrid(); buildTop(); buildRing(); buildPieces(); buildGantry();
+buildGrid(); buildTop(); buildRing(); buildPieces(); buildGantry();
 layout();
 
 // ---------- UI ----------
 const ui = {
-  it: document.querySelector('[data-it]'), ex: document.querySelector('[data-ex]'),
+  it: document.querySelector('[data-it]'), ex: document.querySelector('[data-ex]'), design: document.querySelector('[data-design]'),
   title: document.querySelector('[data-title]'), cost: document.querySelector('[data-cost]'), size: document.querySelector('[data-size]'),
   callouts: document.querySelector('[data-callouts]'),
 };
@@ -365,12 +421,15 @@ const COST = { 1: 33, 2: 51 };   // PRICES.md (generated from the CAD)
 function updateUI() {
   ui.it.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(+b.dataset.n === iteration)));
   ui.ex.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String((b.dataset.e === '1') === (explodeTarget === 1))));
-  ui.title.textContent = iteration === 2 ? 'Iteration 2 · moving board' : 'Iteration 1 · sensing board';
+  ui.design.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.d === design)));
+  ui.title.textContent = (iteration === 2 ? 'Iteration 2 · moving board' : 'Iteration 1 · sensing board') +
+    (design === 'plain' ? '' : ` · ${DESIGNS[design].title}`);
   ui.cost.textContent = COST[iteration];
   ui.size.textContent = `${FRAME.x1 - FRAME.x0} × ${FRAME.y1 - FRAME.y0} × ${Math.round(stack().pieces + 3)} mm`;
 }
 let explodeTarget = 0;
 ui.it.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setIteration(+b.dataset.n); });
+ui.design.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { design = b.dataset.d; applyDesign(); } });
 ui.ex.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { explodeTarget = +b.dataset.e; updateUI(); } });
 
 const CALLOUTS = [
@@ -416,6 +475,7 @@ camera.filmGauge = 36; camera.setFocalLength(50);
 const params = new URLSearchParams(location.search);
 if (params.get('it') === '1') iteration = 1;
 if (params.get('explode') === '1') explodeTarget = 1;
+if (DESIGNS[params.get('design')]) design = params.get('design');
 setIteration(iteration);
 resize();
 
