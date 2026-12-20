@@ -85,6 +85,21 @@ void run(const rcb::Plan& plan) {
   start("move");
 }
 
+void startNudge(int sq) {
+  nWays = 0;
+  float x = rcb::sqX(sq), y = rcb::sqY(sq);
+  add(GOTO, x, y);
+  add(MAG_UP);
+  for (int i = 0; i < 3; i++) {
+    add(GOTO, x + 3, y);
+    add(GOTO, x - 3, y);
+  }
+  add(GOTO, x, y);
+  add(MAG_DOWN);
+  add(GOTO, rcb::PARK_X[0], y);  // out from under the board: the parking strip has no reed switches
+  start("nudge");
+}
+
 bool busy() { return running; }
 bool calibrated() { return isCal; }
 

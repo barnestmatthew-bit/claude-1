@@ -277,6 +277,41 @@ def gantry_fit_test():
 
 
 # ---------------------------------------------------------------------------------------------------------------
+# Playing surface: a light printed skin with 0.8 mm pockets, and dark square tiles that drop in flush.
+# Print both with ironing on the top surface: smooth enough for the gantry to slide pieces. No AMS needed.
+# The pattern repeats every 4 squares, so one skin STL serves all four quadrants (a1, the SW corner, is dark).
+
+SKIN_T = 1.2
+INLAY_T = 0.8
+TILE_CLEAR = 0.15
+PARK_T = T + SKIN_T      # parking strips are one part, flush with the skin
+
+
+def skin_quadrant():
+    size = 4 * SQ
+    plate = box(0, size, 0, size, 0, SKIN_T)
+    pockets = [box(SQ * f, SQ * (f + 1), SQ * r, SQ * (r + 1), SKIN_T - INLAY_T, SKIN_T + 1)
+               for f in range(4) for r in range(4) if (f + r) % 2 == 0]
+    return plate - union(pockets)
+
+
+def dark_tile():
+    c = TILE_CLEAR
+    return box(c, SQ - c, c, SQ - c, 0, INLAY_T)
+
+
+def parking_strip():
+    """50 x 200, half of one side's 8 parking pockets. A dark inlay dot marks each pocket centre."""
+    plate = box(0, SQ, 0, 4 * SQ, 0, PARK_T)
+    dots = [cyl(SQ / 2, SQ / 2 + SQ * i, 4.0, PARK_T - INLAY_T, PARK_T + 1, 48) for i in range(4)]
+    return plate - union(dots)
+
+
+def parking_dot():
+    return cyl(0, 0, 4.0 - TILE_CLEAR, 0, INLAY_T, 48)
+
+
+# ---------------------------------------------------------------------------------------------------------------
 
 
 def save(m, name):
@@ -299,6 +334,10 @@ def main():
     save(press_bar(), "reed_press_bar")
     save(puck(20), "magnet_puck_20")
     save(puck(28), "magnet_puck_28")
+    save(skin_quadrant(), "top_skin_quadrant_x4")
+    save(dark_tile(), "top_dark_tile_x32")
+    save(parking_strip(), "parking_strip_x4")
+    save(parking_dot(), "parking_dot_x16")
     save(pinion(), "gantry_pinion_m1_z24")
     save(gantry_fit_test(), "gantry_fit_test")
     pause = MAG_Z + MAG_H

@@ -20,6 +20,8 @@ Settings load() {
   s.friendName = p.getString("friend", "");
   s.iteration = p.getInt("iter", 1);
   s.promo = char(p.getInt("promo", 'q'));
+  int leds = p.getInt("leds", -1);
+  s.ledStrip = leds < 0 ? s.iteration == 1 : leds == 1;
   p.end();
   return s;
 }
@@ -57,6 +59,9 @@ static String page(const Settings& s, const String& note) {
   h += "<label>Board</label><select name=iter><option value=1" + String(s.iteration == 1 ? " selected" : "") +
        ">Iteration 1: LEDs show the opponent's move</option><option value=2" +
        String(s.iteration == 2 ? " selected" : "") + ">Iteration 2: gantry moves it</option></select>";
+  h += "<label>Edge LEDs</label><select name=leds><option value=1" + String(s.ledStrip ? " selected" : "") +
+       ">Fitted</option><option value=0" + String(s.ledStrip ? "" : " selected") +
+       ">Not fitted: use the status light and the phone page</option></select>";
   h += "<label>Promote to</label><select name=promo>";
   const char* names[] = {"q", "Queen", "r", "Rook", "b", "Bishop", "n", "Knight"};
   for (int i = 0; i < 8; i += 2)
@@ -87,6 +92,7 @@ void run(const Settings& current) {
     f.trim();
     p.putString("friend", f);
     p.putInt("iter", server.arg("iter").toInt() == 2 ? 2 : 1);
+    p.putInt("leds", server.arg("leds") == "1" ? 1 : 0);
     p.putInt("promo", server.arg("promo").length() ? server.arg("promo")[0] : 'q');
     p.end();
     server.send(200, "text/html", page(load(), "Saved. The board restarts and joins your Wi-Fi."));

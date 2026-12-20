@@ -89,7 +89,7 @@ const layer = (name) => (layers[name] = Object.assign(new THREE.Group(), { name 
 ['tray', 'gantry', 'grid', 'top', 'ring', 'pieces'].forEach((n) => model.add(layer(n)));
 
 // Heights (mm). Iteration 2 needs a deep tray for the gantry; Iteration 1 sits on a thin base.
-const H = { tray2: 62, tray1: 10, grid: 2.5, card: 2.2, ring: 6 };
+const H = { tray2: 62, tray1: 10, grid: 2.8, card: 1.2, ring: 6 };   // card = the printed top skin
 const TOP_X0 = -50, TOP_X1 = BOARD + 50;  // card + paper span the board and both parking strips
 
 // Tray: floor + walls.
@@ -130,8 +130,8 @@ function buildGrid() {
   }
 }
 
-// Paper squares (laminated with packing tape) on 2 mm card, spanning the parking strips too.
-function paperTexture() {
+// Printed top: a light PLA skin with 32 dark tiles inlaid flush, and dark dots marking the parking pockets.
+function topTexture() {
   const W = 2048, k = W / (TOP_X1 - TOP_X0);
   const cv = document.createElement('canvas'); cv.width = W; cv.height = Math.round(BOARD * k);
   const x = cv.getContext('2d');
@@ -141,23 +141,24 @@ function paperTexture() {
     x.fillStyle = (f + r) % 2 === 0 ? C.data[2] : '#EFE5D8';
     x.fillRect((50 + f * SQ) * k, (BOARD - SQ - r * SQ) * k, SQ * k + 0.5, SQ * k + 0.5);
   }
-  x.strokeStyle = C.gradient[1]; x.lineWidth = 3;
+  x.fillStyle = C.data[2];
   for (const s of PARK_SLOTS) {
-    const cx = (s.x - TOP_X0) * k, cy = (BOARD - s.y) * k, h = 19 * k;
-    x.beginPath(); x.arc(cx, cy, h, 0, Math.PI * 2); x.stroke();
+    const cx = (s.x - TOP_X0) * k, cy = (BOARD - s.y) * k;
+    x.beginPath(); x.arc(cx, cy, 4 * k, 0, Math.PI * 2); x.fill();
   }
   const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   return t;
 }
 function buildTop() {
   const top = mesh(new THREE.BoxGeometry(TOP_X1 - TOP_X0, H.card, BOARD), [
-    mat.grid, mat.grid, new THREE.MeshPhysicalMaterial({ map: paperTexture(), roughness: 0.5, clearcoat: 0.25, clearcoatRoughness: 0.35 }), mat.grid, mat.grid, mat.grid]);
+    mat.grid, mat.grid, new THREE.MeshPhysicalMaterial({ map: topTexture(), roughness: 0.42, sheen: 0.2 }), mat.grid, mat.grid, mat.grid]);
   top.position.copy(P((TOP_X0 + TOP_X1) / 2, BOARD / 2, H.card / 2));
   layers.top.add(top);
 }
 
 // Frame ring on top with the 16 edge LEDs. `lit` = squares whose file+rank LEDs are on.
 const ledMeshes = [];
+let statusDot = null;
 function buildRing() {
   const ring = roundedRect(FRAME.x0, FRAME.y0, FRAME.x1, FRAME.y1, FRAME.radius);
   ring.holes.push(roundedRect(TOP_X0, 0, TOP_X1, BOARD, 3));
@@ -170,6 +171,11 @@ function buildRing() {
     layers.ring.add(led);
     ledMeshes.push(led);
   }
+  // Automatic board: no edge LEDs, just one status light (the ESP32's own LED, through a light pipe).
+  statusDot = mesh(dome, mat.ledOn, false);
+  statusDot.scale.setScalar(0.8);
+  statusDot.position.copy(P(LED_RANK_X, LED_FILE_Y, H.ring + 1.2));
+  layers.ring.add(statusDot);
   // A small USB-C port on the left wall for power.
   const port = mesh(new RoundedBoxGeometry(3, 4, 10, 2, 1.2), mat.chip, false);
   port.position.copy(P(FRAME.x0 - 0.5, 120, -10));
@@ -332,6 +338,10 @@ function layout() {
 function setIteration(n) {
   iteration = n;
   buildTray(n === 2 ? H.tray2 : H.tray1);
+  ledMeshes.forEach((m) => { m.visible = n === 1; });
+  if (statusDot) statusDot.visible = n === 2;
+  const ringNote = calloutEls[CALLOUTS.findIndex((c) => c.layer === 'ring')];
+  if (ringNote) ringNote.firstChild.textContent = n === 1 ? '16 edge LEDs (file + rank)' : 'No edge LEDs · status light + phone page';
   layout();
   updateUI();
 }
@@ -345,7 +355,7 @@ const ui = {
   title: document.querySelector('[data-title]'), cost: document.querySelector('[data-cost]'), size: document.querySelector('[data-size]'),
   callouts: document.querySelector('[data-callouts]'),
 };
-const COST = { 1: 17, 2: 31 };
+const COST = { 1: 21, 2: 34 };
 function updateUI() {
   ui.it.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(+b.dataset.n === iteration)));
   ui.ex.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String((b.dataset.e === '1') === (explodeTarget === 1))));
@@ -359,7 +369,7 @@ ui.ex.addEventListener('click', (e) => { const b = e.target.closest('button'); i
 
 const CALLOUTS = [
   { layer: 'pieces', at: [sqCenter(sqIndex('e1')).x, sqCenter(sqIndex('e1')).y, 90], text: 'Printed pieces · 10×3 mm magnet sealed in' },
-  { layer: 'top', at: [430, 380, 3], text: 'Paper squares + packing tape on 2 mm card' },
+  { layer: 'top', at: [430, 380, 3], text: 'Printed top · light skin + 32 inlaid dark tiles' },
   { layer: 'ring', at: [LED_RANK_X, 330, 8], text: '16 edge LEDs (file + rank)' },
   { layer: 'grid', at: [-30, 60, 3], text: 'Printed grid · 64 reed switches + diodes' },
   { layer: 'gantry', at: [150, 75, 40], text: 'Gantry · 3× 28BYJ-48 (one per beam end), servo-lifted magnet' },

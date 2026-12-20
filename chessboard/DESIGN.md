@@ -1,4 +1,4 @@
-# Remote Chess Board: Design (v3.1)
+# Remote Chess Board: Design (v3.2)
 
 Play over-the-board chess with someone far away, using **Lichess** as the online platform.
 
@@ -16,6 +16,15 @@ Try it before building anything:
 - **Printables** (`chessboard/cad/`): a script that generates the STLs: test strip, grid quadrants, soldering comb,
   magnet pucks and the gantry fit test.
 
+## What changed in v3.2
+
+| | v3.1 | **v3.2** | Why |
+|---|---|---|---|
+| Playing surface | Paper squares under packing tape, on 2 mm card | **Printed top**: a light 1.2 mm skin with 32 dark tiles inlaid flush; parking strips printed with dark dots | Durable, slick and good-looking; the magnet gap shrinks by 1 mm (§2.1) |
+| Automatic board's LEDs | 16 edge LEDs | **None.** One status light, a phone page, and the gantry wiggles any piece you need to move | No LED strip to cut, solder and route through the frame (§3.4) |
+| Firmware | Type-checked only | **Builds for the ESP32-C3** (Arduino-ESP32 4.0): 15% RAM, 66% flash | The real compiler caught one name clash; fixed |
+| Cost | ≈ $17 + $14 | **Iteration 1 ≈ $21. Automatic board built directly ≈ $34** | The printed top costs about $5 of PLA (§2.6, §3.5) |
+
 ## What changed in v3.1
 
 | | v3 | **v3.1** | Why |
@@ -24,7 +33,7 @@ Try it before building anything:
 | Wire layout | Two wire levels on top with printed bridges | **Columns on top, rows underneath**, one hole per square | The plate itself insulates the crossings; no bridges to print or wires to thread |
 | Reed position | Centred | **Offset 5 mm, chosen on the test strip** (0 / 3 / 5 / 7 mm) | A flat reed centred under a vertical magnet can have a dead spot |
 | Y drive | One motor + 4 mm steel cross shaft | **One motor per beam end**, same signals | No rod to cut, no bearings or couplers, and homing re-squares the beam |
-| Gantry fixings | M3 screws, hardboard base | **No screws**: keyed, numbered parts; press-fit pinions; crush-rib motor sockets | §3.5: about 1 hour, no tools besides a flush cutter |
+| Gantry fixings | M3 screws, hardboard base | **No screws**: keyed, numbered parts; press-fit pinions; crush-rib motor sockets | §3.6: about 1 hour, no tools besides a flush cutter |
 | Gantry wiring | Soldered to the main board | **Plug-in**: the hub is built with Iteration 1; the gantry uses Dupont ribbon and a mini breadboard | Iteration 2 needs no soldering |
 | Magnet height | Servo stops ~1 mm under the grid | **Felt skid rides on the grid**; a printed flexure takes up the slack | Nothing to adjust |
 | Pinion | 20 mm | **24 mm** (module 1, 24 teeth) | ~18 mm/s at the 28BYJ-48's ~15 rpm |
@@ -91,7 +100,7 @@ It is type-checked against stub headers but **not yet built with the ESP32 toolc
 
 ---
 
-## 2. Iteration 1: Sensing Board (≈ $17)
+## 2. Iteration 1: Sensing Board (≈ $21)
 
 ### 2.1 Size and layout
 
@@ -104,13 +113,21 @@ It is type-checked against stub headers but **not yet built with the ESP32 toolc
 
 Layer stack, top to bottom:
 
-1. Paper with the printed squares, laminated with **clear packing tape** (slick, so pieces slide in Iteration 2)
-2. 2 mm card (500 × 400, covering the board and both parking strips)
+1. **Printed top**, 1.2 mm (`cad/stl/top_skin_quadrant_x4.stl` + `top_dark_tile_x32.stl`):
+   - Four identical light skins, because the pattern repeats every 4 squares. Each has 0.8 mm pockets where the dark
+     squares go, and 32 dark tiles press in flush.
+   - Print both with **ironing** on the top surface. The result is smooth enough for the gantry to slide pieces, and
+     no AMS is needed.
+   - A dab of glue holds each tile. Double-sided tape holds the skins to the grid.
+   - The skin seams land on square edges, where they disappear.
+   - With an AMS you can instead print each skin and its tiles together as one two-colour part.
+2. **Parking strips**, 4.0 mm, one part each (`parking_strip_x4.stl`): flush with the top, with a dark inlaid dot
+   (`parking_dot_x16.stl`) marking each pocket.
 3. **Printed sensor grid**, 2.8 mm thick: 4 board quadrants (200 × 200 mm, `cad/stl/grid_quadrant_*.stl`) joined by
-   dovetails on the inside edges only, plus plain 50 × 200 plates under the parking strips. Each square has an
+   dovetails on the inside edges only. Each square has an
    L-shaped pocket for its reed switch and diode. Column wires run in channels on top, row wires in grooves
    underneath (§2.3). The underside stays flat for the gantry: solder joints sit in counterbores.
-4. **Printed frame ring** holding the 16 edge LEDs, the ESP32 and the USB-C port. At 584 mm it's printed
+4. **Printed frame ring** holding the 16 edge LEDs (Iteration 1 only), the ESP32 and the USB-C port. At 584 mm it's printed
    in 6 dovetailed segments (4 corners + 2 long sides) to fit the P1S's 256 mm bed.
 
 **Pieces:** printed. Use pause-at-height in Bambu Studio to drop a **10×3 mm magnet** into a pocket in the base,
@@ -130,7 +147,7 @@ That's about 200 g of PLA for both sets, printed in two colours. Add a few grams
   pins with pull-ups. Scan at 250 Hz, debounce about 30 ms.
 - **Build the test strip first** (`cad/stl/test_strip_4sq.stl`, 27 g). Its four squares place the reed 0, 3, 5 and
   7 mm off-centre (count the dimples). A reed lying flat under a vertical magnet can have a dead spot right at its
-  centre, because both blades see the same pole. Put card, paper and tape on top, then slide a magnet puck
+  centre, because both blades see the same pole. Lay a top skin (or any 1.2 mm print) on it, then slide a magnet puck
   (`magnet_puck_20/28.stl`) across each square. Keep the offset that trips cleanly anywhere near the centre, and
   doesn't trip from the next square. Set it as `REED_OFFSET` in `cad/printables.py` (default 5) and regenerate the
   quadrants.
@@ -220,15 +237,16 @@ The board finds the move from which squares are occupied and which were lifted
 | Neodymium magnets 10×3 mm (from a 100-pack) | 34 | $1.40 |
 | Tinned copper wire 0.6 mm, 10 m | 1 | $1.00 |
 | PLA: grid ~170 g, frame ~130 g, pieces ~200 g, jigs + test strip ~70 g | ~570 g | $8.50 |
-| Card, paper, packing tape | — | $0.50 |
+| PLA: printed top (skins + tiles ~240 g, parking strips ~90 g) | ~330 g | $5.00 |
+| Double-sided tape, a little glue | — | $0.50 |
 | USB charger + cable | — | $0 (you already have one) |
-| **Total** | | **≈ $17** |
+| **Total** | | **≈ $21** |
 
 ---
 
 ## 3. Iteration 2: Moving Board (≈ $14 more)
 
-Everything from Iteration 1 stays. A gantry is added underneath, in a base about 62 mm deep.
+Everything from Iteration 1 stays except the edge LEDs (§3.4). A gantry is added underneath, in a base about 62 mm deep.
 
 ### 3.1 Mechanism, designed for assembly
 
@@ -246,7 +264,7 @@ Goals of this pass:
   phase across joints. Segments join with a keyed lap and a printed pin, and are numbered 1→2.
 - **Y drive: one 28BYJ-48 at each end of the beam**, each with its own 24-tooth pinion on its own rack.
   - Both ULN2003 boards take the same four coil lines from the second 595, with the right-hand one wired in mirror
-    order on the mini breadboard (diagram in §3.5).
+    order on the mini breadboard (diagram in §3.6).
   - This replaces v3's 4 mm steel cross shaft and its bearings and couplers.
   - The two ends can't drift apart for long: **homing drives both ends into the front stop every time**, which
     re-squares the beam.
@@ -263,7 +281,7 @@ Goals of this pass:
   raise the magnet under an empty centre square and **confirm its reed switch closes**. If it doesn't, the serial log
   says so and the board falls back to LED prompts.
 
-Magnet gap, carriage magnet to piece magnet: 0.5 mm felt + 2.8 mm grid + 2.2 mm card, paper and tape ≈ 5.5 mm.
+Magnet gap, carriage magnet to piece magnet: 0.5 mm felt + 2.8 mm grid + 1.2 mm printed top ≈ 4.5 mm.
 Check that the 15×5 magnet pulls a 10×3 magnet reliably through that on the test strip before printing the gantry.
 
 **Fit test first** (`cad/stl/gantry_fit_test.stl` + `gantry_pinion_m1_z24.stl`, 18 g):
@@ -292,14 +310,14 @@ Measured by playing 150 random games (about 6,000 opponent moves) through the pl
 | 22 / 28 / 30 | 1.6% (e.g. Ng8-f6 in the opening) | 19 s / 43 s |
 
 So v3's sizes are the largest that keep the gantry working. When it can't route a move (rare), the board falls
-back to the Iteration 1 LED prompts and you move that piece by hand.
+back to hand prompts (§3.4) and you move that piece yourself.
 
 | Move | What the gantry does |
 |---|---|
 | Capture | Parks the captured piece in the nearest free pocket first, then makes the move |
 | Castling | Moves the king, then takes the rook around it along a grid line |
 | En passant | Parks the captured pawn, then moves |
-| Promotion | Moves the pawn, then asks you (LEDs plus the status message) to swap it for a queen |
+| Promotion | Moves the pawn, then asks you (status light and phone page) to swap it for a queen |
 
 **Parking pockets belong to the gantry:** it only parks pieces it captured on your opponent's behalf. Put pieces
 you capture beside the board. The pockets aren't sensed, so the board has to know what's in them.
@@ -308,9 +326,29 @@ The 16 pockets are enough, because your opponent can capture at most 15 of your 
 ### 3.3 Sensors during movement
 
 Reed switch readings are ignored while the carriage moves, because its magnet trips them. Afterwards the board checks
-the occupancy. If it doesn't match, it falls back to LED prompts so you can fix it.
+the occupancy. If it doesn't match, it falls back to hand prompts (§3.4) so you can fix it.
 
-### 3.4 Iteration 2 added bill of materials
+### 3.4 No edge LEDs on the automatic board
+
+The gantry makes almost every opponent move itself, so the 16 edge LEDs would sit dark nearly all game. Leave them
+out: no LED strip to cut, solder and route through the frame. The firmware (setup page: Edge LEDs → Not fitted)
+uses three things instead:
+
+- **One status light.** This is the SuperMini's own blue LED on GPIO 8 (the pin the strip used), seen through a light
+  pipe in the frame corner:
+  - slow blink: your move;
+  - fast blink: the board needs your hand;
+  - double blink: no Wi-Fi;
+  - one long flash: your move was sent.
+- **The gantry points.** When you must move a piece by hand (an unroutable move, a promotion swap, or a piece out
+  of place), the gantry grabs that piece and **wiggles it** a few times, then drops the magnet and moves out of the
+  way so the sensors read your hands. It repeats every 15 s until you act.
+- **The phone page.** Browse to `http://chessboard.local` on your home Wi-Fi to see the position, the highlighted
+  square, and a plain-English instruction such as "Put a queen on e8". Both versions of the board serve it.
+
+Iteration 1 keeps its LEDs. You make every opponent move yourself there, so the LEDs are its main display.
+
+### 3.5 Iteration 2 added bill of materials
 
 | Part | Qty | ~Cost |
 |---|---|---|
@@ -324,7 +362,10 @@ the occupancy. If it doesn't match, it falls back to LED prompts so you can fix 
 
 The coil-driver 595 is already on the hub from Iteration 1. No screws, no rod, no base board.
 
-### 3.5 Assembly, step by step (about 1 hour)
+**Building the automatic board directly** (skipping Iteration 1): Iteration 1's parts minus the LED strip, plus the
+above. That's ≈ $21 − $0.80 + $14 ≈ **$34**, still about 92% below v1.
+
+### 3.6 Assembly, step by step (about 1 hour)
 
 Print plates for the P1S: walls (2 plates), tie bars (1), beam (1), and carriage + pinions + clips (1). Every part is
 embossed with its number and an arrow pointing to the front.
@@ -348,7 +389,7 @@ embossed with its number and an arrow pointing to the front.
    | Beam breadboard | Carriage (9-wire ribbon loop) | X1–X4 → X ULN2003 IN1–IN4; servo signal; 2× 5 V; 2× GND |
 
    Then clip the lid over the breadboard so the jumpers can't work loose.
-6. **Board on top.** Set the Iteration 1 board on its four pegs. In the setup page, choose "Iteration 2". At power-up,
+6. **Board on top.** Set the Iteration 1 board on its four pegs. In the setup page, choose "Iteration 2" (Edge LEDs: Not fitted). At power-up,
    the gantry homes and runs its self-check.
 
 If an axis runs backwards, flip `X_DIR` or `Y_DIR` in `firmware/src/config.h`. If the right-hand Y motor fights the
@@ -377,8 +418,8 @@ time, between your opponent's move and yours, so leave some slack.
 2. Play a real Lichess game from the simulator (needs your token; see sim/README.md)
 3. Order parts (about $20 out of pocket with pack sizes). Print the **test strip**, magnet pucks and bend comb
    (STLs ready in `cad/stl/`); pick the reed offset
-4. ~~Port `sim/core` to ESP32 C++ (PlatformIO), run the same tests on desktop~~ ✅ (`firmware/`; still to do:
-   build with the ESP32 toolchain and flash)
+4. ~~Port `sim/core` to ESP32 C++ (PlatformIO), run the same tests on desktop, build for the ESP32-C3~~ ✅
+   (`firmware/`; still to do: flash it and test on hardware)
 5. Print the grid and frame, wire the matrix, play a real remote game
 6. Print pieces with sealed magnets
 
@@ -392,14 +433,17 @@ time, between your opponent's move and yours, so leave some slack.
 ## 6. Risks
 
 - **Reed sensitivity / crosstalk** depends on magnet orientation and reed offset. The test strip tries four offsets.
-- **Firmware is untested on hardware.** The board logic is host-tested; the hardware layer, Lichess client and setup
-  page have only been type-checked. Expect a debugging session on first flash.
+- **Firmware is untested on hardware.** The board logic is host-tested and everything compiles for the ESP32-C3, but
+  the hardware layer, Lichess client, setup page and status page have not run on a real board. Expect a debugging
+  session on first flash.
+- **Ironed PLA sliding:** if pieces drag on the printed top, add felt under the pieces (adds ~1 mm to the magnet gap)
+  or wipe the top with a dry PTFE spray.
 - **Two Y motors can slip apart** if one end binds. Homing squares the beam again, and the self-check catches a bad
   position. If it happens often, home before every move (adds about 10 s).
 - **Glass reeds are fragile.** The bend comb bends the leads at a safe distance. Buying a 100-pack leaves 36 spares.
 - **Gantry speed:** a typical move takes about 19 s. Upgrading to NEMA 17 + A4988 (about +$15, needs a 12 V supply)
   would make it 3–4× faster with the same racks (two drivers would share the Y step signal).
-- **Magnet grip through ~5.5 mm:** check it on the test strip before printing the full grid. If it slips, use a
-  20×5 carriage magnet or thinner card.
+- **Magnet grip through ~4.5 mm:** check it on the test strip before printing the full grid. If it slips, use a
+  20×5 carriage magnet.
 - **Piece clearance is 1 mm.** If pieces brush each other in practice, raise `MARGIN` in `geometry.js`. More moves will
   then fall back to LED prompts, or you can make the pieces 1–2 mm smaller.

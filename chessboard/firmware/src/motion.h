@@ -11,6 +11,9 @@ void startHoming();
 void startSelfCheck(uint64_t occupancy);
 
 void run(const rcb::Plan& plan);
+// Boards without LEDs: wiggle the piece on sq a few times so the player sees which one to move, then drop the magnet
+// and wait beside the board, so the reed switches read the player's hand moves cleanly.
+void startNudge(int sq);
 // Call every loop. Returns true once, when a plan (or homing) has finished.
 bool poll(uint32_t nowMs, uint64_t occupancy);
 

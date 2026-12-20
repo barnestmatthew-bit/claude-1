@@ -16,6 +16,9 @@ constexpr int SR_LATCH = 2;    // strapping pin: fine as an output after boot
 constexpr int COLS[8] = {0, 1, 3, 4, 5, 6, 7, 10};
 
 constexpr int LED_DATA = 8;    // WS2812B chain: 8 file LEDs (a..h) along the front, then 8 rank LEDs (1..8) up the left
+// Boards without the LED strip (the automatic board) use the SuperMini's own blue LED on the same pin as a status
+// light, seen through a light pipe in the frame. It is wired active-low.
+constexpr int STATUS_LED = 8;
 constexpr int SERVO = 9;       // SG90 signal (GPIO 9 is also the BOOT button; do not hold it while the servo moves)
 
 // ---- Timing ----

@@ -4,3 +4,4 @@ exports/*
 .certs/
 __pycache__/
 chessboard/firmware/test/test_core
+chessboard/firmware/.pio/

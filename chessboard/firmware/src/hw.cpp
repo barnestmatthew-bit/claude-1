@@ -10,7 +10,7 @@ namespace hw {
 
 static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
 static Adafruit_NeoPixel strip(16, cfg::LED_DATA, NEO_GRB + NEO_KHZ800);
-static bool gantryOn = false;
+static bool gantryOn = false, stripOn = true;
 
 // ---------------- shared with the timer callback (guarded by mux) ----------------
 static volatile uint8_t rowBits[8];      // column bits read for each rank
@@ -106,18 +106,24 @@ static void servoWriteUs(int us) {
 void magnet(bool up) { servoWriteUs(up ? cfg::SERVO_UP_US : cfg::SERVO_DOWN_US); }
 
 // ---------------- public ----------------
-void begin(bool gantry) {
+void begin(bool gantry, bool ledStrip) {
   gantryOn = gantry;
+  stripOn = ledStrip;
   pinMode(cfg::SR_DATA, OUTPUT);
   pinMode(cfg::SR_CLOCK, OUTPUT);
   pinMode(cfg::SR_LATCH, OUTPUT);
   for (int c : cfg::COLS) pinMode(c, INPUT_PULLUP);
   shift16(0, 0xFF);  // no row selected, coils off
 
-  strip.begin();
-  strip.setBrightness(cfg::LED_BRIGHTNESS);
-  strip.clear();
-  strip.show();
+  if (stripOn) {
+    strip.begin();
+    strip.setBrightness(cfg::LED_BRIGHTNESS);
+    strip.clear();
+    strip.show();
+  } else {
+    pinMode(cfg::STATUS_LED, OUTPUT);
+    statusLed(false);
+  }
 
   if (gantry) {
     servoBegin();
@@ -150,7 +156,12 @@ uint64_t occupancy(uint32_t nowMs) {
   return stable;
 }
 
+void statusLed(bool on) {
+  if (!stripOn) digitalWrite(cfg::STATUS_LED, on ? LOW : HIGH);
+}
+
 void showLeds(const uint8_t roles[16]) {
+  if (!stripOn) return;
   static uint32_t last[16] = {1};
   bool dirty = false;
   for (int i = 0; i < 16; i++) {
@@ -161,6 +172,10 @@ void showLeds(const uint8_t roles[16]) {
 }
 
 void ledsAll(uint32_t rgb) {
+  if (!stripOn) {
+    statusLed(rgb != 0);
+    return;
+  }
   strip.fill(rgb);
   strip.show();
 }

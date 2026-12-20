@@ -7,6 +7,7 @@ struct Settings {
   String ssid, pass, token, friendName;
   int iteration = 1;
   char promo = 'q';
+  bool ledStrip = true;  // edge LEDs fitted (default: yes on Iteration 1, no on the automatic board)
   bool complete() const { return ssid.length() && token.length(); }
 };
 
