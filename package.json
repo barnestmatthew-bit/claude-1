@@ -9,7 +9,8 @@
     "start:https": "python3 server/serve.py --https",
     "test": "node --test tests/*.test.mjs",
     "test:chessboard": "node --test chessboard/sim/tests/*.test.mjs",
-    "test:firmware": "make -C chessboard/firmware/test"
+    "test:firmware": "make -C chessboard/firmware/test",
+    "test:cad": "cd chessboard/cad && python3 -m pytest -q tests"
   },
   "devDependencies": {
     "three": "0.170.0"

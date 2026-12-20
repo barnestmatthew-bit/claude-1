@@ -6,7 +6,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { atlas3d } from './atlas/atlas-3d.js';
 import palette from './atlas/clay.json';
 import base from './atlas/base.json';
-import { SQ, BOARD, BASE, HEIGHT, PARK_SLOTS, FRAME, LED_FILE_Y, LED_RANK_X, sqCenter } from '../../sim/core/geometry.js';
+import { SQ, BOARD, BASE, HEIGHT, PARK_SLOTS, FRAME, DECK, LED_FILE_Y, LED_RANK_X, sqCenter } from '../../sim/core/geometry.js';
 import { parseFEN, START_FEN, makeMove, uciToMove, sqIndex } from '../../sim/core/chess.js';
 
 const A = atlas3d(THREE, palette, base);
@@ -88,24 +88,25 @@ const layers = {};
 const layer = (name) => (layers[name] = Object.assign(new THREE.Group(), { name }));
 ['tray', 'gantry', 'grid', 'top', 'ring', 'pieces'].forEach((n) => model.add(layer(n)));
 
-// Heights (mm). Iteration 2 needs a deep tray for the gantry; Iteration 1 sits on a thin base.
-const H = { tray2: 62, tray1: 10, grid: 2.8, card: 1.2, ring: 6 };   // card = the printed top skin
-const TOP_X0 = -50, TOP_X1 = BOARD + 50;  // card + paper span the board and both parking strips
+// Heights (mm), as cad/layout.py: walls 68 mm (Iteration 2, room for the gantry) or 12 mm (Iteration 1), a 3 mm ring
+// ledge, then the 4 mm deck (2.8 grid + 1.2 skin). The ring's top is flush with the deck.
+const H = { tray2: 71, tray1: 15, grid: 2.8, card: 1.2, ring: 7 };   // tray = underside of the deck; card = the skin
+const TOP_X0 = DECK.x0, TOP_X1 = DECK.x1, TOP_Y0 = DECK.y0, TOP_Y1 = DECK.y1;  // the square 500 x 500 deck
 
 // Tray: floor + walls.
 function buildTray(height) {
   layers.tray.clear();
-  const outer = roundedRect(FRAME.x0, FRAME.y0, FRAME.x1, FRAME.y1, FRAME.radius);
-  layers.tray.add(slab(outer, 0, 3, mat.tray, 1));
+  // No floor: the walls stand on the table (the ring sits on them, 3 mm lower than the deck's underside).
   const wall = roundedRect(FRAME.x0, FRAME.y0, FRAME.x1, FRAME.y1, FRAME.radius);
   wall.holes.push(roundedRect(FRAME.x0 + 6, FRAME.y0 + 6, FRAME.x1 - 6, FRAME.y1 - 6, FRAME.radius - 6));
-  layers.tray.add(slab(wall, 3, height - 3, mat.tray, 1));
+  layers.tray.add(slab(wall, 0, height - 3, mat.tray, 1));
 }
 
 // Sensor grid: 4 printed quadrants + 2 parking strips, with reed switches, diodes and copper bus wires.
 function buildGrid() {
   const g = layers.grid;
-  const plates = [[0, 0, 200, 200], [200, 0, 400, 200], [0, 200, 200, 400], [200, 200, 400, 400], [TOP_X0, 0, 0, 400], [BOARD, 0, TOP_X1, 400]];
+  const plates = [[0, 0, 200, 200], [200, 0, 400, 200], [0, 200, 200, 400], [200, 200, 400, 400],
+    [TOP_X0, TOP_Y0, 0, TOP_Y1], [BOARD, TOP_Y0, TOP_X1, TOP_Y1], [0, TOP_Y0, BOARD, 0], [0, BOARD, BOARD, TOP_Y1]];
   for (const [x0, y0, x1, y1] of plates) g.add(slab(roundedRect(x0 + 0.6, y0 + 0.6, x1 - 0.6, y1 - 0.6, 2), 0, H.grid - 0.6, mat.grid, 0.3));
   const reedGeo = new THREE.CapsuleGeometry(1.1, 12, 4, 12); reedGeo.rotateZ(Math.PI / 2);
   const leadGeo = new THREE.CylinderGeometry(0.3, 0.3, 26, 6); leadGeo.rotateZ(Math.PI / 2);
@@ -133,26 +134,29 @@ function buildGrid() {
 // Printed top: a light PLA skin with 32 dark tiles inlaid flush, and dark dots marking the parking pockets.
 function topTexture() {
   const W = 2048, k = W / (TOP_X1 - TOP_X0);
-  const cv = document.createElement('canvas'); cv.width = W; cv.height = Math.round(BOARD * k);
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = Math.round((TOP_Y1 - TOP_Y0) * k);
   const x = cv.getContext('2d');
   x.fillStyle = C.surface; x.fillRect(0, 0, cv.width, cv.height);
+  // capture trays front and back: a recessed-looking panel
+  x.fillStyle = '#E6DCCD';
+  for (const y0 of [TOP_Y0, BOARD]) x.fillRect((6 - TOP_X0) * k, (TOP_Y1 - y0 - SQ + 6) * k, (BOARD - 12) * k, (SQ - 12) * k);
   for (let sq = 0; sq < 64; sq++) {
     const f = sq & 7, r = sq >> 3;
     x.fillStyle = (f + r) % 2 === 0 ? C.data[2] : '#EFE5D8';
-    x.fillRect((50 + f * SQ) * k, (BOARD - SQ - r * SQ) * k, SQ * k + 0.5, SQ * k + 0.5);
+    x.fillRect((f * SQ - TOP_X0) * k, (TOP_Y1 - SQ - r * SQ) * k, SQ * k + 0.5, SQ * k + 0.5);
   }
   x.fillStyle = C.data[2];
   for (const s of PARK_SLOTS) {
-    const cx = (s.x - TOP_X0) * k, cy = (BOARD - s.y) * k;
+    const cx = (s.x - TOP_X0) * k, cy = (TOP_Y1 - s.y) * k;
     x.beginPath(); x.arc(cx, cy, 4 * k, 0, Math.PI * 2); x.fill();
   }
   const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   return t;
 }
 function buildTop() {
-  const top = mesh(new THREE.BoxGeometry(TOP_X1 - TOP_X0, H.card, BOARD), [
+  const top = mesh(new THREE.BoxGeometry(TOP_X1 - TOP_X0, H.card, TOP_Y1 - TOP_Y0), [
     mat.grid, mat.grid, new THREE.MeshPhysicalMaterial({ map: topTexture(), roughness: 0.42, sheen: 0.2 }), mat.grid, mat.grid, mat.grid]);
-  top.position.copy(P((TOP_X0 + TOP_X1) / 2, BOARD / 2, H.card / 2));
+  top.position.copy(P((TOP_X0 + TOP_X1) / 2, (TOP_Y0 + TOP_Y1) / 2, H.card / 2));
   layers.top.add(top);
 }
 
@@ -161,7 +165,7 @@ const ledMeshes = [];
 let statusDot = null;
 function buildRing() {
   const ring = roundedRect(FRAME.x0, FRAME.y0, FRAME.x1, FRAME.y1, FRAME.radius);
-  ring.holes.push(roundedRect(TOP_X0, 0, TOP_X1, BOARD, 3));
+  ring.holes.push(roundedRect(TOP_X0, TOP_Y0, TOP_X1, TOP_Y1, 0.5));
   layers.ring.add(slab(ring, 0, H.ring, mat.frame, 1.2));
   const dome = new THREE.SphereGeometry(3.2, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2);
   for (let i = 0; i < 16; i++) {
@@ -228,7 +232,7 @@ function makePiece(p) {
 }
 
 // Position after 1.e4 d5 2.exd5 Qxd5 3.Nc3 Qa5: the gantry has parked White's pawn,
-// White's captured black pawn sits beside the board, and the LEDs point at a5.
+// White's captured black pawn sits in the front capture tray, and the LEDs point at a5.
 let pos = parseFEN(START_FEN);
 for (const u of ['e2e4', 'd7d5', 'e4d5', 'd8d5', 'b1c3', 'd5a5']) pos = makeMove(pos, uciToMove(pos, u));
 function buildPieces() {
@@ -239,7 +243,7 @@ function buildPieces() {
     layers.pieces.add(o);
   });
   const parked = makePiece('P'); parked.position.copy(P(PARK_SLOTS[4].x, PARK_SLOTS[4].y, 0)); layers.pieces.add(parked);
-  const aside = makePiece('p'); aside.position.copy(P(BOARD + 140, -60, 0)); aside.userData.onTable = true; layers.pieces.add(aside);
+  const aside = makePiece('p'); aside.position.copy(P(BOARD - 40, -SQ / 2, 0)); layers.pieces.add(aside);   // in the front capture tray
   lightSquare(sqIndex('a5'));
 }
 
@@ -280,15 +284,17 @@ const gantryState = { y: 75, x: 125 };   // carriage parked near the front after
 function buildGantry() {
   const g = layers.gantry;
   g.clear();
-  const floor = 3;
-  // Y racks along both long sides (fixed to the tray floor), doubling as V-rails.
-  for (const x of [TOP_X0 - 22, TOP_X1 + 22]) { const r = rack(BOARD + 10); r.position.copy(P(x, BOARD / 2, floor)); g.add(r); }
+  // Heights and offsets follow cad/gantry.py roughly: rail-and-rack bars on the side walls' inner faces (z 8-25),
+  // beam at z 44-62, just under the deck (z 71). This is a sketch; the CAD is the real thing.
+  const floor = 12, RACK_X = [-81, BOARD + 81];
+  // Y rack-and-rail bars along both sides, slid into dovetails in the walls.
+  for (const x of RACK_X) { const r = rack(BOARD + 50); r.position.copy(P(x, BOARD / 2, floor)); g.add(r); }
   // The moving beam. One Y motor at each end, each with its own pinion on its own rack: no cross shaft.
   // Both motors get the same coil signals (mirrored wiring on one side), and homing squares the beam every time.
-  const beamY = gantryState.y, beamH = 24;
+  const beamY = gantryState.y, beamH = 53;
   const beam = mesh(new RoundedBoxGeometry(TOP_X1 - TOP_X0 + 60, 12, 22, 3, 3), mat.beam);
   beam.position.copy(P((TOP_X0 + TOP_X1) / 2, beamY, beamH)); g.add(beam);
-  for (const [x, side] of [[TOP_X0 - 22, -1], [TOP_X1 + 22, 1]]) {
+  for (const [x, side] of [[RACK_X[0], -1], [RACK_X[1], 1]]) {
     const pn = pinion(10, 7); pn.rotation.z = Math.PI / 2; pn.position.copy(P(x, beamY - 16, floor + 19)); g.add(pn);
     const ym = motor28BYJ(); ym.rotation.z = -side * Math.PI / 2; ym.scale.setScalar(0.95);
     ym.position.copy(P(x - side * 16, beamY - 16, floor + 19)); g.add(ym);
@@ -312,17 +318,17 @@ function buildGantry() {
   g.add(car);
   // The hub on the tray floor: ESP32-C3 SuperMini and both 74HC595s on one stripboard (built with Iteration 1).
   const board = (w, d, m, x, y) => {
-    const b = mesh(new RoundedBoxGeometry(w, 1.6, d, 1, 0.6), m); b.position.copy(P(x, y, floor + 0.8)); g.add(b);
-    const c = mesh(new RoundedBoxGeometry(w * 0.45, 2.5, d * 0.35, 1, 0.5), mat.chip); c.position.copy(P(x, y, floor + 2.6)); g.add(c);
+    const b = mesh(new RoundedBoxGeometry(w, 1.6, d, 1, 0.6), m); b.position.copy(P(x, y, 0.8)); g.add(b);
+    const c = mesh(new RoundedBoxGeometry(w * 0.45, 2.5, d * 0.35, 1, 0.5), mat.chip); c.position.copy(P(x, y, 2.6)); g.add(c);
   };
-  board(48, 30, mat.pcbBlue, -20, 320);
+  board(48, 30, mat.pcbBlue, 200, -55);   // on the table under the front capture tray
 }
 
 // ---------- assembly & explode ----------
 let iteration = 2, explode = 0;
 const stack = () => {
   const trayH = iteration === 2 ? H.tray2 : H.tray1;
-  return { tray: 0, gantry: 0, grid: trayH, top: trayH + H.grid, ring: trayH + H.grid + H.card - H.ring + 3, pieces: trayH + H.grid + H.card + 0.1 };
+  return { tray: 0, gantry: 0, grid: trayH, top: trayH + H.grid, ring: trayH + H.grid + H.card - H.ring, pieces: trayH + H.grid + H.card + 0.1 };
 };
 const EXPLODE = { tray: 0, gantry: 0, grid: 150, top: 285, ring: 285, pieces: 400 };
 // Layers also slide back as they rise, like a fanned-out stack, so each one shows below the next.
@@ -355,7 +361,7 @@ const ui = {
   title: document.querySelector('[data-title]'), cost: document.querySelector('[data-cost]'), size: document.querySelector('[data-size]'),
   callouts: document.querySelector('[data-callouts]'),
 };
-const COST = { 1: 21, 2: 34 };
+const COST = { 1: 33, 2: 51 };   // PRICES.md (generated from the CAD)
 function updateUI() {
   ui.it.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(+b.dataset.n === iteration)));
   ui.ex.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String((b.dataset.e === '1') === (explodeTarget === 1))));
@@ -372,7 +378,7 @@ const CALLOUTS = [
   { layer: 'top', at: [430, 380, 3], text: 'Printed top · light skin + 32 inlaid dark tiles' },
   { layer: 'ring', at: [LED_RANK_X, 330, 8], text: '16 edge LEDs (file + rank)' },
   { layer: 'grid', at: [-30, 60, 3], text: 'Printed grid · 64 reed switches + diodes' },
-  { layer: 'gantry', at: [150, 75, 40], text: 'Gantry · 3× 28BYJ-48 (one per beam end), servo-lifted magnet' },
+  { layer: 'gantry', at: [150, 75, 70], text: 'Gantry · 3× 28BYJ-48 (one per beam end), servo-lifted magnet' },
 ];
 ui.callouts.innerHTML = CALLOUTS.map((c) => `<div class="callout"><span class="a-label">${c.text}</span></div>`).join('');
 const calloutEls = [...ui.callouts.children];

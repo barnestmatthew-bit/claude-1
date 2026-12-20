@@ -24,6 +24,8 @@ h1 { margin: 2px 0 var(--space-4); }
 .bv-svg { width: 100%; height: auto; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
 
 .bv-frame { fill: var(--c-surface-2); stroke: var(--c-border); }
+.bv-deck { fill: var(--c-surface); }
+.bv-trayzone { fill: var(--c-bg); opacity: .35; }
 .bv-pocket { fill: var(--c-bg); opacity: .55; }
 .bv-light { fill: #6A6C6F; }
 .bv-dark { fill: #4A4B4D; }

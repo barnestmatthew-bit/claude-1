@@ -2,7 +2,7 @@
 // the 16 edge LEDs, the side tray, and (Iteration 2) the magnet gantry underneath.
 import { BoardController } from '../core/controller.js';
 import { parseFEN, START_FEN, makeMove, uciToMove, colorOf, typeOf, sqName } from '../core/chess.js';
-import { SQ, BOARD, BASE, PARK_SLOTS, FRAME, LED_FILE_Y, LED_RANK_X, sqCenter, GANTRY_SPEED, MAGNET_TIME } from '../core/geometry.js';
+import { SQ, BOARD, BASE, PARK_SLOTS, FRAME, DECK, LED_FILE_Y, LED_RANK_X, sqCenter, GANTRY_SPEED, MAGNET_TIME } from '../core/geometry.js';
 
 const GLYPH = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
 const glyph = (p) => GLYPH[typeOf(p)] + '\uFE0E';
@@ -253,6 +253,11 @@ export class BoardView {
     const o = [];
     const fr = { x: FRAME.x0, y: BOARD - FRAME.y1, w: FRAME.x1 - FRAME.x0, h: FRAME.y1 - FRAME.y0 };
     o.push(`<rect class="bv-frame" x="${fr.x}" y="${fr.y}" width="${fr.w}" height="${fr.h}" rx="${FRAME.radius}"/>`);
+    // The square deck: parking bands left and right, capture trays front and back.
+    o.push(`<rect class="bv-deck" x="${DECK.x0}" y="${BOARD - DECK.y1}" width="${DECK.x1 - DECK.x0}" height="${DECK.y1 - DECK.y0}"/>`);
+    for (const y0 of [DECK.y0, BOARD]) {
+      o.push(`<rect class="bv-trayzone" x="6" y="${BOARD - y0 - SQ + 6}" width="${BOARD - 12}" height="${SQ - 12}" rx="10"/>`);
+    }
     // Parking pockets.
     for (const s of PARK_SLOTS) {
       const p = this.svgPt(s.x, s.y);
@@ -267,8 +272,8 @@ export class BoardView {
     // Coordinates.
     for (let i = 0; i < 8; i++) {
       const fp = this.svgPt(SQ / 2 + SQ * i, 0), rp = this.svgPt(0, SQ / 2 + SQ * i);
-      o.push(`<text class="bv-coord" x="${fp.X}" y="${BOARD - LED_FILE_Y + 17}">${'abcdefgh'[i]}</text>`);
-      o.push(`<text class="bv-coord" x="${LED_RANK_X - 15}" y="${rp.Y + 3.5}">${i + 1}</text>`);
+      o.push(`<text class="bv-coord" x="${fp.X}" y="${BOARD - LED_FILE_Y + 15}">${'abcdefgh'[i]}</text>`);
+      o.push(`<text class="bv-coord" x="${LED_RANK_X - 13}" y="${rp.Y + 3.5}">${i + 1}</text>`);
     }
     // Edge LEDs: 8 under the files on the near edge, 8 beside the ranks on the left edge.
     for (let i = 0; i < 16; i++) {

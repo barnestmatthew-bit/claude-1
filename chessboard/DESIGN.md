@@ -1,4 +1,4 @@
-# Remote Chess Board: Design (v3.2)
+# Remote Chess Board: Design (v3.3)
 
 Play over-the-board chess with someone far away, using **Lichess** as the online platform.
 
@@ -13,8 +13,22 @@ Try it before building anything:
   running in a browser. See [sim/README.md](sim/README.md).
 - **3D mockup** (`chessboard/mockup/dist/mockup.html`): both iterations to scale, assembled or exploded.
 - **Firmware** (`chessboard/firmware/`): ESP32-C3 code. The board logic is the simulator's, ported to C++ and tested.
-- **Printables** (`chessboard/cad/`): a script that generates the STLs: test strip, grid quadrants, soldering comb,
-  magnet pucks and the gantry fit test.
+- **CAD** (`chessboard/cad/`): every printed part of both boards modelled in Python (manifold3d), assembled with the
+  bought parts, and checked by 243 tests: no collisions anywhere the gantry can go, rack and pinion mesh, magnet
+  heights, homing contacts, every part fits the P1S. `build.py` writes the STLs; see [cad/README.md](cad/README.md).
+- **Price list** ([PRICES.md](PRICES.md)), generated from the CAD's filament and the parts list.
+- **Three ornate designs** for the frame (§7).
+
+## What changed in v3.3
+
+| | v3.2 | **v3.3** | Why |
+|---|---|---|---|
+| Shape | 584 × 454, parking strips at the sides | **Square, 584 × 584**: a 500 × 500 deck (board + 50 mm band all round) in a 42 mm frame ring | You asked for square. The new front and back bands are **capture trays** for the pieces you take by hand |
+| Base | Iteration 1 on a thin printed base; Iteration 2 a separate frame with tie bars, the board on 4 pegs | **One construction for both**: 6 mm walls (12 mm tall for Iteration 1, 68 mm for Iteration 2) under one ring. Walls drop into a groove under the ring; corners slide together on dovetails | One design to print, and the ring locks the walls square |
+| Gantry | Described, with only a fit test in CAD | **Fully modelled** (`cad/gantry.py`): rack-and-rail bars, beam with half-lap joints, shoes with keepers, carriage, servo lifter, electronics cradles | Every part checked against every other and against the real motors, servo and boards (§3.1) |
+| Magnet lift | Flexure arm | **Scotch yoke**: the servo horn's pin runs in a slot in the magnet plunger; ±30° gives 10 mm of lift | Exact height from the CAD; tested through the whole stroke |
+| Firmware | Home position placeholders | `X_HOME = -27`, `Y_HOME = 12`, servo 1167/1833 µs, **from the CAD** (a test keeps them in step) | |
+| Cost | Iteration 1 ≈ $21, automatic ≈ $34 | **Iteration 1 ≈ $33, automatic built directly ≈ $51, upgrade ≈ $21** | The square frame, trays and the tall walls add about 1.4 kg of PLA. Still ≈ 88–90% below v1 ([PRICES.md](PRICES.md)) |
 
 ## What changed in v3.2
 
@@ -100,20 +114,23 @@ It is type-checked against stub headers but **not yet built with the ESP32 toolc
 
 ---
 
-## 2. Iteration 1: Sensing Board (≈ $21)
+## 2. Iteration 1: Sensing Board (≈ $33)
 
 ### 2.1 Size and layout
 
 | | mm |
 |---|---|
 | Square | 50 (board 400 × 400) |
-| Parking strip each side (8 pockets) | 50 wide |
-| Frame outside | 584 × 454 |
-| Height, Iteration 1 / Iteration 2 | ~18 / ~70 |
+| Deck | 500 × 500: the board plus a 50 mm band all round |
+| Parking band each side (8 pockets, the gantry's) | 50 wide |
+| Capture tray front and back (your captures) | 50 wide |
+| Frame ring | 42 wide, top flush with the deck (ornament adds up to 2.4 mm) |
+| Frame outside | **584 × 584** |
+| Height to the playing surface, Iteration 1 / Iteration 2 | 19 / 75 |
 
 Layer stack, top to bottom:
 
-1. **Printed top**, 1.2 mm (`cad/stl/top_skin_quadrant_x4.stl` + `top_dark_tile_x32.stl`):
+1. **Printed top**, 1.2 mm (`cad/stl/iteration*/deck/skin_quadrant_x4.stl` + `dark_tile_x32.stl`):
    - Four identical light skins, because the pattern repeats every 4 squares. Each has 0.8 mm pockets where the dark
      squares go, and 32 dark tiles press in flush.
    - Print both with **ironing** on the top surface. The result is smooth enough for the gantry to slide pieces, and
@@ -121,14 +138,20 @@ Layer stack, top to bottom:
    - A dab of glue holds each tile. Double-sided tape holds the skins to the grid.
    - The skin seams land on square edges, where they disappear.
    - With an AMS you can instead print each skin and its tiles together as one two-colour part.
-2. **Parking strips**, 4.0 mm, one part each (`parking_strip_x4.stl`): flush with the top, with a dark inlaid dot
-   (`parking_dot_x16.stl`) marking each pocket.
-3. **Printed sensor grid**, 2.8 mm thick: 4 board quadrants (200 × 200 mm, `cad/stl/grid_quadrant_*.stl`) joined by
-   dovetails on the inside edges only. Each square has an
+2. **Deck bands**, 4.0 mm, flush with the top: the parking bands left and right (`band_side_*`, a dark inlaid dot
+   (`parking_dot_x16`) marks each pocket) and the capture trays front and back (`tray_*`). Each band has a rebate
+   under its inner edge that a tab on the grid's outer edge fills, so the deck's underside is one flat plane. Row
+   wires run out under the side bands and column wires under the front tray, in recessed grooves.
+3. **Printed sensor grid**, 2.8 mm thick: 4 board quadrants (200 × 200 mm, `grid_SW/SE/NW/NE`) joined by
+   dovetails on the inside edges. Each square has an
    L-shaped pocket for its reed switch and diode. Column wires run in channels on top, row wires in grooves
    underneath (§2.3). The underside stays flat for the gantry: solder joints sit in counterbores.
-4. **Printed frame ring** holding the 16 edge LEDs (Iteration 1 only), the ESP32 and the USB-C port. At 584 mm it's printed
-   in 6 dovetailed segments (4 corners + 2 long sides) to fit the P1S's 256 mm bed.
+4. **Printed frame ring**, 8 dovetailed segments (4 L-shaped corners, 192 × 192, and 4 straight middles) to fit the
+   P1S's bed. A 4 mm ledge round its inside carries the deck's edge. Iteration 1: a channel underneath for the 16 edge
+   LEDs, with a window over each. Iteration 2: a light pipe for the status LED in the front-left corner.
+5. **Walls**, 6 mm thick, each side cut in 3 segments. A tenon along their top drops into a groove under the ring;
+   the front and back walls slide down into dovetails in the side walls' corner blocks; U-clips join segments at the
+   bottom. Iteration 1's walls are 12 mm tall, with 9 printed feet under the deck's middle.
 
 **Pieces:** printed. Use pause-at-height in Bambu Studio to drop a **10×3 mm magnet** into a pocket in the base,
 then resume, so it's sealed inside. Mark north when you insert it, using a printed jig so every piece matches.
@@ -138,7 +161,9 @@ then resume, so it's sealed inside. Mark north when you insert it, using a print
 | Base Ø | 20 | 26 | 26 | 26 | 28 | 28 |
 | Height | 46 | 58 | 64 | 50 | 76 | 84 |
 
-That's about 200 g of PLA for both sets, printed in two colours. Add a few grams of weight (a washer) in the bases if they feel light.
+That's about 160 g of PLA for both sets (`cad/pieces.py`), printed in two colours. Nothing on a piece is wider than its
+base, so the planner's circles are the real footprint; the tests check this and that each piece can lean more than
+20° before it tips. Add a few grams of weight (a washer) in the bases if they feel light.
 
 ### 2.2 Sensing: reed switch matrix
 
@@ -226,27 +251,20 @@ The board finds the move from which squares are occupied and which were lifted
 
 ### 2.6 Iteration 1 bill of materials
 
-| Part | Qty | ~Cost |
-|---|---|---|
-| ESP32-C3 SuperMini | 1 | $2.00 |
-| Reed switches 2×14 mm (from a 100-pack) | 64 | $2.00 |
-| 1N4148 diodes (from a 100-pack) | 64 | $0.40 |
-| 74HC595 (rows, plus the gantry's coil driver, fitted now) | 2 | $0.20 |
-| Stripboard, 2 DIP-16 sockets, header pins (the hub) | 1 | $0.60 |
-| WS2812B LEDs (cut from a 60/m strip) | 16 | $0.80 |
-| Neodymium magnets 10×3 mm (from a 100-pack) | 34 | $1.40 |
-| Tinned copper wire 0.6 mm, 10 m | 1 | $1.00 |
-| PLA: grid ~170 g, frame ~130 g, pieces ~200 g, jigs + test strip ~70 g | ~570 g | $8.50 |
-| PLA: printed top (skins + tiles ~240 g, parking strips ~90 g) | ~330 g | $5.00 |
-| Double-sided tape, a little glue | — | $0.50 |
-| USB charger + cable | — | $0 (you already have one) |
-| **Total** | | **≈ $21** |
+Full list with pack prices in [PRICES.md](PRICES.md), generated from the CAD. In short:
+
+| | ~Cost |
+|---|---|
+| Bought parts: ESP32-C3, 64 reeds + diodes, 2× 74HC595, stripboard hub, 16 LEDs, 34 magnets, wire, felt, tape | $9.26 |
+| PLA from the CAD: deck 933 g, ring 345 g, walls + feet 160 g, pieces 159 g (1.6 kg at $15/kg) | $23.96 |
+| **Total** | **≈ $33** |
 
 ---
 
-## 3. Iteration 2: Moving Board (≈ $14 more)
+## 3. Iteration 2: Moving Board (≈ $21 more)
 
-Everything from Iteration 1 stays except the edge LEDs (§3.4). A gantry is added underneath, in a base about 62 mm deep.
+Everything from Iteration 1 stays except the edge LEDs (§3.4). The 12 mm walls are swapped for 68 mm walls and a
+gantry goes underneath.
 
 ### 3.1 Mechanism, designed for assembly
 
@@ -256,35 +274,43 @@ Goals of this pass:
 - every printed part fits only one place, one way round;
 - nothing to adjust, because the firmware calibrates itself.
 
-- **Frame instead of a base.** Two printed side walls, each 2 segments, carry the Y racks on their inner faces. Two
-  tie bars (3 segments each) run front and back. The walls slot into the ties with one-way T-keys, so the frame comes
-  out square without measuring. It stands on the table: no hardboard. The Iteration 1 board lifts on and off, located
-  by 4 pegs.
-- **Racks.** Rack and pinion are module 1. Each wall segment is exactly 72 teeth (226.2 mm) long, so the teeth stay in
-  phase across joints. Segments join with a keyed lap and a printed pin, and are numbered 1→2.
-- **Y drive: one 28BYJ-48 at each end of the beam**, each with its own 24-tooth pinion on its own rack.
+All of it is in `cad/` (`frame.py`, `gantry.py`), and `cad/tests` checks it (§3.7).
+
+- **Frame.** The same walls-and-ring construction as Iteration 1, with 68 mm walls. A dovetail slot along each side
+  wall's inner face takes three **rack-and-rail bars**: a rail lip at z 8–12 and module-1 rack teeth above it, facing
+  the board. Each bar is exactly 52 teeth long, so the teeth stay in phase across the joints, and the joints are offset
+  from the wall joints so the bars also splice the wall segments. Clip-on stops at the front end are the Y homing
+  stops.
+- **Y drive: one 28BYJ-48 at each end of the beam**, upside down in a **shoe**, its 24-tooth pinion meshing with the
+  rack below it.
+  - The shoe's jaw rests on the rail, and a **keeper** slides under the rail lip so the beam can't lift.
   - Both ULN2003 boards take the same four coil lines from the second 595, with the right-hand one wired in mirror
-    order on the mini breadboard (diagram in §3.6).
-  - This replaces v3's 4 mm steel cross shaft and its bearings and couplers.
-  - The two ends can't drift apart for long: **homing drives both ends into the front stop every time**, which
-    re-squares the beam.
-- **Beam.** A U-channel in 3 keyed segments, with the X rack along its top. The carriage slides in from the end and an
-  end cap clicks on, so it's captured and can't fall off.
-- **Motors** drop into crush-ribbed sockets (the can is a press fit, two pins locate the ears). **Pinions** have a
-  D-flat bore that presses onto the motor shaft, chamfered so it starts straight. **ULN2003 boards and the servo**
-  clip into printed cradles.
-- **Gripper.** An SG90 servo lifts a **15×5 mm N52 magnet** on a printed flexure arm. A felt pad on the magnet rides
-  lightly on the grid's flat underside, and the flexure absorbs any extra servo travel, so there's **no height to set**.
-  Dropping it about 10 mm lets go of the piece.
+    order on the mini breadboard (§3.6).
+  - **Homing drives both shoes into the front stops every time**, which re-squares the beam.
+- **Beam.** 20 × 18 mm, in 3 segments joined by half-laps (the bottom half of one under the top half of the next) and
+  two 4 mm printed pins each. The X rack runs along its back face; grooves front and back take the carriage's lips. The
+  ends sit between the shoes' cheeks on a cross pin.
+- **Carriage.** A saddle over the beam with lips in its grooves. It carries the X motor (shaft up, behind the beam),
+  the magnet sleeve (in front), the servo, and a tray under the servo for the X ULN2003 board.
+- **Motors** press into crush-ribbed collars; two pins locate the ears. **Pinions** have a D-flat bore and a lead-in
+  chamfer. The tests allow the ribs' 0.1 mm squeeze and nothing else.
+- **Lifter.** The 15×5 mm N52 magnet sits in a cup on a plunger that slides in the sleeve. The SG90's horn carries a
+  pin in a slot across the plunger (a scotch yoke): +30° lifts the cup so its 0.5 mm felt just touches the deck's
+  underside, −30° drops it 10 mm and lets go of the piece. If your felt doesn't touch (print tolerance), trim
+  `SERVO_UP_US` by ±20 µs (about ±0.3 mm).
+- **Electronics on the gantry.** The mini breadboard (the beam's junction) sits in a tray in front of the left shoe, a
+  ULN2003 board in a tray behind each shoe, and the X motor's ULN2003 under the servo. All of them are in the
+  collision tests. The hub (ESP32 + 595s) stays on the table under the front capture tray.
 - **Power.** Everything runs from one 5 V USB charger: about 2 A peak, and coils switch off whenever the gantry stops.
-- **Homing and self-check** (firmware). Drive slowly into the front-left stops (a stalled 28BYJ-48 just skips), then
-  raise the magnet under an empty centre square and **confirm its reed switch closes**. If it doesn't, the serial log
-  says so and the board falls back to LED prompts.
+- **Homing and self-check** (firmware). Drive slowly until the carriage touches the left shoe (magnet at x −27) and
+  both shoes touch their stops (magnet at y 12): a stalled 28BYJ-48 just skips. Then raise the magnet under an empty
+  centre square and **confirm its reed switch closes**. If it doesn't, the serial log says so and the board falls back
+  to hand prompts.
 
 Magnet gap, carriage magnet to piece magnet: 0.5 mm felt + 2.8 mm grid + 1.2 mm printed top ≈ 4.5 mm.
 Check that the 15×5 magnet pulls a 10×3 magnet reliably through that on the test strip before printing the gantry.
 
-**Fit test first** (`cad/stl/gantry_fit_test.stl` + `gantry_pinion_m1_z24.stl`, 18 g):
+**Fit test first** (`cad/stl/aids/gantry_fit_test_x1.stl` + `iteration2/gantry/pinion_x_x1.stl`, 18 g):
 
 - a plate with the motor socket and a 20-tooth rack;
 - push the motor in and the pinion on, then run it from the board to check the mesh, the shaft fit and the speed.
@@ -320,7 +346,7 @@ back to hand prompts (§3.4) and you move that piece yourself.
 | Promotion | Moves the pawn, then asks you (status light and phone page) to swap it for a queen |
 
 **Parking pockets belong to the gantry:** it only parks pieces it captured on your opponent's behalf. Put pieces
-you capture beside the board. The pockets aren't sensed, so the board has to know what's in them.
+you capture in the **capture trays** at the front and back of the deck. The pockets aren't sensed, so the board has to know what's in them.
 The 16 pockets are enough, because your opponent can capture at most 15 of your pieces.
 
 ### 3.3 Sensors during movement
@@ -350,50 +376,69 @@ Iteration 1 keeps its LEDs. You make every opponent move yourself there, so the 
 
 ### 3.5 Iteration 2 added bill of materials
 
-| Part | Qty | ~Cost |
-|---|---|---|
-| 28BYJ-48 5 V stepper + ULN2003 board | 3 | $4.50 |
-| SG90 micro servo | 1 | $1.00 |
-| N52 magnet 15×5 mm + a felt pad | 1 | $0.80 |
-| 170-point mini breadboard (the beam's junction) | 1 | $0.50 |
-| Dupont jumper ribbon, 40 cm (peel off 13 + 9 wires) | 1 | $1.00 |
-| PLA: walls with racks ~160 g, tie bars ~105 g, beam ~90 g, carriage, pinions and clips ~60 g | ~415 g | $6.20 |
-| **Total** | | **≈ $14** |
+Full list in [PRICES.md](PRICES.md). In short:
+
+| | ~Cost |
+|---|---|
+| 3× 28BYJ-48 + ULN2003, SG90, 15×5 magnet, mini breadboard, Dupont ribbon | $8.65 |
+| PLA: 68 mm walls 576 g + gantry 261 g | $12.56 |
+| **Upgrade from Iteration 1** | **≈ $21** |
+| **Automatic board built directly** (no LED strip) | **≈ $51** |
 
 The coil-driver 595 is already on the hub from Iteration 1. No screws, no rod, no base board.
 
-**Building the automatic board directly** (skipping Iteration 1): Iteration 1's parts minus the LED strip, plus the
-above. That's ≈ $21 − $0.80 + $14 ≈ **$34**, still about 92% below v1.
+### 3.6 Assembly, step by step (about 1½ hours)
 
-### 3.6 Assembly, step by step (about 1 hour)
+Print everything in `cad/stl/iteration2/` (each file name ends in how many to print; parts marked "one mirrored" in
+`filament.csv` are printed once as is and once mirrored in Bambu Studio).
 
-Print plates for the P1S: walls (2 plates), tie bars (1), beam (1), and carriage + pinions + clips (1). Every part is
-embossed with its number and an arrow pointing to the front.
-
-1. **Frame.** Push wall segments 1→2 together on each side and pin them. Slide the four tie bars onto the walls' T-keys.
-   The keys only fit one way, and the frame squares itself.
-2. **Y motors.** Press a motor into the socket at each beam end and push a pinion onto each shaft until it's flush.
-   Clip a ULN2003 board into the cradle beside each motor, and plug each motor's own 5-pin cable into its board.
-3. **Carriage.** Fit the X motor and pinion the same way, clip in the servo, then press the magnet into the flexure arm
-   and stick on the felt. Clip the third ULN2003 board on top. Slide the carriage onto the beam and click the end cap
-   on.
-4. **Beam into frame.** Lower the beam so its shoes sit on the wall rails and both pinions mesh. It only goes in with
-   the arrows pointing to the front.
-5. **Wiring.** Clip the mini breadboard onto the beam, then make three runs of plug-in jumpers:
+1. **Walls.** Push each side's 3 segments together and slide the 3 rack-and-rail bars into the inner dovetail: the
+   bars bridge the wall joints. Slide the front and back walls down into the side walls' corner blocks. Push a U-clip
+   over the bottom of every wall joint. Clip the two Y stops onto the rails at the front.
+2. **Shoes.** Press a Y motor into each shoe, can up, and push a pinion onto its shaft. Put a ULN2003 board in the tray
+   behind each shoe (the left shoe also takes the breadboard in front) and plug in the motor's cable.
+3. **Beam.** Join the 3 segments at the half-laps and push in the pins. Fit the X motor, pinion, servo, plunger, magnet
+   and felt to the carriage and the X ULN2003 into its tray, then slide the carriage onto the beam from one end.
+4. **Beam into frame.** Pin the beam ends between the shoes' cheeks. Lower the assembly so the jaws sit on the rails
+   and both pinions mesh, then slide each keeper in under its rail lip.
+5. **Wiring.** Three runs of plug-in jumpers:
 
    | From | To | Wires |
    |---|---|---|
-   | Hub gantry header | Beam breadboard (13-wire ribbon in a loose loop under the beam) | X1–X4, Y1–Y4, servo, 2× 5 V, 2× GND |
-   | Beam breadboard | Left Y ULN2003 | Y1, Y2, Y3, Y4 → IN1–IN4, plus 5 V and GND |
-   | Beam breadboard | Right Y ULN2003 (mirrored) | Y4, Y3, Y2, Y1 → IN1–IN4, plus 5 V and GND |
-   | Beam breadboard | Carriage (9-wire ribbon loop) | X1–X4 → X ULN2003 IN1–IN4; servo signal; 2× 5 V; 2× GND |
+   | Hub gantry header | Breadboard on the left shoe (13-wire ribbon in a loose loop) | X1–X4, Y1–Y4, servo, 2× 5 V, 2× GND |
+   | Breadboard | Left Y ULN2003 | Y1, Y2, Y3, Y4 → IN1–IN4, plus 5 V and GND |
+   | Breadboard | Right Y ULN2003 (mirrored), along the beam | Y4, Y3, Y2, Y1 → IN1–IN4, plus 5 V and GND |
+   | Breadboard | Carriage (9-wire ribbon loop) | X1–X4 → X ULN2003 IN1–IN4; servo signal; 2× 5 V; 2× GND |
 
-   Then clip the lid over the breadboard so the jumpers can't work loose.
-6. **Board on top.** Set the Iteration 1 board on its four pegs. In the setup page, choose "Iteration 2" (Edge LEDs: Not fitted). At power-up,
-   the gantry homes and runs its self-check.
+6. **Deck and ring.** Lay the ring segments upside down, tap the dovetails together, then lower the walls into the
+   ring's groove and turn the whole frame over. Drop the deck in (grid quadrants with skins and tiles, then the bands
+   and trays) onto the ring's ledge. In the setup page, choose "Iteration 2" (Edge LEDs: Not fitted). At power-up the
+   gantry homes and runs its self-check.
 
 If an axis runs backwards, flip `X_DIR` or `Y_DIR` in `firmware/src/config.h`. If the right-hand Y motor fights the
 left, its four jumpers are not mirrored.
+
+### 3.7 What the CAD tests check
+
+`cad/tests` (pytest, 243 checks, about 10 s):
+
+- every printed part is a clean solid in one piece and fits the P1S;
+- nothing collides at rest, for both boards;
+- the gantry collides with nothing at all 64 squares, 16 parking pockets, home and the far corners, with the magnet up
+  and down, and through the whole lift stroke. The motors, servo, ULN2003 boards and breadboard are included as their
+  real envelopes;
+- the Y and X pinions, turned by travel ÷ radius, stay meshed with no overlap along the whole travel and across every
+  rack and beam joint;
+- the felt just reaches the deck when the magnet is up, and drops 10 mm; the servo swings ±30° and the lift pin never
+  leaves its slot;
+- homing contacts are where the firmware's `X_HOME`/`Y_HOME` say; the firmware's servo pulses and steps per mm match
+  the CAD;
+- pieces match the simulator's sizes, are never wider than their base, have a sealed magnet pocket, and don't tip
+  before 20°;
+- the deck parts tile the 500 × 500 top exactly once.
+
+The tests caught seven real clashes while the gantry was being modelled, such as the carriage hitting the X rack teeth
+and the motor ears hitting their collar. Changing an old value back makes 91 of them fail.
 
 ---
 
@@ -416,17 +461,18 @@ time, between your opponent's move and yours, so leave some slack.
 **Iteration 1**
 1. ~~Simulator with the move resolver, LED prompts and tests~~ ✅ (`chessboard/sim`)
 2. Play a real Lichess game from the simulator (needs your token; see sim/README.md)
-3. Order parts (about $20 out of pocket with pack sizes). Print the **test strip**, magnet pucks and bend comb
-   (STLs ready in `cad/stl/`); pick the reed offset
+3. Order parts (about $53 out of pocket with whole packs and two spools; [PRICES.md](PRICES.md)). Print the
+   **test strip**, magnet pucks and bend comb (`cad/stl/aids/`); pick the reed offset
 4. ~~Port `sim/core` to ESP32 C++ (PlatformIO), run the same tests on desktop, build for the ESP32-C3~~ ✅
    (`firmware/`; still to do: flash it and test on hardware)
 5. Print the grid and frame, wire the matrix, play a real remote game
 6. Print pieces with sealed magnets
 
 **Iteration 2**
-7. Print the **gantry fit test** (STL ready); check the mesh, the speed, and the magnet's grip through the full layer stack
-8. Full gantry and homing; planner already tested in the simulator
-9. Integrate, with sensor checks after every move
+7. ~~Model the whole gantry in CAD and test it for collisions and mesh~~ ✅ (`cad/`, 243 tests)
+8. Print the **gantry fit test**; check the mesh, the speed, and the magnet's grip through the full layer stack
+9. Print and build the full gantry; homing; planner already tested in the simulator
+10. Integrate, with sensor checks after every move
 
 ---
 
@@ -445,5 +491,29 @@ time, between your opponent's move and yours, so leave some slack.
   would make it 3–4× faster with the same racks (two drivers would share the Y step signal).
 - **Magnet grip through ~4.5 mm:** check it on the test strip before printing the full grid. If it slips, use a
   20×5 carriage magnet.
+- **The CAD is checked, the prints are not.** The tests prove the parts fit each other on paper, at nominal size. Real
+  prints differ by a few tenths: sliding fits use 0.15 mm a side, which suits a P1S with Bambu PLA. Print the fit test
+  and one wall joint first.
+- **Bought-part sizes vary.** The motor, servo and board envelopes in `cad/vendor.py` come from datasheets; measure
+  yours and rerun the tests.
 - **Piece clearance is 1 mm.** If pieces brush each other in practice, raise `MARGIN` in `geometry.js`. More moves will
   then fall back to LED prompts, or you can make the pieces 1–2 mm smaller.
+
+---
+
+## 7. Three ornate designs
+
+`cad/designs.py` adds relief to the ring's top (up to 2.4 mm) and carves a 1 mm-deep frieze into the walls' outer
+faces. The deck, pieces and mechanism are the same for all three. The relief is cut again for the Iteration 1 LED
+windows and the status light, so it never blocks them; on Iteration 2's side walls the carving stays above the rack slot.
+
+| Design | Ring | Walls | Suggested PLA |
+|---|---|---|---|
+| **Regency** | Bead-and-reel border, running leaf scroll with berries, 8-petal rosettes in the corners | Egg-and-dart frieze over fluting | Wood-fill or walnut-brown matte; ivory deck, brown tiles |
+| **Art Deco** | Stepped (ziggurat) profile with chevrons, sunburst fans in the corners | Tall flutes under stepped tops | Silk gold; cream deck, black tiles |
+| **Alhambra** | Interlaced 8-point stars and lattice, 16-point medallions in the corners (the status light sits in one) | Arcade of horseshoe arches under a star frieze | Teal or terracotta; sand deck, clay tiles |
+
+![The three designs](images/designs.png)
+
+`python cad/build.py --design regency` (or `deco`, `alhambra`) writes that design's ring and walls into
+`cad/stl/<design>/`. Each adds about 40–60 g of PLA. Print the ring at 0.12 mm layers for the detail.

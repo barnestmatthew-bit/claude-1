@@ -73,5 +73,8 @@ All in `src/config.h`. These avoid the strapping pins for the matrix columns, so
 
 At power-up the gantry homes into the front-left stops: the geared motors simply slip for a moment. It then raises the
 magnet under an empty square near the centre and checks that the square's reed switch closes, and prints
-`self-check passed` on the serial monitor. If the check fails, measure `X_HOME` and `Y_HOME` in `src/config.h`, or flip
-`X_DIR` and `Y_DIR`.
+`self-check passed` on the serial monitor. `X_HOME` (-27) and `Y_HOME` (12) in `src/config.h` come from the CAD: the
+magnet's position when the carriage touches the left shoe and the shoes touch the Y stops (`cad/tests` keeps the two in
+step). If the check fails, check those against your build, or flip `X_DIR` and `Y_DIR`. If the magnet's felt doesn't
+quite touch the deck when raised, trim `SERVO_UP_US` by ±20 µs (about ±0.3 mm); swap the two servo values if the lift
+runs backwards.
