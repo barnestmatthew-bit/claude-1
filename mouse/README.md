@@ -3,7 +3,23 @@
 A beautiful printed shell for the MK270's mouse (an M185 inside), reusing all of its electronics.
 Everything follows **[DESIGN_BIBLE.md](DESIGN_BIBLE.md)**: beauty first, comfort close behind, and mechanics fitted last.
 
-## Status: round 2, rule-breaking concepts (pick one)
+## Status: round 3, multi-rule breakers (pick one, or mix with round 2)
+
+Each breaks several rules at once (`forms/wild2.py`):
+
+| | Concept | Rules it breaks |
+|---|---|---|
+| ![](forms/renders/r3_scallop.png) | **Scallop**: fan of silk ribs over a clay core | closed surface, one material, smooth top |
+| ![](forms/renders/r3_pillbug.png) | **Pill bug**: overlapping shingled segments stepping clay to cream | smooth surface, one colour, one continuous form |
+| ![](forms/renders/r3_split.png) | **Split**: two leaning halves, cream and clay, with a canyon holding the wheel | one body, symmetry, hidden seams |
+| ![](forms/renders/r3_cloud.png) | **Cloud**: fused bubbles, the finger bubbles are the buttons | one outline, product language, a defined shape |
+| ![](forms/renders/r3_pollen.png) | **Pollen**: perforated silk shell over a clay core, holes opening toward the palm | closed surface, one layer, plain surface |
+| ![](forms/renders/r3_origami.png) | **Origami**: folded-paper low-poly form with an asymmetric ridge | smoothness, symmetry, soft language |
+
+Fit check (original bottom half, 95 x 56 x 12 mm, outside the form): 0 % for scallop, split and pollen;
+1.5 % pill bug, 1.6 % cloud and 4.8 % origami, so those get a small scale-up when chosen.
+
+## Round 2: rule-breaking concepts
 
 Round 1 (below) was rejected: three variations of the same smooth hump. Each round-2 concept breaks a different rule
 (`forms/wild.py`):

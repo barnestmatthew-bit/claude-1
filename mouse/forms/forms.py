@@ -100,7 +100,7 @@ def surface(c, NT=320, NS=110, NK=28, NB=24):
     for k in range(1, NS + 1):
         s = math.sin(0.5 * math.pi * k / NS)
         x, y = s * px, s * py
-        top = Hc(x) + c["tilt"] * y
+        top = c["topfn"](x, y) if "topfn" in c else Hc(x) + c["tilt"] * y
         roll = np.clip(1 - s ** c["p"], 0, None) ** (1 / c["p"])
         rows.append(np.stack([x, y, zb + (top - zb) * roll], 1))
     # tuck: quarter circle in, down to the desk
@@ -116,7 +116,8 @@ def surface(c, NT=320, NS=110, NK=28, NB=24):
         rows.append(np.stack([px * f, py * f, np.zeros_like(px)], 1))
 
     x0 = 0.0
-    top_pole = [x0, 0.0, float(zb + (Hc(np.array(x0)) - zb))]
+    top0 = c["topfn"](np.array(x0), np.array(0.0)) if "topfn" in c else Hc(np.array(x0))
+    top_pole = [x0, 0.0, float(top0)]
     verts = [np.array([top_pole])] + rows + [np.array([[0.0, 0.0, 0.0]])]
     V = np.concatenate(verts)
     R = len(rows)

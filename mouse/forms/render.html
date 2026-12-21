@@ -64,10 +64,10 @@ for (const [k, n] of names.entries()) {
   g.position.y = (names.length - 1) * spacing / 2 - k * spacing;  // spread along model y (left/right)
   for (const p of meta[n].parts) {
     let geo = await loader.loadAsync('out/' + p.file);
-    geo = toCreasedNormals(geo, Math.PI / 5);
+    if (p.flat) { geo.computeVertexNormals(); } else { geo = toCreasedNormals(geo, Math.PI / 5); }
     const mat = new THREE.MeshPhysicalMaterial({
       color: p.color, roughness: p.part === 'wheel' ? 0.75 : 0.48,
-      clearcoat: 0.25, clearcoatRoughness: 0.55, sheen: 0.3, sheenRoughness: 0.8,
+      clearcoat: 0.25, clearcoatRoughness: 0.55, sheen: 0.3, sheenRoughness: 0.8, flatShading: !!p.flat,
     });
     const m = new THREE.Mesh(geo, mat);
     m.castShadow = true; m.receiveShadow = true;
