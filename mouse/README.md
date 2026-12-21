@@ -3,7 +3,22 @@
 A beautiful printed shell for the MK270's mouse (an M185 inside), reusing all of its electronics.
 Everything follows **[DESIGN_BIBLE.md](DESIGN_BIBLE.md)**: beauty first, comfort close behind, and mechanics fitted last.
 
-## Status: round 3, multi-rule breakers (pick one, or mix with round 2)
+## Status: round 4, variations of Ribbon (her pick)
+
+Six variations (`forms/ribbons.py`); ★ = comfort first.
+
+| | Variation | What changes |
+|---|---|---|
+| ![](forms/renders/r4_blade.png) | **Blade** | the sheet tapers to a 1.5 mm blade at the nose; charcoal body, clay wheel |
+| ![](forms/renders/r4_twin.png) | **Twin** | two ribbons, one per button, each with its own curl; the wheel sits in the gap |
+| ![](forms/renders/r4_wave.png) | **Wave** | the nose curls under too, so it's a wave front and back; taller eye; blush body |
+| ![](forms/renders/r4_inverse.png) | **Inverse** | terracotta sheet over a terraced cream body (Ribbon x Strata) |
+| ![](forms/renders/r4_palm.png) | **Palm ★** | fuller and taller under the palm, sides wrap down around the hand, a gentle 6° tilt toward the thumb, longer finger area |
+| ![](forms/renders/r4_ergo.png) | **Ergo ★** | hand rolled 15° toward a relaxed handshake angle, plus a low clay thumb shelf |
+
+All six hold the original bottom half (fit check: 0–0.5 % outside, which is rounding at the base edge).
+
+## Round 3: multi-rule breakers
 
 Each breaks several rules at once (`forms/wild2.py`):
 
