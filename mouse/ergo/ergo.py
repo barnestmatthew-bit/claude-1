@@ -34,18 +34,21 @@ OUT = os.path.join(HERE, "..", "forms", "out")
 #  MEASURED (from the photos, AA battery = 50.5 x 14.5 mm as the scale)
 #  Board coordinates: origin at the board centre, x forward, y to the left.
 # =====================================================================
-PCB_L, PCB_W, PCB_T, PCB_CH = 33.0, 41.0, 1.2, 3.0     # depth, width, thickness, front chamfers
-SW_X, SW_Y, SW_H = 10.0, 15.7, 7.0                      # click switches (6 x 6), height above board top
-SWM_Y = -9.7                                            # middle switch under the wheel axle
-ENC_Y = 7.6                                             # wheel encoder
-WH_X, WH_Y, WH_D, WH_W, WH_C = 10.0, 1.2, 20.0, 7.0, 9.3  # wheel: centre, dia, width, axle height above board top
-SLOT = (1.7, 15.0, 12.4)                                # board slot under the wheel: x from, x to, width
-SEN_X = -6.0                                            # sensor aperture (y = 0)
-K1 = (-7.2, -15.4, 4.6, 8.6)                            # on/off slide switch under the board: x, y, size
-PADS = (-13.6, -17.6)                                   # battery wire pads (top side, rear right)
-HOLES = [(15.0, 13.0), (15.0, -13.0)]                   # board locating holes (front corners)
-# NOT YET MEASURED: the clear sensor lens that stays in the old pink base.
-LENS = dict(l=13.0, w=11.0, h=5.0, win=(9.0, 7.0))      # envelope under the sensor, floor window
+# Board measured by Atlas with a ruler (2026-12-25); positions read off the board photo.
+PCB_L, PCB_W, PCB_T, PCB_CH = 35.5, 41.5, 1.6, 4.0     # depth, width, thickness (1.5-2), front chamfers
+PCB_UNDER = 2.4                                         # parts under the board (4 mm incl. the board)
+SW_X, SW_Y, SW_H = 8.95, 15.95, 7.0                     # click switches (from their pins in the board photo), height above board (est.)
+SWM_Y = -8.95                                           # middle switch under the wheel axle (pins in the photo)
+ENC_Y = 9.35                                            # wheel encoder (pins in the photo)
+WH_X, WH_Y, WH_D, WH_W, WH_C = 7.6, 0.2, 20.0, 7.0, 8.9  # wheel: centre, dia, width, axle above board top (10.5 above its underside)
+SLOT = (0.75, 14.75, 13.1)                              # board window under the wheel: x from, x to, width
+SEN_X, SEN_Y = -7.75, 0.25                              # sensor: 10 mm from the back edge, 21 mm from the switch side
+K1 = (-7.25, -14.65, 2.0, 4.0)                          # on/off slider under the board: x, y, size y, travel x (1.5 mm slider)
+PADS = (-15.85, -17.05)                                 # battery wire pads, rear right corner (photo)
+HOLES = [(14.65, 13.0), (14.65, -13.0)]                 # board locating holes, 3.1 mm behind the front edge
+# Clear sensor lens (moves over from the pink base): 15 across x 12 long, its optical
+# centre 6 mm from its right (switch-side) end: the lens body runs 1.5 mm toward the LED.
+LENS = dict(l=12.0, w=15.0, h=5.0, dy=-1.5, win=(6.0, 9.0))
 PCB_Z = 7.4                                              # board underside above the desk (lens focus)
 AA_L, AA_D = 50.5, 14.5
 
@@ -63,7 +66,7 @@ USB_BOX = (-5.0, 4.0, -8.0, 8.0, 12.0)        # receiver storage pocket: x0, x1,
 # =====================================================================
 #  LAYOUT
 # =====================================================================
-XP = 25.5                 # board centre: front edge 14 mm behind the base's nose (as in the photos)
+XP = 25.85                # board centre: its front pegs fit (sizing test), front edge 3.1 mm ahead of them
 POD_Z0 = 2.5              # pod lower edge: the base's rounded bottom shows below it
 CLEAR = 0.3               # pod to base
 WALL = 1.8                # pod wall
@@ -370,7 +373,7 @@ def make_pod(S, C, peak, Sfull=None):
     pod = pod - window
     # screw boss: the original screw comes up through the base into it
     boss = Manifold.cylinder(60, 3.2, quality=48).translate([SCREW[0], SCREW[1], BOSS_Z + 0.1]) ^ outer
-    pod = pod + boss - Manifold.cylinder(60, 1.0, quality=24).translate([SCREW[0], SCREW[1], 0])
+    pod = pod + boss - Manifold.cylinder(60, 0.8, quality=24).translate([SCREW[0], SCREW[1], 0])   # pilot for the 2 mm screw
     # front tongues: hook into the two slots the old top used
     for tx, ty in FRONT_SLOTS:
         pod = pod + F.box(tx - 0.6, tx + 0.6, ty - 3, ty + 3, POD_Z0, BASE_H + 3)          # from the bed: prints without support
@@ -561,25 +564,43 @@ def make_pink_base():
 #  (optional) PTFE feet move across to it.
 # =====================================================================
 FLOOR = 1.8
-CONTACT_GAP = 3.0        # battery length + this = distance between the contact plates (springs)
+# contacts (Atlas, ruler): staple-thin plates; AA 11.5 / 10 wide, ~10 tall, spring 9 mm free;
+# AAA 11 / 10 wide, 9-10 tall, spring 6 mm free. Plate-to-plate = battery + this:
+CONTACT_GAP = dict(AA=3.5, AAA=2.5)
 FEET = [(44, 12), (44, -12), (-40, 14), (-40, -14), (0, 0)]
 
 
-def bay_tube(ang, r_in, length, zc):
-    """One open-top battery cradle with a contact-plate slot and spring window at each end."""
+def bay_tube(ang, r_in, length, zc, slot_w, slot_z0):
+    """One open-top battery cradle. length: between the two contact plates. Each end has
+    a 0.8 mm slot (slot_w wide, from slot_z0 up) that a contact plate slides down into."""
     bx, by = BAY
-    L = length + 2 * (0.45 + 1.4)                    # plates + end walls
+    L = length + 2 * (0.8 + 1.4)                     # plate slots + end walls
     outer = tube(bx, by, ang, L, r_in + 1.4, zc)
-    cut = tube(bx, by, ang, length + 0.9 * 2, r_in, zc)
-    for sgn in (-1, 1):                              # contact slots and spring windows, in the end walls
-        d = sgn * (length / 2 + 0.45)
+    cut = tube(bx, by, ang, length, r_in, zc)
+    for sgn in (-1, 1):
+        d = sgn * (length / 2 + 0.4)
         cx, cy = bx + d * math.cos(math.radians(ang)), by + d * math.sin(math.radians(ang))
-        plate = F.box(-0.45, 0.45, -(r_in + 0.6), r_in + 0.6, FLOOR + 1.0, 60).rotate([0, 0, ang]).translate([cx, cy, 0])
-        win = tube(cx, cy, ang, 3.0, min(3.2, r_in - 1.0), zc).translate([0, 0, 0])
-        cut = cut + plate + (win ^ F.box(-90, 90, -90, 90, 0, 60))
+        cut = cut + F.box(-0.4, 0.4, -slot_w / 2, slot_w / 2, slot_z0, 60).rotate([0, 0, ang]).translate([cx, cy, 0])
     # open top: cut above the centreline + 1 mm so the battery clicks in from above
-    cut = cut + (tube(bx, by, ang, length + 1.8, r_in + 2.0, zc) ^ F.box(-90, 90, -90, 90, zc + 1.0, 60))
+    cut = cut + (tube(bx, by, ang, length + 1.6, r_in + 2.0, zc) ^ F.box(-90, 90, -90, 90, zc + 1.0, 60))
     return outer, cut
+
+
+def snap_hook(x, y, n):
+    """Springy board clip on a side edge at (x, y): n = +1 for the left edge, -1 for the right.
+    A 1 mm arm 0.3 mm off the edge, a 45 deg ramp that the board pushes past, a 0.6 mm lip,
+    and two separate ledges beside it that carry the board."""
+    face = y + n * 0.3                                # arm's inner face
+    zb = PCB_TOP + 0.1
+    arm = F.box(x - 2.0, x + 2.0, *sorted((face, face + n * 1.0)), FLOOR, zb + 1.2)
+    # wedge: 0.9 mm lip at the bottom, sloping up 45 deg-ish to the arm at the top
+    y0, y1 = sorted((face - n * 0.9, face + n * 0.05))
+    ya, yb = sorted((face, face + n * 0.05))
+    lip = Manifold.hull(F.box(x - 2.0, x + 2.0, y0, y1, zb, zb + 0.05) + F.box(x - 2.0, x + 2.0, ya, yb, zb + 1.15, zb + 1.2))
+    m = arm + lip
+    for dx in (-3.4, 3.4):                            # ledges under the board edge, free of the arm
+        m = m + F.box(x + dx - 0.9, x + dx + 0.9, *sorted((y - n * 1.0, y + n * 0.6)), FLOOR, PCB_Z)
+    return m
 
 
 def make_base():
@@ -592,42 +613,43 @@ def make_base():
     base = Manifold.batch_boolean(layers + [Manifold.extrude(cs, BASE_H - BASE_R).translate([0, 0, BASE_R])], OpType.Add)
     base = base - Manifold.extrude(cs.offset(-1.6, JoinType.Round, quality=32), 40).translate([0, 0, FLOOR])
     # X battery bay: AA one way, AAA the other
-    wa, ca = bay_tube(AA_ANG, AA_D / 2 + 0.3, AA_L + CONTACT_GAP, FLOOR + AA_D / 2 + 0.5)
-    wb, cb = bay_tube(AAA_ANG, 5.6, 44.5 + CONTACT_GAP, FLOOR + 5.8)
+    za, zb_ = FLOOR + AA_D / 2 + 0.5, FLOOR + 5.8
+    wa, ca = bay_tube(AA_ANG, AA_D / 2 + 0.3, AA_L + CONTACT_GAP["AA"], za, 12.2, za - 5.2)
+    wb, cb = bay_tube(AAA_ANG, 5.6, 44.5 + CONTACT_GAP["AAA"], zb_, 11.6, zb_ - 5.0)
     base = base + wa + wb - ca - cb
     base = base ^ Manifold.extrude(cs, 60)
     # screw boss: the original screw comes up from underneath into the pod's boss
     base = base + Manifold.cylinder(BOSS_Z, 3.0, quality=32).translate([SCREW[0], SCREW[1], 0])
-    base = base - Manifold.cylinder(20, 1.25, quality=24).translate([SCREW[0], SCREW[1], -1])
-    base = base - Manifold.cylinder(1.6, 2.7, quality=32).translate([SCREW[0], SCREW[1], -0.01])   # head recess
+    # screw (Atlas): 2 mm thread, 3.5 mm head, 9 mm long
+    base = base - Manifold.cylinder(20, 1.15, quality=24).translate([SCREW[0], SCREW[1], -1])
+    base = base - Manifold.cylinder(1.6, 2.0, quality=32).translate([SCREW[0], SCREW[1], -0.01])   # head recess
     # receiver storage pocket
     x0, x1, y0, y1, zt = USB_BOX
     base = base + (F.box(x0, x1, y0, y1, 0, zt) - F.box(x0 + 1.2, x1 - 1.2, y0 + 1.2, y1 - 1.2, FLOOR, zt + 1))
     # front slots for the pod's tongues
     for tx, ty in FRONT_SLOTS:
         base = base - F.box(tx - 1, tx + 2.4, ty - 3.4, ty + 3.4, 2.3, 4.6)
-    # board: 2 standoffs with locating pegs (front holes), 2 rear standoffs, 4 snap hooks
+    # board: 2 standoffs with locating pegs (front holes) and 4 springy side clips with ledges.
+    # (the back edge has a shallow notch and parts close to it, so nothing holds it there:
+    # the lens carries the board's back, as in the original)
     for hx, hy in HOLES:
         x, y = P(hx, hy)
-        base = base + Manifold.cylinder(PCB_Z - FLOOR, 2.6, quality=32).translate([x, y, FLOOR])
-        base = base + Manifold.cylinder(PCB_T + 1.0, 0.95, quality=24).translate([x, y, PCB_Z])
-    for bx, by in ((-PCB_L / 2 + 3, 15.0), (-PCB_L / 2 + 3, -11.0)):
-        x, y = P(bx, by)
         base = base + Manifold.cylinder(PCB_Z - FLOOR, 2.4, quality=32).translate([x, y, FLOOR])
-    for bx, by, sx in ((-PCB_L / 2, 12.0, -1), (-PCB_L / 2, -11.0, -1), (PCB_L / 2, 9.5, 1), (PCB_L / 2, -9.5, 1)):
-        x, y = P(bx, by)
-        xa0, xa1 = sorted((x + sx * 0.15, x + sx * 1.55))
-        base = base + F.box(xa0, xa1, y - 2.5, y + 2.5, FLOOR, PCB_TOP + 1.2)
-        xh0, xh1 = sorted((x - sx * 0.8, x + sx * 1.55))
-        base = base + F.box(xh0, xh1, y - 2.5, y + 2.5, PCB_TOP + 0.1, PCB_TOP + 1.2)
+        base = base + Manifold.cylinder(PCB_T + 1.0, 0.95, quality=24).translate([x, y, PCB_Z])
+        base = base + Manifold.cylinder(0.6, 0.95, 0.4, quality=24).translate([x, y, PCB_Z + PCB_T + 1.0])
+    for bx in (-2.0, 8.0):
+        for n in (1, -1):
+            x, y = P(bx, n * PCB_W / 2)
+            base = base + snap_hook(x, y, n)
     # sensor lens (moved over from the pink base): pocket walls + floor window
-    lx, ly = P(SEN_X, 0)
-    l, w = LENS["l"], LENS["w"]
-    pocket = F.box(lx - l / 2 - 1.2, lx + l / 2 + 1.2, ly - w / 2 - 1.2, ly + w / 2 + 1.2, FLOOR, FLOOR + 2.0) - \
-        F.box(lx - l / 2, lx + l / 2, ly - w / 2, ly + w / 2, 0, 20)
+    lx, ly = P(SEN_X, SEN_Y)
+    l, w, cy = LENS["l"] + 0.4, LENS["w"] + 0.4, ly + LENS["dy"]      # 0.2 mm clearance all round
+    pocket = F.box(lx - l / 2 - 1.2, lx + l / 2 + 1.2, cy - w / 2 - 1.2, cy + w / 2 + 1.2, FLOOR, FLOOR + 2.0) - \
+        F.box(lx - l / 2, lx + l / 2, cy - w / 2, cy + w / 2, 0, 20)
     base = base + pocket
-    base = base - F.box(lx - LENS["win"][0] / 2, lx + LENS["win"][0] / 2, ly - LENS["win"][1] / 2,
-                        ly + LENS["win"][1] / 2, -1, FLOOR + 0.01)
+    wy = ly + LENS["dy"] / 2                                          # between the optical centre and the lens middle
+    base = base - F.box(lx - LENS["win"][0] / 2, lx + LENS["win"][0] / 2, wy - LENS["win"][1] / 2,
+                        wy + LENS["win"][1] / 2, -1, FLOOR + 0.01)
     # on/off switch: its slide pokes through the floor
     kx, ky = P(K1[0], K1[1])
     base = base - F.box(kx - K1[3] / 2 - 0.6, kx + K1[3] / 2 + 0.6, ky - K1[2] / 2 - 0.6, ky + K1[2] / 2 + 0.6, -1, 3)

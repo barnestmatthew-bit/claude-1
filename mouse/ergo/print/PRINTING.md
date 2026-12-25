@@ -14,22 +14,31 @@ orange **pod**, and the white **sheet** (top with both buttons). The original pi
 base's side walls are about 21 mm tall in the middle, too tall for this shell, so
 the new base has low 9 mm walls with the same footprint and the same X battery bay.
 
-## 1. Sizing test first: `ergo_fit_test.3mf` (about 14 minutes, about 3 g)
+## 1. Sizing tests first (supports off)
 
-Supports off. Then check these and report back. "Too tight" or "a gap about a
-credit-card thick" is plenty.
+**`ergo_fit_test.3mf`: the board test, about 10 minutes.** A frame with the board's
+two front pegs, four springy side clips, the lens pocket and the switch slot.
 
-1. **Board** (`fit_board`): the original circuit board should press down onto the two
-   small pegs at the front, sit flat on the four posts, and click under the four
-   hooks. Its outline and holes were measured from photos, so this is the main test.
-2. **Lens**: the clear sensor lens from the pink base should drop into the
-   rectangular pocket in front of the board's rear edge.
-3. **On/off switch**: with the board in place, the switch's little slider should
-   show through the slot underneath and slide freely.
-4. **Peg in hole** (`fit_peg`, `fit_hole`): it should push in firmly with your thumb
-   and stay put.
+1. Drop the clear lens into the rectangular pocket: long side (15 mm) across the
+   frame, the end with the round lens bump toward the side without the switch.
+2. Lay the board on top, sensor side down, wheel end toward the pegs. Line up its
+   two front holes with the pegs and press straight down. The four side clips
+   should bend outward on their ramps and snap over the board's edges.
+3. Check: board flat and not rocking, all four clips caught, lens still flat in its
+   pocket. Turn it over: the on/off slider should show in the slot underneath and
+   slide both ways.
 
-Each of these can be changed with a single number.
+**`ergo_fit_small.3mf`: the small parts, about 7 minutes.**
+
+- `fit_slots`: two blocks, each with a thin slot. Slide an AA contact plate into the
+  wider one and an AAA plate into the narrower one. Each should go in without
+  forcing and not flop about.
+- `fit_peg` and `fit_hole`: push the disc's post into the square's round hole with
+  your thumb. It should go in firmly and stay. (They stand in for how the white top
+  pins into the orange part; they don't go with the board frame.)
+
+Report anything tight or loose ("about 1 mm too narrow" is plenty). Each fix is a
+single number.
 
 ## 2. The base: `ergo_base.3mf` (about 47 minutes, about 21 g)
 
