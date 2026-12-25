@@ -37,7 +37,7 @@ const ground = new THREE.Mesh(new THREE.PlaneGeometry(4000, 4000),
   new THREE.MeshStandardMaterial({ color: '#E9DED0', roughness: 1.0 }));
 ground.rotation.x = -Math.PI / 2;
 ground.receiveShadow = true;
-scene.add(ground);
+if (view !== 'under') scene.add(ground);
 
 // key light top-left, soft
 const key = new THREE.DirectionalLight('#FFF4E6', 2.6);
@@ -85,6 +85,8 @@ const views = {
   top:   [[0.01, 420, 0], [0, 0, 0]],
   front: [[330, 80, 0], [0, 14, 0]],
   line:  [[260, 230, 0], [0, 10, 0]],
+  explode: [[300, 260, 330], [0, 30, 0]],
+  under: [[0.01, -420, 0], [0, 0, 0]],
 };
 const [pos, tgt] = views[view];
 const s = names.length > 1 ? 1.9 : 1;

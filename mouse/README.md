@@ -1,9 +1,17 @@
 # Desk mouse
 
-A beautiful printed shell for the MK270's mouse (an M185 inside), reusing all of its electronics.
+A beautiful printed shell for the pink wireless mouse (a **TM250G** board inside), reusing all of its electronics.
 Everything follows **[DESIGN_BIBLE.md](DESIGN_BIBLE.md)**: beauty first, comfort close behind, and mechanics fitted last.
 
-## Status: round 4, variations of Ribbon (her pick)
+## Status: Ergo build version → [ergo/](ergo/README.md)
+
+Ergo was rebuilt around the real TM250G electronics as four printed parts (sheet, pod, base, battery door) with one screw.
+It's pushed further aesthetically (a floating sheet on a pinched clay pedestal) and cleaned up.
+Two numbers are still needed: the board's height above the desk and the sensor lens size.
+
+![Ergo](ergo/renders/hero.png)
+
+## Round 4: variations of Ribbon (her pick)
 
 Six variations (`forms/ribbons.py`); ★ = comfort first.
 
@@ -66,12 +74,11 @@ node shoot.cjs <servedir> <outdir> "stone:hero minimal:side ..."   # studio rend
 ```
 `<servedir>` holds `render.html`, `out/` and `three/` (three.js 0.160), all linked in.
 
-## Taking the mouse apart (for later)
+## Taking the mouse apart
 
-Take out the AA battery and the receiver. Remove the one Phillips #1 screw in the battery bay,
-then lift the top off from the back and slide it backwards.
-Guides: [iFixit M185 disassembly](https://www.ifixit.com/Guide/logitech-m185-wireless-mouse-disassembly/120635),
-[How to open your M185](https://www.ifixit.com/Guide/How+to+Open+Your+Logitech+M185+Wireless+Mouse/195196).
+The mouse is a TM250G (sz-deying). Take out the battery and remove the screw in the base, then lift off the pink top.
+The board lifts out on its two battery wires. The clear lens stays in the pink base and lifts out too.
+(Earlier notes here assumed a Logitech M185 and were wrong.)
 
 ## Old versions
 
