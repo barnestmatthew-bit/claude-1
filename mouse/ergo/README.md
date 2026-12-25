@@ -22,7 +22,7 @@ Interactive 3D model (works on a phone): https://claude.ai/artifact/H4f361NBEhYM
 | `stl/ergo_pod.stl` | as modelled (opening on the plate), tree supports | wraps the base; screw boss, two front tongues, locating pin for the sheet |
 | `stl/ergo_sheet.stl` | dome up, tree supports underneath | both buttons (0.6 mm flexure hinge), palm rest and rear curl in one piece; solid press-fit peg |
 
-Plates for Bambu Studio are in `print/`: `ergo_fit_test.3mf` (the sizing test,
+Files for Bambu Studio are in `print/`: `ergo_fit_all.stl` (the whole sizing test,
 `fit_test.py`), `ergo_base.3mf` and `ergo_shell.3mf` (`make_plates.py`).
 `electronics/` holds stand-ins for the reused parts, for the fit check and the 3D view. Don't print those.
 

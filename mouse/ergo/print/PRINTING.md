@@ -14,10 +14,12 @@ orange **pod**, and the white **sheet** (top with both buttons). The original pi
 base's side walls are about 21 mm tall in the middle, too tall for this shell, so
 the new base has low 9 mm walls with the same footprint and the same X battery bay.
 
-## 1. Sizing tests first (supports off)
+## 1. Sizing test first: `ergo_fit_all.stl` (one file, about 20 minutes, supports off)
 
-**`ergo_fit_test.3mf`: the board test, about 10 minutes.** A frame with the board's
-two front pegs, four springy side clips, the lens pocket and the switch slot.
+Drag it into Bambu Studio; it holds every test piece, already laid out.
+
+**The board frame:** the board's two front pegs, four springy side clips, the lens
+pocket and the switch slot.
 
 1. Drop the clear lens into the rectangular pocket: long side (15 mm) across the
    frame, the end with the round lens bump toward the side without the switch.
@@ -28,7 +30,7 @@ two front pegs, four springy side clips, the lens pocket and the switch slot.
    pocket. Turn it over: the on/off slider should show in the slot underneath and
    slide both ways.
 
-**`ergo_fit_small.3mf`: the small parts, about 7 minutes.**
+**The small pieces:**
 
 - `fit_slots`: two blocks, each with a thin slot. Slide an AA contact plate into the
   wider one and an AAA plate into the narrower one. Each should go in without

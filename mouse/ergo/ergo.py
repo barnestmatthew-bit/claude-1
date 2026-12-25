@@ -37,7 +37,7 @@ OUT = os.path.join(HERE, "..", "forms", "out")
 # Board measured by Atlas with a ruler (2026-12-25); positions read off the board photo.
 PCB_L, PCB_W, PCB_T, PCB_CH = 35.5, 41.5, 1.6, 4.0     # depth, width, thickness (1.5-2), front chamfers
 PCB_UNDER = 2.4                                         # parts under the board (4 mm incl. the board)
-SW_X, SW_Y, SW_H = 8.95, 15.95, 7.0                     # click switches (from their pins in the board photo), height above board (est.)
+SW_X, SW_Y, SW_H = 8.95, 15.95, 8.0                     # click switches (pins in the board photo); top of the 1 mm button 8 mm above the board (Atlas)
 SWM_Y = -8.95                                           # middle switch under the wheel axle (pins in the photo)
 ENC_Y = 9.35                                            # wheel encoder (pins in the photo)
 WH_X, WH_Y, WH_D, WH_W, WH_C = 7.6, 0.2, 20.0, 7.0, 8.9  # wheel: centre, dia, width, axle above board top (10.5 above its underside)
@@ -48,8 +48,9 @@ PADS = (-15.85, -17.05)                                 # battery wire pads, rea
 HOLES = [(14.65, 13.0), (14.65, -13.0)]                 # board locating holes, 3.1 mm behind the front edge
 # Clear sensor lens (moves over from the pink base): 15 across x 12 long, its optical
 # centre 6 mm from its right (switch-side) end: the lens body runs 1.5 mm toward the LED.
-LENS = dict(l=12.0, w=15.0, h=5.0, dy=-1.5, win=(6.0, 9.0))
-PCB_Z = 7.4                                              # board underside above the desk (lens focus)
+LENS = dict(l=12.0, w=15.0, h=5.0, dy=-1.5, win=(6.0, 9.0))   # casing 5 mm tall (Atlas): sits on the floor, the sensor rests on it
+FLOOR = 1.8
+PCB_Z = FLOOR + LENS["h"] + PCB_UNDER                  # board underside above the desk: floor + lens + sensor = 9.2
 AA_L, AA_D = 50.5, 14.5
 
 # The pink base (measured from the two base photos, AA = scale)
@@ -102,7 +103,11 @@ def P(x, y):  # board coords -> mouse coords
 # =====================================================================
 CTRL = [(61.5, 15.8), (47.0, 19.1), (30.0, 22.4), (12.0, 27.0), (-6.0, 32.2), (-24.0, 34.2),
         (-41.0, 32.6), (-53.5, 26.0), (-59.5, 18.0), (-57.5, TAIL_Z + 2.6), (-52.5, TAIL_Z + 2.0),
-        (-49.5, TAIL_Z + 2.0), (-46.3, TAIL_Z + 2.1)]   # foot rides 0.6 above the shelf
+        (-49.5, TAIL_Z + 2.0), (-46.3, TAIL_Z + 2.1)]
+# the board sits 1.8 mm higher than first guessed and the switches are 8 mm tall (Atlas):
+# lift the sheet 2 mm over the buttons and palm, easing to nothing at the curl's foot
+SHEET_LIFT = 2.0
+CTRL = [(x, z + SHEET_LIFT * min(max((x + 53.5) / 29.5, 0.0), 1.0)) for x, z in CTRL]   # foot rides 0.6 above the shelf
 
 
 def smooth(t):
