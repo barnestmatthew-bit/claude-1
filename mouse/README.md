@@ -5,9 +5,9 @@ Everything follows **[DESIGN_BIBLE.md](DESIGN_BIBLE.md)**: beauty first, comfort
 
 ## Status: Ergo build version → [ergo/](ergo/README.md)
 
-Ergo was rebuilt around the real TM250G electronics as four printed parts (sheet, pod, base, battery door) with one screw.
-It's pushed further aesthetically (a floating sheet on a pinched clay pedestal) and cleaned up.
-Two numbers are still needed: the board's height above the desk and the sensor lens size.
+Ergo sits on the **original pink base**, which is reused as it is. The X battery bay still takes one AA or one AAA, and no electronics change.
+You print two parts (sheet and pod) that replace the pink top, held by the original screw and front slots.
+Interactive 3D model (phone friendly): https://claude.ai/artifact/H4f361NBEhYM1LfwMkZRz1
 
 ![Ergo](ergo/renders/hero.png)
 

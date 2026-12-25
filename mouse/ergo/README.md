@@ -1,67 +1,60 @@
 # Ergo: build version
 
-Ergo rebuilt around the real electronics: the **TM250G** board from the pink mouse. It isn't an M185.
+Ergo is built on the **original pink TM250G base**, left as it is. Nothing in the electronics changes:
+
+- the board stays mounted where it is
+- the **X battery bay** still takes one AA *or* one AAA, with its own battery door
+- the on/off switch, lens, USB receiver pocket and feet all stay
+
+You print two parts that replace the pink top. They're held the same way the old top was.
+
 `python3 ergo.py` regenerates the parts and prints a fit report.
+Interactive 3D model (works on a phone): https://claude.ai/artifact/H4f361NBEhYM1LfwMkZRz1
 
 ![renders](renders/ergo_sheet.png)
 
-## What changed from the round 4 Ergo
-
-- **Fits the real parts.** The board, wheel, switches, an AA battery, the lens and the on/off switch all sit inside.
-  The fit check reports no overlaps between any printed part and any electronic part, or between printed parts.
-- **Pushed further.** The clay pod is now a pedestal with a pinched waist, standing on a tucked foot.
-  The cream sheet looks like it floats on it. The waist doubles as the thumb groove.
-  The sheet always overhangs the pod, so there is one continuous shadow line all the way round.
-  Under the buttons that line opens to 1.4 mm. That gap is the click travel, and it tells you where the buttons are.
-- **Cleaned up.** The thumb-edge roll is gone, so there are no more lumps at the front corners.
-  The step at the back of the pod is smoothed. No pin or screw shows from above.
-  The outline is one clean curve.
-- Size: 113 × 71 × 41 mm, about the original's footprint. Tilted 10° toward the thumb.
-
-## Parts (Bambu P1S)
+## Parts
 
 | part | colour | print | notes |
 |---|---|---|---|
-| `ergo_sheet.stl` | cream | top up, organic tree supports under the curl and the nose | buttons + palm + curl in one piece; the buttons flex at a thinned hinge line |
-| `ergo_pod.stl` | clay | upside down (big opening on the plate), no supports | hollow pedestal; spine tube inside |
-| `ergo_base.stl` | sand / any | flat, no supports | chassis: board clips, lens pocket, battery holders |
-| `ergo_door.stl` | same as base | flat | battery door: two tongues + a snap latch |
+| `stl/ergo_sheet.stl` | cream | top up, organic tree supports under the curl and the nose | both buttons, palm rest and rear curl in one piece; the buttons flex at a thinned hinge line |
+| `stl/ergo_pod.stl` | clay | upside down (big opening on the plate), no supports | wraps the pink base; screw boss and two front tongues inside |
 
-PETG or PLA. Use 0.12 mm layers for the sheet and pod (they're the visible surfaces) and 0.2 mm for the base and door.
+Print in PETG or PLA at 0.12 mm layers, since both parts are visible surfaces.
+`electronics/` holds stand-ins for the reused parts (pink base, board, wheel, battery), used for the fit check and the 3D view. Don't print those.
 
-## What you reuse from the old mouse
+## Assembly (no tools beyond a screwdriver)
 
-The **board**, which keeps its wheel and switches, the clear **sensor lens** (it lifts out of the pink base),
-the **two AA battery contacts**, and the **screw**. Snip off the contact loops that were for the AAA battery.
+1. Unscrew the pink top as usual and lift it off. The pink base, with everything in it, stays together.
+2. **Pod** goes over the base, front first. Its two tongues hook into the same two front slots the pink top used, then it drops down around the base.
+3. Put the **original screw** back in from underneath, through the battery bay, into the pod's boss.
+4. **Sheet** goes on: the rear curl's foot drops into its seat on the pod's tail, where a hidden pin locates it. Press the palm area down until the peg clicks into the pod.
+5. Load an AA or an AAA and close the pink battery door, exactly as before.
 
-## Assembly (one screw)
+To change the battery, open the door underneath. Nothing else comes apart.
 
-1. **Lens** drops into its pocket in the base, flat side down.
-2. **Board** goes in rear edge first. Its two front holes go over the pegs, then press it down until the four hooks click.
-   The on/off switch lines up with its slot in the floor.
-3. **Battery contacts** slide down into the two slots at the ends of the battery bay: spring on one side, flat contact on the other.
-   The wires stay soldered.
-4. **Pod** lowers over the base. The base walls slip inside the waist.
-5. **Sheet** goes on with the curl foot dropped into its seat on the pod's tail (a hidden pin locates it).
-   The spine post goes down through the pod.
-6. **Screw** from underneath, through the base, into the spine post.
-   This one screw pulls the sheet down onto the pod and the pod down onto the base.
-7. **Battery** goes in from below, then clip the door shut. Add five 10 mm PTFE foot dots in their recesses.
+## Fit check
 
-To service it, take out the battery and the screw, then lift the sheet off.
+The printed parts don't overlap the pink base, the X bay, the board, the switches or the wheel.
+That holds with an AA or an AAA in the bay.
+
+- The wheel shows 5 mm above the sheet.
+- The button posts sit 0.3 mm above the click switches.
+- Size: 124 × 72 × 42 mm. The pink top it replaces was 113 × 62 at the base.
+- A thin line of the pink base's rounded bottom edge shows under the clay pod. It's the reused part, so it stays pink.
 
 ## Measurements
 
-Measured from the photos, using the AA battery (50.5 × 14.5 mm) as the scale.
-They're at the top of `ergo.py` (MEASURED block), so a real number is a one-line change.
+These are all taken from your photos, using the AA battery (50.5 mm) as the scale. They're at the top of `ergo.py`.
 
 | what | value | confidence |
 |---|---|---|
-| board | 41 W × 33 D × 1.2 mm, 3 mm chamfers at the front | good (±1 mm) |
-| wheel | Ø 20 × 7 mm, axle 9.3 mm above the board | good |
-| click switches | 6 × 6 mm, top 7 mm above the board, at y = ±15.7 | good |
-| board height above desk | 7.4 mm (set by the lens) | **estimate** |
-| sensor lens | 13 × 11 × 5 mm envelope | **not measured**: no photo shows it out of the base |
+| pink base outline | 113 × 62 mm, traced from the underside photo (`base_outline.csv`) | good (±1 mm) |
+| X bay centre / screw | 22 / 39 mm behind the middle | good |
+| board | 41 × 33 mm, front edge 14 mm behind the base's nose | good |
+| wheel | Ø 20 mm, axle 9.3 mm above the board | good |
+| base rim height | 9 mm | **estimate** |
+| base screw-boss height | 4 mm | **estimate** |
+| board height above desk | 7.4 mm | **estimate** |
 
-**The board height and the lens are the two numbers I need from you.** Take a photo of the lens next to the battery,
-and one of the pink base from the side with the board in it. Everything else came from the photos.
+**One more photo settles the estimates:** the pink base from the side, at table height, with the board in it and the battery next to it.

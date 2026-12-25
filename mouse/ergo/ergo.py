@@ -1,17 +1,14 @@
-"""ERGO, the build version: a Ribbon mouse around the real TM250G electronics.
+"""ERGO, the build version: a Ribbon mouse on the original TM250G pink base.
 
-Parts (all printed, P1S):
-  sheet  - the cream ribbon: palm rest, the two buttons (flexure hinge), the
-           curl and a spine post. Banked 12 deg toward the thumb; the thumb edge
-           rolls down. Held by the original screw (from below) and a key pin.
-  pod    - the clay body: hollow shell over the chassis, thumb scoop, the
-           see-through eye at the back, open on top over the board.
-  base   - chassis: holds the board (2 pegs + 4 snap hooks), the sensor lens,
-           the AA (crosswise) with its two contacts, the on/off slot, feet.
-  door   - battery door: two tongues + one snap latch.
+The pink base stays exactly as it is: the board, wheel, switches, lens, on/off
+switch, USB storage slot and the X battery bay (one AA or one AAA, your choice),
+with its own battery door. Only the pink top is replaced, by two printed parts:
 
-Reused: board with wheel and switches, the sensor lens (from the old base),
-two battery contacts (the AA pair), the original screw.
+  sheet  - the cream ribbon: palm rest, both buttons (flexure hinge), the rear
+           curl. Snaps onto the pod with a printed peg; a hidden pin locates the curl.
+  pod    - the clay body. Wraps the pink base like the old top did: two tongues
+           hook into the base's front slots and the original screw goes up
+           through the base into the pod's boss.
 
     python3 ergo.py            # parts -> stl/, scene for the renderer, fit report
 """
@@ -52,23 +49,33 @@ LENS = dict(l=13.0, w=11.0, h=5.0, win=(9.0, 7.0))      # envelope under the sen
 PCB_Z = 7.4                                              # board underside above the desk (lens focus)
 AA_L, AA_D = 50.5, 14.5
 
+# The pink base (measured from the two base photos, AA = scale)
+BASE_OUTLINE = np.loadtxt(os.path.join(HERE, "base_outline.csv"), delimiter=",")   # 113 x 62
+BASE_H = 9.0            # ESTIMATE: height of the base's rim above the desk (no side photo yet)
+BASE_R = 3.0            # the base's rounded bottom edge
+BAY = (-22.0, 2.0)      # centre of the X battery bay
+AA_ANG, AAA_ANG = -127.0, 132.0   # bay tube directions (deg from +x): AA front-left -> rear-right
+SCREW = (-38.7, -0.2)   # the original screw, up through the base
+BOSS_Z = 4.0            # ESTIMATE: top of the base's screw boss
+FRONT_SLOTS = [(52.0, 11.0), (52.0, -11.0)]   # where the old top hooked in at the front
+USB_BOX = (-5.0, 4.0, -8.0, 8.0, 12.0)        # receiver storage pocket: x0, x1, y0, y1, top
+
 # =====================================================================
 #  LAYOUT
 # =====================================================================
-XP = 20.0                 # board centre (wheel at x = 30)
-YB = -0.6                 # battery offset (toward the pinky side, room for the thumb scoop)
-XB = XP - PCB_L / 2 - 2.6 - AA_D / 2   # battery centre, crosswise behind the board
-FLOOR0, FLOOR1 = 0.4, 2.0              # chassis floor underside / top (PTFE feet stand 0.4 proud)
-POD_Z0 = 0.9                            # pod lower edge
-WALL = 1.8                              # pod wall
-SPINE_X = -24.6                         # spine post + screw
-KEY_X = -38.0                           # key pin under the curl foot
-HINGE_X = 4.0                           # button flexure line
+XP = 25.5                 # board centre: front edge 14 mm behind the base's nose (as in the photos)
+POD_Z0 = 2.5              # pod lower edge: the base's rounded bottom shows below it
+CLEAR = 0.3               # pod to base
+WALL = 1.8                # pod wall
+SPINE_X = -24.0           # sheet's snap peg, at the palm peak
+KEY_X = -53.5             # key pin under the curl foot
+HINGE_X = 4.0             # button flexure line
 HINGE_T = 1.0
 SW_GAP = 0.3
 SEAM = 0.6
 BANK = 10.0
-ROLL = 0.0          # thumb-edge roll (deg); 0 = clean edge, the pod waist is the thumb groove
+ROLL = 0.0                # thumb-edge roll (deg); 0 = clean edge, the pod waist is the thumb groove
+TAIL_Z = BASE_H + WALL + CLEAR + 0.4
 
 PCB_TOP = PCB_Z + PCB_T
 WHEEL_Z = PCB_TOP + WH_C
@@ -84,8 +91,9 @@ def P(x, y):  # board coords -> mouse coords
 # =====================================================================
 #  SHEET
 # =====================================================================
-CTRL = [(60.0, 16.4), (46.0, 19.4), (30.0, 22.4), (12.0, 27.0), (-6.0, 32.2), (-22.0, 34.0),
-        (-36.0, 32.0), (-46.0, 25.0), (-50.0, 16.5), (-47.0, 11.6), (-40.0, 10.4), (-33.0, 10.4)]
+CTRL = [(61.5, 15.8), (47.0, 19.1), (30.0, 22.4), (12.0, 27.0), (-6.0, 32.2), (-24.0, 34.2),
+        (-41.0, 32.6), (-53.5, 26.0), (-59.5, 18.0), (-57.5, TAIL_Z + 2.2), (-52.5, TAIL_Z + 1.4),
+        (-48.5, TAIL_Z + 1.4)]
 
 
 def smooth(t):
@@ -136,13 +144,13 @@ def sheet_body():
     peak = int(np.argmax(C[:, 1]))
     ix = int(np.argmax(C[:peak + 1, 0]))
     xmax = C[ix, 0]
-    Wd = 34.5
+    Wd = 35.0
     rings = []
     for i in range(n):
         x = C[i, 0]
         if i <= peak:
             u = max(0.0, max(x, 0) - 4) / (xmax - 4)
-            hw = max(0.8, Wd * (1 - min(u, 1) ** 2.5) ** (1 / 2.5))
+            hw = max(0.8, Wd * (1 - min(u, 1) ** 3.5) ** (1 / 3.5))
             ht = 0.8 + 0.6 * smooth((xmax - x) / 70)          # fine blade at the nose
             bank = BANK
             phi = math.radians(ROLL) * smooth((x + 30) / 18) * smooth((30 - x) / 22)
@@ -199,12 +207,13 @@ def make_sheet(S, C, peak):
         x, y = P(SW_X, side * SW_Y)
         top = zmid(C, peak, x) + y * sb
         s = s + diamond_post(x, y, PCB_TOP + SW_H + SW_GAP, top, 4.6)
-    # spine post down to the chassis floor, with a pilot for the original screw
-    zt = zmid(C, peak, SPINE_X)
-    # 0.5 short of the floor: the screw pulls the sheet down onto the pod, the pod onto the base
-    spine = Manifold.cylinder(zt - FLOOR1 - 0.5, 3.6, quality=48).translate([SPINE_X, 0, FLOOR1 + 0.5])
-    spine = spine - Manifold.cylinder(11, 1.1, quality=24).translate([SPINE_X, 0, FLOOR1 - 1])
-    s = s + spine
+    # snap peg: clicks through a hole in the pod's roof (split, with a barb)
+    zt = zmid(C, peak, SPINE_X) - 1.4
+    zr = zt - 0.4 - WALL                     # underside of the pod roof
+    peg = Manifold.cylinder(zt - zr + 2.4, 2.9, quality=48).translate([SPINE_X, 0, zr - 2.4])
+    barb = Manifold.cylinder(1.4, 3.5, 2.9, quality=48).translate([SPINE_X, 0, zr - 2.4])
+    peg = (peg + barb) - F.box(SPINE_X - 4, SPINE_X + 4, -0.6, 0.6, zr - 3, zr + 2.0)
+    s = s + peg
     # key-pin hole in the curl foot
     s = s - Manifold.cylinder(3.7, 1.75, quality=24).translate([KEY_X, 0, 7.0])   # blind: no dot on top
     # centre split between the buttons, relief hole, wheel slot
@@ -221,43 +230,36 @@ def make_sheet(S, C, peak):
 # =====================================================================
 #  POD
 # =====================================================================
-POD = dict(a_f=52, a_b=48, w_l=32.5, w_r=32.0, n=2.4, H=46.0, hump=0.0, H_nose=40.0, H_tail=26.0,
-           p=2.4, tuck=2.5)
-TAIL_Z = 9.0
 
 
-POD_PLAN = dict(a_f=49.0, a_b=47.0, w=34.0, n=2.7)
-TUCK = 3.2      # quarter-round undercut at the pod's foot: lifts it visually off the desk
-
-
-WAIST = (1.8, 11.0, 30.0)   # waist depth, height of the pinch, height where the wall is full width again
+WAIST = (1.6, 16.0, 30.0)   # waist depth, height of the pinch, height where the wall is full width again
 
 
 def inset_at(z):
-    """How far the pod wall stands in from the plan outline at height z:
-    a rounded tuck at the foot, then a soft concave waist, full width up top."""
-    h = z - POD_Z0
-    foot = TUCK - math.sqrt(max(TUCK ** 2 - (TUCK - h) ** 2, 0)) if h < TUCK else 0.0
+    """How far the pod wall stands in from its foot outline at height z: straight
+    round the pink base, then a soft concave waist, full width again up top."""
     d, zp, zt = WAIST
+    z0 = BASE_H + 1.0
+    if z <= z0:
+        return 0.0
     if z <= zp:
-        w = d * smooth((z - POD_Z0) / (zp - POD_Z0))
-    else:
-        w = d * smooth((zt - z) / (zt - zp))
-    return max(foot, w if z > POD_Z0 + 1.0 else foot)
+        return d * smooth((z - z0) / (zp - z0))
+    return d * smooth((zt - z) / (zt - zp))
 
 
 def pod_form(g=0.0):
     """The pod as a loft: the plan outline, inset per height (tuck + waist),
     up past the sheet. g insets the whole thing (for the cavity)."""
-    o = W.plan_outline(POD_PLAN["a_f"], POD_PLAN["a_b"], POD_PLAN["w"], POD_PLAN["n"], N=200)
+    cs0 = CrossSection([BASE_OUTLINE.tolist()]).offset(CLEAR + WALL, JoinType.Round, quality=48)
+    o = np.array(cs0.to_polygons()[0])
+    o = o[np.linspace(0, len(o), 220, endpoint=False).astype(int)]
     t = np.roll(o, -1, 0) - np.roll(o, 1, 0)
     t /= np.linalg.norm(t, axis=1)[:, None]
     nrm = np.stack([t[:, 1], -t[:, 0]], 1)          # outward for a CCW outline
     if np.mean(np.sum(nrm * o, 1)) < 0:
         nrm = -nrm
-    zs = list(np.linspace(POD_Z0, POD_Z0 + TUCK, 9)) + list(np.linspace(POD_Z0 + TUCK + 0.8, WAIST[2] + 2, 26)) + [70.0]
+    zs = [POD_Z0 - 1.0] + list(np.linspace(BASE_H + 1.0, WAIST[2] + 2, 24)) + [70.0]
     rings = [np.column_stack([o - (inset_at(z) + g) * nrm, np.full(len(o), z)]) for z in zs]
-    rings[0] = np.column_stack([o - (TUCK + g) * nrm, np.full(len(o), POD_Z0)])
     Q = len(o)
     V = np.concatenate(rings)
     Fc = []
@@ -281,10 +283,11 @@ def pod_form(g=0.0):
 
 def scoop_prism(C, peak, dz=0.0):
     zu = zmid(C, peak, -26) - 1.4 - 0.4 - 1.2
-    tail = W.catmull([(-26.0, zu), (-29.0, zu - 6.0), (-33.0, 15.0), (-38.0, TAIL_Z + 0.6),
-                      (-44.0, TAIL_Z), (-60.0, TAIL_Z)], 10)
-    poly = [(75.0, -1.0), (75.0, 100.0), (-26.0, 100.0)] + [(float(x), float(z + dz)) for x, z in tail] + \
-           [(-70.0, TAIL_Z + dz), (-70.0, -1.0)]
+    tail = W.catmull([(-26.0, zu), (-31.0, zu - 3.0), (-38.0, 27.0), (-43.0, 23.5),
+                      (-46.0, 18.0), (-47.6, TAIL_Z + 2.2), (-51.0, TAIL_Z + 0.1), (-56.0, TAIL_Z),
+                      (-61.0, TAIL_Z), (-66.0, TAIL_Z)], 10)
+    poly = [(75.0, 100.0), (-26.0, 100.0)] + [(float(x), float(z + dz)) for x, z in tail] + \
+           [(-70.0, TAIL_Z + dz), (-70.0, -5.0), (75.0, -5.0)]
     m = Manifold.extrude(CrossSection([poly]), 100).rotate([90, 0, 0]).translate([0, 50, 0])
     if m.volume() <= 0 or m.is_empty():
         m = Manifold.extrude(CrossSection([poly[::-1]]), 100).rotate([90, 0, 0]).translate([0, 50, 0])
@@ -292,7 +295,7 @@ def scoop_prism(C, peak, dz=0.0):
 
 
 def thumb_scoop(grow=0.0):
-    return Manifold.sphere(1.0, 96).scale([24 + grow, 9 + grow, 10 + grow]).translate([12, 32.5 + 6.4, 18])
+    return Manifold.sphere(1.0, 96).scale([24 + grow, 9 + grow, 10 + grow]).translate([12, 33.1 + 6.4, 21])
 
 
 def make_pod(S, C, peak):
@@ -303,8 +306,9 @@ def make_pod(S, C, peak):
     stack = stack + Manifold.batch_boolean([btn.translate([0, 0, dz]) for dz in np.arange(-1.4, 4, 0.6)], OpType.Add)
     # the sheet always overhangs the pod: clip the pod to the sheet's plan silhouette
     sil = S.project()
-    roof = Manifold.extrude(sil.offset(-0.8, JoinType.Round, quality=48), 80).translate([0, 0, -5])
-    roofc = Manifold.extrude(sil.offset(-0.8 - WALL, JoinType.Round, quality=48), 80).translate([0, 0, -5])
+    low = F.box(-90, 90, -90, 90, -5, BASE_H + 2.5)      # the skirt round the base may stand proud
+    roof = Manifold.extrude(sil.offset(-0.8, JoinType.Round, quality=48), 80).translate([0, 0, -5]) + low
+    roofc = Manifold.extrude(sil.offset(-0.8 - WALL, JoinType.Round, quality=48), 80).translate([0, 0, -5]) + low
     outer = (pod_form() ^ scoop_prism(C, peak) ^ roof) - stack - thumb_scoop()
     cavity = (pod_form(WALL) ^ scoop_prism(C, peak, -WALL) ^ roofc) - stack.translate([0, 0, -WALL]) - thumb_scoop(WALL)
     pod = outer - cavity - F.box(-80, 80, -80, 80, -5, POD_Z0)
@@ -312,11 +316,15 @@ def make_pod(S, C, peak):
     sec = cavity.slice(12.0)
     window = Manifold.extrude(sec, 60).translate([0, 0, 10.0]) ^ F.box(HINGE_X - 1.0, 90, -80, 80, 0, 90)
     pod = pod - window
-    # spine hole, key pin on the tail
-    # spine tube: the one screw pulls the sheet down and the base up against it
-    tube = Manifold.cylinder(60, 5.0, quality=48).translate([SPINE_X, 0, FLOOR1 + 2.05]) ^ outer
-    pod = pod + tube
-    pod = pod - Manifold.cylinder(60, 3.9, quality=48).translate([SPINE_X, 0, 0])
+    # screw boss: the original screw comes up through the base into it
+    boss = Manifold.cylinder(60, 3.2, quality=48).translate([SCREW[0], SCREW[1], BOSS_Z + 0.1]) ^ outer
+    pod = pod + boss - Manifold.cylinder(60, 1.0, quality=24).translate([SCREW[0], SCREW[1], 0])
+    # front tongues: hook into the two slots the old top used
+    for tx, ty in FRONT_SLOTS:
+        pod = pod + F.box(tx - 0.6, tx + 0.6, ty - 3, ty + 3, POD_Z0 + 0.5, BASE_H + 3)
+        pod = pod + F.box(tx + 0.6, tx + 1.4, ty - 3, ty + 3, 3.0, 4.2)
+    # hole for the sheet's snap peg, key pin on the tail
+    pod = pod - Manifold.cylinder(60, 3.05, quality=48).translate([SPINE_X, 0, 0])
     pod = pod + Manifold.cylinder(1.6, 1.5, quality=24).translate([KEY_X, 0, TAIL_Z - 0.2])
     pod = pod - curl_nest(S)
     return pod, cavity
@@ -330,83 +338,43 @@ def curl_nest(S, g=0.3):
 
 
 # =====================================================================
-#  BASE (chassis) and DOOR
+#  PINK BASE (reused as it is: a stand-in for the fit check and the views)
 # =====================================================================
-def base_outline(cavity):
-    return cavity.slice(1.2).offset(-0.25, JoinType.Round)
+def tube(cx, cy, ang, length, r, z):
+    t = Manifold.cylinder(length, r, quality=48, center=True).rotate([0, 90, 0]).rotate([0, 0, ang])
+    return t.translate([cx, cy, z])
 
 
-def make_base(cavity):
-    out = base_outline(cavity)
-    wout = cavity.slice(8.6).offset(-0.3, JoinType.Round)     # walls fit inside the waist
-    floor = Manifold.extrude(out, FLOOR1 - FLOOR0).translate([0, 0, FLOOR0])
-    wall = Manifold.extrude(wout - wout.offset(-1.4, JoinType.Round), 8.5 - FLOOR1).translate([0, 0, FLOOR1])
-    base = floor + wall
-
-    # --- board: 4 standoff pads, 2 locating pegs, 4 snap hooks
-    for hx, hy in HOLES:
-        x, y = P(hx, hy)
-        base = base + Manifold.cylinder(PCB_Z - FLOOR1, 2.6, quality=32).translate([x, y, FLOOR1])
-        base = base + Manifold.cylinder(PCB_T + 1.0, 0.95, quality=24).translate([x, y, PCB_Z])
-    for bx, by in ((-PCB_L / 2 + 3, 15.0), (-PCB_L / 2 + 3, -11.0)):
-        x, y = P(bx, by)
-        base = base + Manifold.cylinder(PCB_Z - FLOOR1, 2.4, quality=32).translate([x, y, FLOOR1])
-    for bx, by, sx in ((-PCB_L / 2, 12.0, -1), (-PCB_L / 2, -11.0, -1), (PCB_L / 2, 9.5, 1), (PCB_L / 2, -9.5, 1)):
-        x, y = P(bx, by)
-        # arm just outside the board edge, hook lip reaching 0.8 mm over it
-        xa0, xa1 = sorted((x + sx * 0.15, x + sx * 1.55))
-        arm = F.box(xa0, xa1, y - 2.5, y + 2.5, FLOOR1, PCB_TOP + 1.2)
-        xh0, xh1 = sorted((x - sx * 0.8, x + sx * 1.55))
-        hook = F.box(xh0, xh1, y - 2.5, y + 2.5, PCB_TOP + 0.1, PCB_TOP + 1.2)
-        base = base + arm + hook
-
-    # --- sensor lens: pocket walls + floor window (LENS not yet measured)
-    lx, ly = P(SEN_X, 0)
-    pocket = F.box(lx - LENS["l"] / 2 - 1.2, lx + LENS["l"] / 2 + 1.2, ly - LENS["w"] / 2 - 1.2,
-                   ly + LENS["w"] / 2 + 1.2, FLOOR1, FLOOR1 + 2.0)
-    pocket = pocket - F.box(lx - LENS["l"] / 2, lx + LENS["l"] / 2, ly - LENS["w"] / 2, ly + LENS["w"] / 2, 0, 20)
-    base = base + pocket
-    base = base - F.box(lx - LENS["win"][0] / 2, lx + LENS["win"][0] / 2, ly - LENS["win"][1] / 2,
-                        ly + LENS["win"][1] / 2, -1, FLOOR1 + 0.01)
-    # --- on/off switch slot
-    kx, ky = P(K1[0], K1[1])
-    base = base - F.box(kx - K1[3] / 2 - 0.6, kx + K1[3] / 2 + 0.6, ky - K1[2] / 2 - 0.6, ky + K1[2] / 2 + 0.6, -1, 3)
-
-    # --- battery: door opening, end walls, contact holders
-    hx, hy = 8.3, 26.3
-    base = base - F.box(XB - hx, XB + hx, YB - hy, YB + hy, -1, FLOOR1 + 0.01)
-    for sx in (-1, 1):   # low walls along the battery's front/back
-        base = base + F.box(*sorted((XB + sx * (hx + 3.0), XB + sx * (hx + 4.4))), YB - 22, YB + 22, FLOOR1 - 0.5, PCB_Z - 0.2)
-    for sy in (-1, 1):   # contact holders: a 0.9 mm slot with a window for the spring / nub
-        yc = YB + sy * 27.4
-        blk = F.box(XB - 5.5, XB + 5.5, min(yc - sy * 1.3, yc + sy * 1.5), max(yc - sy * 1.3, yc + sy * 1.5), FLOOR1, 14.0)
-        blk = blk - F.box(XB - 4.6, XB + 4.6, yc - 0.45, yc + 0.45, FLOOR1 + 1.0, 20)
-        blk = blk - F.box(XB - 3.2, XB + 3.2, min(yc, yc - sy * 2), max(yc, yc - sy * 2), FLOOR1 + 3.5, 20)
-        base = base + blk
-    # --- spine screw: counterbore under the rear foot + locating collar
-    base = base + (Manifold.cylinder(2.0, 4.8, quality=48) - Manifold.cylinder(3, 3.75, quality=48)).translate([SPINE_X, 0, FLOOR1])
-    base = base - Manifold.cylinder(10, 1.25, quality=24).translate([SPINE_X, 0, -1])
-    base = base - Manifold.cylinder(1.6, 2.6, quality=32).translate([SPINE_X, 0, FLOOR0 - 0.01])
-    # --- PTFE foot recesses (10 mm dots, 0.4 deep)
-    for fx, fy in ((44, 12), (44, -12), (SPINE_X, 0), (-40, 14), (-40, -14)):
-        base = base - Manifold.cylinder(0.41, 5.2, quality=48).translate([fx, fy, FLOOR0 - 0.01])
-    clip = cavity + Manifold.extrude(cavity.slice(POD_Z0 + 0.05), POD_Z0 + 1.0).translate([0, 0, -1.0])
-    base = base ^ clip
-    return base - curl_nest(S_GLOBAL[0])
+def make_pink_base():
+    cs = CrossSection([BASE_OUTLINE.tolist()])
+    layers = []
+    for i in range(6):                     # rounded bottom edge
+        z0 = BASE_R * i / 6
+        inset = BASE_R - math.sqrt(max(BASE_R ** 2 - (BASE_R - (z0 + BASE_R / 12)) ** 2, 0))
+        layers.append(Manifold.extrude(cs.offset(-inset, JoinType.Round, quality=32), BASE_R / 6 + 0.01).translate([0, 0, z0]))
+    shell = Manifold.batch_boolean(layers + [Manifold.extrude(cs, BASE_H - BASE_R).translate([0, 0, BASE_R])], OpType.Add)
+    shell = shell - Manifold.extrude(cs.offset(-1.6, JoinType.Round, quality=32), 40).translate([0, 0, 1.8])
+    # the X battery bay: AA and AAA tubes, open where the battery sits
+    bx, by = BAY
+    zc = 1.8 + AA_D / 2 + 0.5
+    bay = tube(bx, by, AA_ANG, 57, AA_D / 2 + 1.4, zc) + tube(bx, by, AAA_ANG, 50, 5.3 + 1.4, 1.8 + 5.8)
+    bay = bay - tube(bx, by, AA_ANG, 52, AA_D / 2 + 0.3, zc) - tube(bx, by, AAA_ANG, 46, 5.6, 1.8 + 5.8)
+    shell = shell + (bay ^ F.box(-90, 90, -90, 90, 0, 40))
+    # screw boss, receiver pocket, slots for the top's tongues
+    shell = shell + Manifold.cylinder(BOSS_Z, 3.0, quality=32).translate([SCREW[0], SCREW[1], 0])
+    shell = shell - Manifold.cylinder(20, 1.2, quality=24).translate([SCREW[0], SCREW[1], -1])
+    x0, x1, y0, y1, zt = USB_BOX
+    shell = shell + (F.box(x0, x1, y0, y1, 0, zt) - F.box(x0 + 1.2, x1 - 1.2, y0 + 1.2, y1 - 1.2, -1, zt - 1.2))
+    for tx, ty in FRONT_SLOTS:
+        shell = shell - F.box(tx - 1, tx + 3, ty - 3.4, ty + 3.4, 2.8, 4.6)
+    return shell
 
 
-def make_door():
-    hx, hy = 8.3 - 0.2, 26.3 - 0.2
-    door = F.box(XB - hx, XB + hx, YB - hy, YB + hy, FLOOR0, FLOOR1)
-    for ty in (-14, 14):    # tongues over the floor at the back edge
-        door = door + F.box(XB - hx - 2.6, XB - hx + 1.0, YB + ty - 4, YB + ty + 4, FLOOR1, FLOOR1 + 0.8)
-    # snap latch at the front edge: arm up from the door, lip over the floor edge
-    door = door + F.box(XB + hx - 1.6, XB + hx - 0.4, YB - 5, YB + 5, FLOOR1, FLOOR1 + 3.4)
-    door = door + Manifold.extrude(CrossSection([[[0, 0], [1.6, 0], [0, 1.2]]]), 10).rotate([90, 0, 0]) \
-        .translate([XB + hx - 0.4, YB + 5, FLOOR1 + 0.1])
-    # fingernail notch
-    door = door - F.box(XB + hx - 3.6, XB + hx - 1.8, YB - 4, YB + 4, FLOOR0 - 1, FLOOR0 + 0.9)
-    return door
+def battery_in_bay(kind="AA"):
+    bx, by = BAY
+    if kind == "AA":
+        return tube(bx, by, AA_ANG, AA_L, AA_D / 2, 1.8 + AA_D / 2 + 0.5)
+    return tube(bx, by, AAA_ANG, 44.5, 5.25, 1.8 + 5.8)
 
 
 # =====================================================================
@@ -438,13 +406,8 @@ def electronics():
     e["sensor"] = F.box(x - 5, x + 5, y - 5, y + 5, PCB_TOP, PCB_TOP + 3.2)
     x, y = P(PADS[0] + 1, PADS[1] + 7.5)
     e["capacitor"] = Manifold.cylinder(5.6, 2.5, quality=32).translate([x, y, PCB_TOP])
-    lx, ly = P(SEN_X, 0)
-    e["lens"] = F.box(lx - LENS["l"] / 2 + 0.2, lx + LENS["l"] / 2 - 0.2, ly - LENS["w"] / 2 + 0.2,
-                      ly + LENS["w"] / 2 - 0.2, FLOOR1 + 0.2, PCB_Z - 0.05)
-    kx, ky = P(K1[0], K1[1])
-    e["onoff"] = F.box(kx - K1[3] / 2, kx + K1[3] / 2, ky - K1[2] / 2, ky + K1[2] / 2, 3.6, PCB_Z - 0.05)
-    e["battery"] = Manifold.cylinder(AA_L, AA_D / 2, quality=64).rotate([90, 0, 0]) \
-        .translate([XB, YB + AA_L / 2 - 0.6, FLOOR1 + AA_D / 2 + 0.1])
+    e["battery"] = battery_in_bay("AA")
+    e["pink_base"] = make_pink_base()
     return e
 
 
@@ -453,14 +416,12 @@ def main():
     os.makedirs(STL, exist_ok=True)
     S, C, peak = sheet_body()
     sheet = make_sheet(S, C, peak)
-    S_GLOBAL.append(S)
     pod, cavity = make_pod(S, C, peak)
-    base = make_base(cavity)
-    door = make_door()
     elec = electronics()
-    parts = dict(sheet=(sheet, CREAM), pod=(pod, CLAY), base=(base, "#E3D9CB"), door=(door, "#E3D9CB"))
+    elec["battery_AAA"] = battery_in_bay("AAA")
+    parts = dict(sheet=(sheet, CREAM), pod=(pod, CLAY))
 
-    # ---- fit report: printed parts against the electronics and each other
+    # ---- fit report: printed parts against the electronics, the pink base and each other
     print("fit check (overlap volume, mm^3):")
     bad = 0
     for pn, (pm, _) in parts.items():
@@ -468,14 +429,11 @@ def main():
             v = (pm ^ em).volume()
             if v > 0.5:
                 bad += 1
-                print(f"  {pn:6s} x {en:10s} {v:8.1f}")
-    names = list(parts)
-    for i in range(len(names)):
-        for j in range(i + 1, len(names)):
-            v = (parts[names[i]][0] ^ parts[names[j]][0]).volume()
-            if v > 0.5:
-                bad += 1
-                print(f"  {names[i]:6s} x {names[j]:10s} {v:8.1f}")
+                print(f"  {pn:6s} x {en:12s} {v:8.1f}")
+    v = (sheet ^ pod).volume()
+    if v > 0.5:
+        bad += 1
+        print(f"  sheet  x pod          {v:8.1f}")
     print("  clean" if bad == 0 else f"  {bad} overlaps")
     wx, wy = P(WH_X, WH_Y)
     print(f"wheel shows {WHEEL_TOP - W.ztop_at(S, wx + 7.5, wy):.1f} mm above the sheet at the slot front,"
@@ -483,26 +441,36 @@ def main():
     for side in (1, -1):
         x, y = P(SW_X, side * SW_Y)
         print(f"post {'L' if side > 0 else 'R'}: {zmid(C, peak, x) + y * math.sin(math.radians(BANK)) - (PCB_TOP + SW_H + SW_GAP):.1f} mm long")
-
-    allm = Manifold.batch_boolean([p for p, _ in parts.values()], OpType.Add)
+    allm = Manifold.batch_boolean([sheet, pod, elec["pink_base"]], OpType.Add)
     ext = F.to_trimesh(allm).extents
     print(f"size: {ext[0]:.1f} x {ext[1]:.1f} x {ext[2]:.1f} mm")
 
-    # ---- export: print parts, plus render scenes (assembled, exploded)
-    scene_a, scene_x = [], []
-    lift = dict(sheet=66, pod=40, base=0, door=-14)
-    for pn, (pm, col) in parts.items():
+    # ---- export: print parts, the reused electronics (for the 3D view), render scenes
+    for old in ("ergo_base.stl", "ergo_door.stl"):
+        if os.path.exists(os.path.join(STL, old)):
+            os.remove(os.path.join(STL, old))
+    for pn, (pm, _) in parts.items():
         F.to_trimesh(pm).export(os.path.join(STL, f"ergo_{pn}.stl"))
+    EL = os.path.join(HERE, "electronics")
+    os.makedirs(EL, exist_ok=True)
+    groups = dict(pink_base=["pink_base"], board=["board"], wheel=["wheel"], battery=["battery"],
+                  parts_on_board=["switchL", "switchR", "switchM", "encoder", "sensor", "capacitor"])
+    for g, names in groups.items():
+        m = Manifold.batch_boolean([elec[n] for n in names], OpType.Add)
+        F.to_trimesh(m).export(os.path.join(EL, f"{g}.stl"))
+    ecol = dict(pink_base="#E9A3A8", board="#C9A46A", wheel="#F0A6B0", battery="#C98A2B", parts_on_board="#2B2B2B")
+    scene_a, scene_x = [], []
+    for pn, (pm, col) in parts.items():
         F.to_trimesh(pm).export(os.path.join(OUT, f"eg_{pn}.stl"))
-        F.to_trimesh(pm.translate([0, 0, lift[pn]])).export(os.path.join(OUT, f"egx_{pn}.stl"))
+        F.to_trimesh(pm.translate([0, 0, dict(sheet=70, pod=42)[pn]])).export(os.path.join(OUT, f"egx_{pn}.stl"))
         scene_a.append(dict(file=f"eg_{pn}.stl", color=col, part=pn))
         scene_x.append(dict(file=f"egx_{pn}.stl", color=col, part=pn))
-    F.to_trimesh(elec["wheel"]).export(os.path.join(OUT, "eg_wheel.stl"))
-    scene_a.append(dict(file="eg_wheel.stl", color=CHAR, part="wheel"))
-    ecol = dict(board="#3E7D4F", battery="#C98A2B", wheel=CHAR, lens="#BFD9E8")
-    for en, em in elec.items():
-        F.to_trimesh(em.translate([0, 0, 16])).export(os.path.join(OUT, f"egx_e_{en}.stl"))
-        scene_x.append(dict(file=f"egx_e_{en}.stl", color=ecol.get(en, "#2B2B2B"), part="wheel"))
+    for g in groups:
+        m = trimesh.load(os.path.join(EL, f"{g}.stl"))
+        m.export(os.path.join(OUT, f"eg_e_{g}.stl"))
+        scene_x.append(dict(file=f"eg_e_{g}.stl", color=ecol[g], part="wheel"))
+        if g in ("pink_base", "wheel"):
+            scene_a.append(dict(file=f"eg_e_{g}.stl", color=ecol[g], part="wheel"))
     meta_path = os.path.join(OUT, "scene.json")
     meta = json.load(open(meta_path)) if os.path.exists(meta_path) else {}
     meta["ergo"] = dict(name="ergo", title="Ergo", parts=scene_a)
