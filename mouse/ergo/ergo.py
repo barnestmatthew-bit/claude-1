@@ -68,7 +68,9 @@ POD_Z0 = 2.5              # pod lower edge: the base's rounded bottom shows belo
 CLEAR = 0.3               # pod to base
 WALL = 1.8                # pod wall
 SPINE_X = -24.0           # sheet's snap peg, at the palm peak
-KEY_X = -53.5             # key pin under the curl foot
+FACE_X = -47.6            # where the curl's foot enters the pod's rear face
+SLEEVE = (3.4, 8.5)       # clay collar round the foot: radius at the face, length it fades over
+RINGS = []                # sheet sections, kept for the collar
 HINGE_X = 4.0             # button flexure line
 HINGE_T = 1.0
 SW_GAP = 0.3
@@ -93,7 +95,7 @@ def P(x, y):  # board coords -> mouse coords
 # =====================================================================
 CTRL = [(61.5, 15.8), (47.0, 19.1), (30.0, 22.4), (12.0, 27.0), (-6.0, 32.2), (-24.0, 34.2),
         (-41.0, 32.6), (-53.5, 26.0), (-59.5, 18.0), (-57.5, TAIL_Z + 2.2), (-52.5, TAIL_Z + 1.4),
-        (-48.5, TAIL_Z + 1.4)]
+        (-49.5, TAIL_Z + 1.4), (-46.3, TAIL_Z + 1.5)]
 
 
 def smooth(t):
@@ -156,11 +158,13 @@ def sheet_body():
             phi = math.radians(ROLL) * smooth((x + 30) / 18) * smooth((30 - x) / 22)
         else:
             f = (i - peak) / (n - 1 - peak)
-            hw = Wd - 6.5 * f
-            ht = 1.4
+            # the foot tapers, thinner and a little narrower, as it goes into the clay
+            tf = smooth((f - 0.55) / 0.45)
+            hw = (Wd - 6.5 * f) * (1 - 0.27 * tf)
+            ht = 1.4 - 0.75 * tf
             bank = BANK * smooth(1 - f / 0.55)
             phi = math.radians(ROLL) * smooth(1 - f / 0.3) * smooth((x + 30) / 18)
-        crown = 1.7 - 1.0 * math.exp(-((x - HINGE_X) / 7.0) ** 2) if i <= peak else 1.4
+        crown = 1.7 - 1.0 * math.exp(-((x - HINGE_X) / 7.0) ** 2) if i <= peak else 1.4 - 0.65 * tf
         sec = section(hw, ht, crown, phi, 13.0)
         be = math.radians(bank)
         b2 = sec[:, 0] * math.cos(be) - sec[:, 1] * math.sin(be)
@@ -169,6 +173,7 @@ def sheet_body():
         T = (b - a) / np.linalg.norm(b - a)
         N = np.array([T[1], -T[0]])
         rings.append(np.stack([C[i, 0] + n2 * N[0], b2, C[i, 1] + n2 * N[1]], 1))
+        RINGS.append((sec, be, C[i].copy(), N.copy(), i > peak))
     Q = len(rings[0])
     V = np.concatenate(rings)
     Fc = []
@@ -215,7 +220,6 @@ def make_sheet(S, C, peak):
     peg = (peg + barb) - F.box(SPINE_X - 4, SPINE_X + 4, -0.6, 0.6, zr - 3, zr + 2.0)
     s = s + peg
     # key-pin hole in the curl foot
-    s = s - Manifold.cylinder(3.7, 1.75, quality=24).translate([KEY_X, 0, 7.0])   # blind: no dot on top
     # centre split between the buttons, relief hole, wheel slot
     cut = F.box(HINGE_X, 80, -SEAM / 2, SEAM / 2, 12, 60) + \
         Manifold.cylinder(48, 0.9, quality=24).translate([HINGE_X, 0, 12])
@@ -325,9 +329,55 @@ def make_pod(S, C, peak):
         pod = pod + F.box(tx + 0.6, tx + 1.4, ty - 3, ty + 3, 3.0, 4.2)
     # hole for the sheet's snap peg, key pin on the tail
     pod = pod - Manifold.cylinder(60, 3.05, quality=48).translate([SPINE_X, 0, 0])
-    pod = pod + Manifold.cylinder(1.6, 1.5, quality=24).translate([KEY_X, 0, TAIL_Z - 0.2])
+    pod = pod + (blend(pod, S) - cavity)
     pod = pod - curl_nest(S)
     return pod, cavity
+
+
+def _raster(m, xs, ys, zs):
+    """Inside mask of a manifold on a voxel grid, one slice per z (even-odd fill)."""
+    from skimage.draw import polygon as _poly
+    vol = np.zeros((len(zs), len(ys), len(xs)), bool)
+    dx = xs[1] - xs[0]
+    for k, z in enumerate(zs):
+        for p in m.slice(float(z)).to_polygons():
+            p = np.asarray(p)
+            rr, cc = _poly((p[:, 1] - ys[0]) / dx, (p[:, 0] - xs[0]) / dx, vol.shape[1:])
+            vol[k, rr, cc] ^= True
+    return vol
+
+
+def blend(pod, S, k=3.2, vox=0.25):
+    """Clay that flows out of the pod's tail and up round the curl's foot: a smooth
+    union of the two as distance fields, so the white strip seems to grow out of
+    the orange body. Returns only the added clay."""
+    from scipy import ndimage
+    from skimage import measure
+    x0, x1, y0, y1, z0, z1 = -63.0, -38.0, -38.0, 38.0, TAIL_Z - 5.0, TAIL_Z + 9.0
+    xs, ys, zs = (np.arange(a, b + vox, vox) for a, b in ((x0, x1), (y0, y1), (z0, z1)))
+    foot = S ^ F.box(-80, -38, -80, 80, -5, TAIL_Z + 4.5)
+    def sdf(m):
+        v = _raster(m, xs, ys, zs)
+        return (ndimage.distance_transform_edt(~v) - ndimage.distance_transform_edt(v)) * vox
+    a, b = sdf(pod), sdf(foot)
+    h = np.clip(0.5 + 0.5 * (b - a) / k, 0, 1)
+    d = b * (1 - h) + a * h - k * h * (1 - h)
+    # where the blend adds (almost) nothing, sink it under the real pod surface so the
+    # exact pod shows there and only the fillet itself comes from the voxel field
+    g = a - d
+    d = d + 0.8 * np.clip(1 - g / 1.4, 0, 1)
+    d = ndimage.gaussian_filter(d, 1.6)
+    d[[0, -1], :, :] = d[:, [0, -1], :] = d[:, :, [0, -1]] = 1.0       # close the field at the box walls
+    v, f, _, _ = measure.marching_cubes(d, 0.0, spacing=(vox, vox, vox))
+    v = v[:, ::-1] + [x0, y0, z0]
+    m = W.mesh_manifold(v, f[:, ::-1])
+    if m.volume() < 0:
+        m = W.mesh_manifold(v, f)
+    # keep it only near the foot: fade region, not the whole tail
+    keep = F.box(-63, -40.5, -80, 80, TAIL_Z - 1.2, TAIL_Z + 8.0)
+    # the clay hugs the foot's sides and underside but never films over its top
+    over = Manifold.batch_boolean([foot.translate([0, 0, dz]) for dz in np.arange(0.4, 4.5, 0.4)], OpType.Add)
+    return (m ^ keep) - pod - over
 
 
 def curl_nest(S, g=0.3):
