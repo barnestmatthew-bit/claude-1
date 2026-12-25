@@ -295,7 +295,7 @@ def pod_form(g=0.0):
     return m
 
 
-def scoop_prism(C, peak, dz=0.0):
+def scoop_prism(C, peak, dz=0.0, dx=0.0):
     zu = zmid(C, peak, -26) - 1.4 - 0.4 - 1.2
     tail = W.catmull([(-26.0, zu), (-31.0, zu - 3.0), (-38.0, 27.0), (-43.0, 23.5),
                       (-46.0, 18.0), (-47.6, TAIL_Z + 2.2), (-51.0, TAIL_Z + 0.1), (-56.0, TAIL_Z),
@@ -305,7 +305,22 @@ def scoop_prism(C, peak, dz=0.0):
     m = Manifold.extrude(CrossSection([poly]), 100).rotate([90, 0, 0]).translate([0, 50, 0])
     if m.volume() <= 0 or m.is_empty():
         m = Manifold.extrude(CrossSection([poly[::-1]]), 100).rotate([90, 0, 0]).translate([0, 50, 0])
-    return m
+    # height field over the back: the tail profile, its steep rear wall curving
+    # forward toward the sides so it rolls round into them like the rest of the pod
+    # (dx moves it forward for the cavity, so steep faces keep their wall thickness)
+    tx, tz = np.asarray(tail)[:, 0][::-1], np.asarray(tail)[:, 1][::-1]
+    def h(x, y):
+        if x > -26.5:
+            return 120.0
+        xs = x - 7.0 * (max(abs(y) - 14.0, 0.0) / 20.0) ** 2 - dx     # stays square over the battery tubes
+        e = smooth((-26.5 - x) / 3.0)
+        return (1 - e) * 120.0 + e * float(np.interp(xs, tx, tz)) + dz
+    box = F.box(-70, -24, -50, 50, -6, 1).refine(120)
+    def warp(v):
+        if v[2] > 0:
+            return [v[0], v[1], h(v[0], v[1])]
+        return v
+    return m ^ (box.warp(warp) + F.box(-24.0 - 1e-3, 80, -50, 50, -6, 101))
 
 
 def thumb_scoop(grow=0.0):
@@ -327,7 +342,8 @@ def make_pod(S, C, peak, Sfull=None):
     roof = Manifold.extrude(sil.offset(-0.8, JoinType.Round, quality=48), 80).translate([0, 0, -5]) + low
     roofc = Manifold.extrude(sil.offset(-0.8 - WALL, JoinType.Round, quality=48), 80).translate([0, 0, -5]) + low
     outer = (pod_form() ^ scoop_prism(C, peak) ^ roof) - stack - thumb_scoop()
-    cavity = (pod_form(WALL) ^ scoop_prism(C, peak, -WALL) ^ roofc) - stack.translate([0, 0, -WALL]) - thumb_scoop(WALL)
+    outer = outer - (gills() - pod_form(GILLS['depth']))          # grooves only: the wall stays closed
+    cavity = (pod_form(WALL) ^ scoop_prism(C, peak, -WALL, WALL) ^ roofc) - stack.translate([0, 0, -WALL]) - thumb_scoop(WALL)
     pod = outer - cavity - F.box(-80, 80, -80, 80, -5, POD_Z0)
     # open roof over the board (the sheet's buttons close it from above)
     sec = cavity.slice(12.0)
@@ -344,6 +360,63 @@ def make_pod(S, C, peak, Sfull=None):
     pod = pod - Manifold.cylinder(60, 3.05, quality=48).translate([SPINE_X, 0, 0])
     pod = pod - curl_nest(S_real)
     return pod, cavity
+
+
+GILLS = dict(n=5, x0=22.0, pitch=8.0, z0=4.6, z1=15.5, lean=7.0, bow=2.6, w=1.7, depth=0.9)
+
+
+def gills():
+    """Swept gill grooves for both flanks of the pod: thin crescents that lean back
+    and bow, longest in the middle, cut 0.9 mm into the 1.8 mm wall."""
+    g = GILLS
+    cuts = []
+    for k in range(g["n"]):
+        u = k / (g["n"] - 1)
+        size = 0.72 + 0.28 * math.sin(math.pi * u)           # middle ones tallest
+        zc = (g["z0"] + g["z1"]) / 2
+        hz = (g["z1"] - g["z0"]) / 2 * size
+        xb = g["x0"] - k * g["pitch"]
+        t = np.linspace(0, 1, 40)
+        z = zc - hz + 2 * hz * t
+        spine = xb - g["lean"] * t * size - g["bow"] * np.sin(math.pi * t)
+        half = g["w"] / 2 * np.sin(math.pi * t) ** 0.7 + 0.05
+        pts = [(float(a + b), float(c)) for a, b, c in zip(spine, half, z)] + \
+              [(float(a - b), float(c)) for a, b, c in zip(spine[::-1], half[::-1], z[::-1])]
+        cs = CrossSection([pts])
+        if cs.area() <= 0:
+            cs = CrossSection([pts[::-1]])
+        cuts.append(Manifold.extrude(cs, 120).rotate([90, 0, 0]).translate([0, 60, 0]))
+    return Manifold.batch_boolean(cuts, OpType.Add)
+
+
+def soften_back(m, r=3.0, vox=0.3):
+    """Round every convex edge of the pod's back (morphological opening of radius r,
+    on a distance field), so the corners left showing beside the curl's neck flow
+    instead of standing as crisp pillars. Only material is removed; where nothing
+    changes the exact surface is kept."""
+    from scipy import ndimage
+    from skimage import measure
+    x0, x1, y0, y1, z0, z1 = -62.0, -20.0, -40.0, 40.0, 12.5, 40.0
+    xs, ys, zs = (np.arange(a, b + vox, vox) for a, b in ((x0, x1), (y0, y1), (z0, z1)))
+    v = _raster(m, xs, ys, zs)
+    # extend the solid below the box so the floor of the box is not seen as an edge
+    v = np.concatenate([np.repeat(v[:1], 12, 0), v], 0)
+    er = ndimage.distance_transform_edt(v) * vox > r
+    op = ndimage.distance_transform_edt(~er) * vox             # distance to the eroded core
+    op = op[12:]
+    rem = ndimage.gaussian_filter(op - r - 0.25, 1.2)          # > 0: outside the opened solid
+    rem[:, [0, -1], :] = rem[:, :, [0, -1]] = -1.0
+    rem[[0, -1]] = -1.0
+    if rem.max() <= 0:
+        return m
+    vv, f, _, _ = measure.marching_cubes(rem, 0.0, spacing=(vox, vox, vox))
+    vv = vv[:, ::-1] + [x0, y0, z0]
+    cut = W.mesh_manifold(vv, f[:, ::-1])
+    if cut.volume() < 0:
+        cut = W.mesh_manifold(vv, f)
+    # stay off the front and the box walls
+    cut = cut ^ F.box(x0 + 0.6, -24.0, y0 + 0.6, y1 - 0.6, z0, z1 - 0.6)
+    return m - cut
 
 
 def _raster(m, xs, ys, zs):
@@ -537,6 +610,7 @@ def main():
     meta = json.load(open(meta_path)) if os.path.exists(meta_path) else {}
     meta["ergo"] = dict(name="ergo", title="Ergo", parts=scene_a)
     meta["ergo_x"] = dict(name="ergo_x", title="Ergo exploded", parts=scene_x)
+    meta["ergo_pod"] = dict(name="ergo_pod", title="Ergo pod", parts=[p for p in scene_a if p["part"] in ("pod", "pink_base")])
     json.dump(meta, open(meta_path, "w"), indent=1)
 
 
