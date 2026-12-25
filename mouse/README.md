@@ -5,8 +5,8 @@ Everything follows **[DESIGN_BIBLE.md](DESIGN_BIBLE.md)**: beauty first, comfort
 
 ## Status: Ergo build version → [ergo/](ergo/README.md)
 
-Ergo sits on the **original pink base**, which is reused as it is. The X battery bay still takes one AA or one AAA, and no electronics change.
-You print two parts (sheet and pod) that replace the pink top, held by the original screw and front slots.
+Ergo reuses all the pink mouse's electronics on a **new printed base**: the original base's walls are too tall for the shell.
+The X battery bay still takes one AA or one AAA. You print three parts: base, pod and sheet.
 Interactive 3D model (phone friendly): https://claude.ai/artifact/H4f361NBEhYM1LfwMkZRz1
 
 ![Ergo](ergo/renders/hero.png)
@@ -77,7 +77,7 @@ node shoot.cjs <servedir> <outdir> "stone:hero minimal:side ..."   # studio rend
 ## Taking the mouse apart
 
 The mouse is a TM250G (sz-deying). Take out the battery and remove the screw in the base, then lift off the pink top.
-The board lifts out on its two battery wires. The clear lens stays in the pink base and lifts out too.
+The board lifts out on its two battery wires. The clear lens lifts out of the pink base; both move to the new printed base.
 (Earlier notes here assumed a Logitech M185 and were wrong.)
 
 ## Old versions

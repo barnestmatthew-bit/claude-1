@@ -215,6 +215,13 @@ def diamond_post(x, y, z0, z1, w):
     return F.prism(poly, z0, z1)
 
 
+def peg_levels(S):
+    """Top of the peg (1 mm into the sheet) and the underside of the pod roof it passes."""
+    col = S ^ F.box(SPINE_X - 0.05, SPINE_X + 0.05, -0.05, 0.05, 0, 80)
+    zu = col.bounding_box()[2]               # sheet underside over the peg
+    return zu + 1.0, zu - 0.4 - WALL
+
+
 def make_sheet(S, C, peak):
     wx, wy = P(WH_X, WH_Y)
     s = S
@@ -225,8 +232,7 @@ def make_sheet(S, C, peak):
         top = zmid(C, peak, x) + y * sb
         s = s + diamond_post(x, y, PCB_TOP + SW_H + SW_GAP, top, 4.6)
     # snap peg: clicks through a hole in the pod's roof (split, with a barb)
-    zt = zmid(C, peak, SPINE_X) - 1.4
-    zr = zt - 0.4 - WALL                     # underside of the pod roof
+    zt, zr = peg_levels(S)
     # solid press-fit peg (a split snap would bend across its print layers and break):
     # four crush ribs 0.1 mm into the hole, a lead-in chamfer, a drop of glue if loose
     zb = zr - 3.0
@@ -548,6 +554,89 @@ def make_pink_base():
     return shell
 
 
+# =====================================================================
+#  NEW PRINTED BASE (the original pink base's walls rise to ~21 mm mid-length, too tall
+#  for this shell: side photo 2026-12-25). Same footprint, same X battery bay (AA or
+#  AAA), low 9 mm walls. The original's battery contacts, clear sensor lens and
+#  (optional) PTFE feet move across to it.
+# =====================================================================
+FLOOR = 1.8
+CONTACT_GAP = 3.0        # battery length + this = distance between the contact plates (springs)
+FEET = [(44, 12), (44, -12), (-40, 14), (-40, -14), (0, 0)]
+
+
+def bay_tube(ang, r_in, length, zc):
+    """One open-top battery cradle with a contact-plate slot and spring window at each end."""
+    bx, by = BAY
+    L = length + 2 * (0.45 + 1.4)                    # plates + end walls
+    outer = tube(bx, by, ang, L, r_in + 1.4, zc)
+    cut = tube(bx, by, ang, length + 0.9 * 2, r_in, zc)
+    for sgn in (-1, 1):                              # contact slots and spring windows, in the end walls
+        d = sgn * (length / 2 + 0.45)
+        cx, cy = bx + d * math.cos(math.radians(ang)), by + d * math.sin(math.radians(ang))
+        plate = F.box(-0.45, 0.45, -(r_in + 0.6), r_in + 0.6, FLOOR + 1.0, 60).rotate([0, 0, ang]).translate([cx, cy, 0])
+        win = tube(cx, cy, ang, 3.0, min(3.2, r_in - 1.0), zc).translate([0, 0, 0])
+        cut = cut + plate + (win ^ F.box(-90, 90, -90, 90, 0, 60))
+    # open top: cut above the centreline + 1 mm so the battery clicks in from above
+    cut = cut + (tube(bx, by, ang, length + 1.8, r_in + 2.0, zc) ^ F.box(-90, 90, -90, 90, zc + 1.0, 60))
+    return outer, cut
+
+
+def make_base():
+    cs = CrossSection([BASE_OUTLINE.tolist()])
+    layers = []
+    for i in range(6):                     # rounded bottom edge
+        z0 = BASE_R * i / 6
+        inset = BASE_R - math.sqrt(max(BASE_R ** 2 - (BASE_R - (z0 + BASE_R / 12)) ** 2, 0))
+        layers.append(Manifold.extrude(cs.offset(-inset, JoinType.Round, quality=32), BASE_R / 6 + 0.01).translate([0, 0, z0]))
+    base = Manifold.batch_boolean(layers + [Manifold.extrude(cs, BASE_H - BASE_R).translate([0, 0, BASE_R])], OpType.Add)
+    base = base - Manifold.extrude(cs.offset(-1.6, JoinType.Round, quality=32), 40).translate([0, 0, FLOOR])
+    # X battery bay: AA one way, AAA the other
+    wa, ca = bay_tube(AA_ANG, AA_D / 2 + 0.3, AA_L + CONTACT_GAP, FLOOR + AA_D / 2 + 0.5)
+    wb, cb = bay_tube(AAA_ANG, 5.6, 44.5 + CONTACT_GAP, FLOOR + 5.8)
+    base = base + wa + wb - ca - cb
+    base = base ^ Manifold.extrude(cs, 60)
+    # screw boss: the original screw comes up from underneath into the pod's boss
+    base = base + Manifold.cylinder(BOSS_Z, 3.0, quality=32).translate([SCREW[0], SCREW[1], 0])
+    base = base - Manifold.cylinder(20, 1.25, quality=24).translate([SCREW[0], SCREW[1], -1])
+    base = base - Manifold.cylinder(1.6, 2.7, quality=32).translate([SCREW[0], SCREW[1], -0.01])   # head recess
+    # receiver storage pocket
+    x0, x1, y0, y1, zt = USB_BOX
+    base = base + (F.box(x0, x1, y0, y1, 0, zt) - F.box(x0 + 1.2, x1 - 1.2, y0 + 1.2, y1 - 1.2, FLOOR, zt + 1))
+    # front slots for the pod's tongues
+    for tx, ty in FRONT_SLOTS:
+        base = base - F.box(tx - 1, tx + 2.4, ty - 3.4, ty + 3.4, 2.3, 4.6)
+    # board: 2 standoffs with locating pegs (front holes), 2 rear standoffs, 4 snap hooks
+    for hx, hy in HOLES:
+        x, y = P(hx, hy)
+        base = base + Manifold.cylinder(PCB_Z - FLOOR, 2.6, quality=32).translate([x, y, FLOOR])
+        base = base + Manifold.cylinder(PCB_T + 1.0, 0.95, quality=24).translate([x, y, PCB_Z])
+    for bx, by in ((-PCB_L / 2 + 3, 15.0), (-PCB_L / 2 + 3, -11.0)):
+        x, y = P(bx, by)
+        base = base + Manifold.cylinder(PCB_Z - FLOOR, 2.4, quality=32).translate([x, y, FLOOR])
+    for bx, by, sx in ((-PCB_L / 2, 12.0, -1), (-PCB_L / 2, -11.0, -1), (PCB_L / 2, 9.5, 1), (PCB_L / 2, -9.5, 1)):
+        x, y = P(bx, by)
+        xa0, xa1 = sorted((x + sx * 0.15, x + sx * 1.55))
+        base = base + F.box(xa0, xa1, y - 2.5, y + 2.5, FLOOR, PCB_TOP + 1.2)
+        xh0, xh1 = sorted((x - sx * 0.8, x + sx * 1.55))
+        base = base + F.box(xh0, xh1, y - 2.5, y + 2.5, PCB_TOP + 0.1, PCB_TOP + 1.2)
+    # sensor lens (moved over from the pink base): pocket walls + floor window
+    lx, ly = P(SEN_X, 0)
+    l, w = LENS["l"], LENS["w"]
+    pocket = F.box(lx - l / 2 - 1.2, lx + l / 2 + 1.2, ly - w / 2 - 1.2, ly + w / 2 + 1.2, FLOOR, FLOOR + 2.0) - \
+        F.box(lx - l / 2, lx + l / 2, ly - w / 2, ly + w / 2, 0, 20)
+    base = base + pocket
+    base = base - F.box(lx - LENS["win"][0] / 2, lx + LENS["win"][0] / 2, ly - LENS["win"][1] / 2,
+                        ly + LENS["win"][1] / 2, -1, FLOOR + 0.01)
+    # on/off switch: its slide pokes through the floor
+    kx, ky = P(K1[0], K1[1])
+    base = base - F.box(kx - K1[3] / 2 - 0.6, kx + K1[3] / 2 + 0.6, ky - K1[2] / 2 - 0.6, ky + K1[2] / 2 + 0.6, -1, 3)
+    # recesses for the original's PTFE feet (or stick-on ones): 10 mm, 0.4 deep
+    for fx, fy in FEET:
+        base = base - Manifold.cylinder(0.41, 5.2, quality=48).translate([fx, fy, -0.01])
+    return base
+
+
 def battery_in_bay(kind="AA"):
     bx, by = BAY
     if kind == "AA":
@@ -597,7 +686,9 @@ def main():
     pod, cavity = make_pod(S, C, peak, sheet_body(neck=False)[0])
     elec = electronics()
     elec["battery_AAA"] = battery_in_bay("AAA")
-    parts = dict(sheet=(sheet, CREAM), pod=(pod, CLAY))
+    base = make_base() - pod.minkowski_sum(Manifold.sphere(0.25, 8))   # trim anything the shell must pass
+    elec.pop("pink_base")
+    parts = dict(sheet=(sheet, CREAM), pod=(pod, CLAY), base=(base, CLAY))
 
     # ---- fit report: printed parts against the electronics, the pink base and each other
     print("fit check (overlap volume, mm^3):")
@@ -608,10 +699,11 @@ def main():
             if v > 0.5:
                 bad += 1
                 print(f"  {pn:6s} x {en:12s} {v:8.1f}")
-    v = (sheet ^ pod).volume()
-    if v > 0.5:
-        bad += 1
-        print(f"  sheet  x pod          {v:8.1f}")
+    for a_, b_ in (("sheet", "pod"), ("sheet", "base"), ("pod", "base")):
+        v = (parts[a_][0] ^ parts[b_][0]).volume()
+        if v > 0.5:
+            bad += 1
+            print(f"  {a_:6s} x {b_:12s} {v:8.1f}")
     print("  clean" if bad == 0 else f"  {bad} overlaps")
     wx, wy = P(WH_X, WH_Y)
     print(f"wheel shows {WHEEL_TOP - W.ztop_at(S, wx + 7.5, wy):.1f} mm above the sheet at the slot front,"
@@ -619,19 +711,16 @@ def main():
     for side in (1, -1):
         x, y = P(SW_X, side * SW_Y)
         print(f"post {'L' if side > 0 else 'R'}: {zmid(C, peak, x) + y * math.sin(math.radians(BANK)) - (PCB_TOP + SW_H + SW_GAP):.1f} mm long")
-    allm = Manifold.batch_boolean([sheet, pod, elec["pink_base"]], OpType.Add)
+    allm = Manifold.batch_boolean([sheet, pod, base], OpType.Add)
     ext = F.to_trimesh(allm).extents
     print(f"size: {ext[0]:.1f} x {ext[1]:.1f} x {ext[2]:.1f} mm")
 
     # ---- export: print parts, the reused electronics (for the 3D view), render scenes
-    for old in ("ergo_base.stl", "ergo_door.stl"):
-        if os.path.exists(os.path.join(STL, old)):
-            os.remove(os.path.join(STL, old))
     for pn, (pm, _) in parts.items():
         F.to_trimesh(pm).export(os.path.join(STL, f"ergo_{pn}.stl"))
     EL = os.path.join(HERE, "electronics")
     os.makedirs(EL, exist_ok=True)
-    groups = dict(pink_base=["pink_base"], board=["board"], wheel=["wheel"], battery=["battery"],
+    groups = dict(board=["board"], wheel=["wheel"], battery=["battery"],
                   parts_on_board=["switchL", "switchR", "switchM", "encoder", "sensor", "capacitor"])
     for g, names in groups.items():
         m = Manifold.batch_boolean([elec[n] for n in names], OpType.Add)
@@ -640,20 +729,20 @@ def main():
     scene_a, scene_x = [], []
     for pn, (pm, col) in parts.items():
         F.to_trimesh(pm).export(os.path.join(OUT, f"eg_{pn}.stl"))
-        F.to_trimesh(pm.translate([0, 0, dict(sheet=70, pod=42)[pn]])).export(os.path.join(OUT, f"egx_{pn}.stl"))
+        F.to_trimesh(pm.translate([0, 0, dict(sheet=70, pod=42, base=0)[pn]])).export(os.path.join(OUT, f"egx_{pn}.stl"))
         scene_a.append(dict(file=f"eg_{pn}.stl", color=col, part=pn))
         scene_x.append(dict(file=f"egx_{pn}.stl", color=col, part=pn))
     for g in groups:
         m = trimesh.load(os.path.join(EL, f"{g}.stl"))
         m.export(os.path.join(OUT, f"eg_e_{g}.stl"))
         scene_x.append(dict(file=f"eg_e_{g}.stl", color=ecol[g], part="wheel"))
-        if g in ("pink_base", "wheel"):
+        if g == "wheel":
             scene_a.append(dict(file=f"eg_e_{g}.stl", color=ecol[g], part="wheel"))
     meta_path = os.path.join(OUT, "scene.json")
     meta = json.load(open(meta_path)) if os.path.exists(meta_path) else {}
     meta["ergo"] = dict(name="ergo", title="Ergo", parts=scene_a)
     meta["ergo_x"] = dict(name="ergo_x", title="Ergo exploded", parts=scene_x)
-    meta["ergo_pod"] = dict(name="ergo_pod", title="Ergo pod", parts=[p for p in scene_a if p["part"] in ("pod", "pink_base")])
+    meta["ergo_pod"] = dict(name="ergo_pod", title="Ergo pod", parts=[p for p in scene_a if p["part"] in ("pod", "base")])
     json.dump(meta, open(meta_path, "w"), indent=1)
 
 
