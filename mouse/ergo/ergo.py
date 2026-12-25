@@ -70,7 +70,9 @@ WALL = 1.8                # pod wall
 SPINE_X = -24.0           # sheet's snap peg, at the palm peak
 FACE_X = -47.6            # where the curl's foot enters the pod's rear face
 SLEEVE = (3.4, 8.5)       # clay collar round the foot: radius at the face, length it fades over
-RINGS = []                # sheet sections, kept for the collar
+RINGS = []                # sheet sections
+# curl neck: width factor against how far down the curl's back (0 top, 1 at the clay)
+NECK = ([0.0, 0.2, 0.45, 0.65, 0.8, 0.92, 1.0], [1.0, 0.97, 0.86, 0.70, 0.56, 0.48, 0.46])
 HINGE_X = 4.0             # button flexure line
 HINGE_T = 1.0
 SW_GAP = 0.3
@@ -140,10 +142,14 @@ def section(hw, ht, crown, phi, Lr, Mc=44, Mcap=7):
     return np.array(out)
 
 
-def sheet_body():
+_neck = __import__('scipy.interpolate', fromlist=['PchipInterpolator']).PchipInterpolator(*NECK)
+
+
+def sheet_body(neck=True):
     C = W.catmull(CTRL, 18)
     n = len(C)
     peak = int(np.argmax(C[:, 1]))
+    low = peak + int(np.argmin(C[peak:, 1]))      # where the curl's back meets the tail
     ix = int(np.argmax(C[:peak + 1, 0]))
     xmax = C[ix, 0]
     Wd = 35.0
@@ -160,7 +166,11 @@ def sheet_body():
             f = (i - peak) / (n - 1 - peak)
             # the foot tapers, thinner and a little narrower, as it goes into the clay
             tf = smooth((f - 0.55) / 0.45)
-            hw = (Wd - 6.5 * f) * (1 - 0.27 * tf)
+            # seen from behind, the curl's back pinches in like a vase neck as it comes
+            # down, and meets the clay at about 60% of the pod's width (Atlas's sketch)
+            zc = C[i, 1] if i <= low else C[low, 1]
+            sd = min(max((C[peak, 1] - zc) / (C[peak, 1] - C[low, 1]), 0.0), 1.0)
+            hw = (Wd - 6.5 * f) * (float(_neck(sd)) if neck else 1.0)
             ht = 1.4 - 0.75 * tf
             bank = BANK * smooth(1 - f / 0.55)
             phi = math.radians(ROLL) * smooth(1 - f / 0.3) * smooth((x + 30) / 18)
@@ -302,7 +312,10 @@ def thumb_scoop(grow=0.0):
     return Manifold.sphere(1.0, 96).scale([24 + grow, 9 + grow, 10 + grow]).translate([12, 33.1 + 6.4, 21])
 
 
-def make_pod(S, C, peak):
+def make_pod(S, C, peak, Sfull=None):
+    """S: the sheet as built; the pod's own shape follows Sfull, the sheet without
+    the curl's neck pinch, so pinching the white never changes the orange."""
+    S_real, S = S, (Sfull if Sfull is not None else S)
     solid = S ^ F.box(-27, 90, -80, 80, -5, 90)
     stack = Manifold.batch_boolean([solid.translate([0, 0, dz]) for dz in np.arange(-0.4, 60, 1.2)], OpType.Add)
     # under the buttons the rim drops 1.4 mm: click travel, and a reveal line that says "button"
@@ -329,8 +342,7 @@ def make_pod(S, C, peak):
         pod = pod + F.box(tx + 0.6, tx + 1.4, ty - 3, ty + 3, 3.0, 4.2)
     # hole for the sheet's snap peg, key pin on the tail
     pod = pod - Manifold.cylinder(60, 3.05, quality=48).translate([SPINE_X, 0, 0])
-    pod = pod + (blend(pod, S) - cavity)
-    pod = pod - curl_nest(S)
+    pod = pod - curl_nest(S_real)
     return pod, cavity
 
 
@@ -466,7 +478,7 @@ def main():
     os.makedirs(STL, exist_ok=True)
     S, C, peak = sheet_body()
     sheet = make_sheet(S, C, peak)
-    pod, cavity = make_pod(S, C, peak)
+    pod, cavity = make_pod(S, C, peak, sheet_body(neck=False)[0])
     elec = electronics()
     elec["battery_AAA"] = battery_in_bay("AAA")
     parts = dict(sheet=(sheet, CREAM), pod=(pod, CLAY))
