@@ -343,7 +343,11 @@ def make_pod(S, C, peak, Sfull=None):
     roofc = Manifold.extrude(sil.offset(-0.8 - WALL, JoinType.Round, quality=48), 80).translate([0, 0, -5]) + low
     outer = (pod_form() ^ scoop_prism(C, peak) ^ roof) - stack - thumb_scoop()
     outer = outer - (gills() - pod_form(GILLS['depth']))          # grooves only: the wall stays closed
+    outer = outer - back_neck_cut()
+    # left rear (thumb side, seen from behind): round the crease where the side meets the back
+    outer = soften_back(outer, r=4.0, vox=0.25, box=(-52.0, -14.0, 8.0, 40.0, TAIL_Z + 0.6, 34.0), lift=0.8)
     cavity = (pod_form(WALL) ^ scoop_prism(C, peak, -WALL, WALL) ^ roofc) - stack.translate([0, 0, -WALL]) - thumb_scoop(WALL)
+    cavity = cavity - back_neck_cut(WALL)
     pod = outer - cavity - F.box(-80, 80, -80, 80, -5, POD_Z0)
     # open roof over the board (the sheet's buttons close it from above)
     sec = cavity.slice(12.0)
@@ -355,11 +359,39 @@ def make_pod(S, C, peak, Sfull=None):
     # front tongues: hook into the two slots the old top used
     for tx, ty in FRONT_SLOTS:
         pod = pod + F.box(tx - 0.6, tx + 0.6, ty - 3, ty + 3, POD_Z0 + 0.5, BASE_H + 3)
+        pod = pod + (F.box(tx - 0.6, 62, ty - 3, ty + 3, BASE_H + 0.6, BASE_H + 3) ^ outer)   # bridge to the wall
         pod = pod + F.box(tx + 0.6, tx + 1.4, ty - 3, ty + 3, 3.0, 4.2)
     # hole for the sheet's snap peg, key pin on the tail
     pod = pod - Manifold.cylinder(60, 3.05, quality=48).translate([SPINE_X, 0, 0])
     pod = pod - curl_nest(S_real)
     return pod, cavity
+
+
+# the pod's back seen from behind: half-width against height, from Atlas's pen strokes
+# on the 3D model (2026-12-25), made symmetric. Full at the very back, fading out forward.
+BACK_NECK = ([11.0, 12.5, 15.0, 19.0, 22.0, 24.5, 27.0, 29.5, 32.0, 36.0, 60.0],
+             [21.5, 19.5, 17.0, 15.6, 15.8, 18.0, 21.0, 25.0, 28.5, 31.0, 36.0])   # a hair wider low down: AAA tube
+BACK_FADE = (-48.5, -42.5)     # x where the neck is full, x where it has faded away
+
+
+def back_neck_cut(inset=0.0):
+    """Two side cutters that pinch the pod's back into a neck under the white's."""
+    zs, ws = BACK_NECK
+    def wlim(x, z):
+        if z < TAIL_Z + 0.1:
+            return 80.0
+        w = float(np.interp(z, zs, ws))
+        # full behind the battery tube ends; above them (z > 21) it may reach further forward
+        hi = smooth((z - 17.0) / 12.0)
+        x0 = BACK_FADE[0] + 5.0 * hi
+        x1 = BACK_FADE[1] + 6.0 * hi
+        f = smooth((x - x0) / (x1 - x0))
+        w = w + (45.0 - w) * f
+        w = w + (60.0 - w) * smooth((TAIL_Z + 2.6 - z) / 2.2)      # ease out at the shelf: no notch
+        return w - inset
+    box = F.box(-72, -28, 0, 1, TAIL_Z + 0.1, 70).refine(110)
+    m = box.warp(lambda v: [v[0], wlim(v[0], v[2]) if v[1] < 0.5 else 80.0, v[2]])
+    return m + m.mirror([0, 1, 0])
 
 
 GILLS = dict(n=5, x0=22.0, pitch=8.0, z0=4.6, z1=15.5, lean=7.0, bow=2.6, w=1.7, depth=0.9)
@@ -389,14 +421,14 @@ def gills():
     return Manifold.batch_boolean(cuts, OpType.Add)
 
 
-def soften_back(m, r=3.0, vox=0.3):
+def soften_back(m, r=3.0, vox=0.3, box=(-62.0, -20.0, -40.0, 40.0, 12.5, 40.0), lift=0.25):
     """Round every convex edge of the pod's back (morphological opening of radius r,
     on a distance field), so the corners left showing beside the curl's neck flow
     instead of standing as crisp pillars. Only material is removed; where nothing
     changes the exact surface is kept."""
     from scipy import ndimage
     from skimage import measure
-    x0, x1, y0, y1, z0, z1 = -62.0, -20.0, -40.0, 40.0, 12.5, 40.0
+    x0, x1, y0, y1, z0, z1 = box
     xs, ys, zs = (np.arange(a, b + vox, vox) for a, b in ((x0, x1), (y0, y1), (z0, z1)))
     v = _raster(m, xs, ys, zs)
     # extend the solid below the box so the floor of the box is not seen as an edge
@@ -404,7 +436,7 @@ def soften_back(m, r=3.0, vox=0.3):
     er = ndimage.distance_transform_edt(v) * vox > r
     op = ndimage.distance_transform_edt(~er) * vox             # distance to the eroded core
     op = op[12:]
-    rem = ndimage.gaussian_filter(op - r - 0.25, 1.2)          # > 0: outside the opened solid
+    rem = ndimage.gaussian_filter(op - r - lift, 2.4)          # > 0: outside the opened solid
     rem[:, [0, -1], :] = rem[:, :, [0, -1]] = -1.0
     rem[[0, -1]] = -1.0
     if rem.max() <= 0:
@@ -415,7 +447,7 @@ def soften_back(m, r=3.0, vox=0.3):
     if cut.volume() < 0:
         cut = W.mesh_manifold(vv, f)
     # stay off the front and the box walls
-    cut = cut ^ F.box(x0 + 0.6, -24.0, y0 + 0.6, y1 - 0.6, z0, z1 - 0.6)
+    cut = cut ^ F.box(x0 + 0.6, x1 - 0.6, y0 + 0.6, y1 - 0.6, z0, z1 - 0.6)
     return m - cut
 
 
