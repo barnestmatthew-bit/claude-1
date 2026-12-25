@@ -74,8 +74,10 @@ RINGS = []                # sheet sections
 # curl neck: width factor against how far down the curl's back (0 top, 1 at the clay)
 NECK = ([0.0, 0.2, 0.45, 0.65, 0.8, 0.92, 1.0], [1.0, 0.97, 0.86, 0.70, 0.56, 0.48, 0.46])
 HINGE_X = 4.0             # button flexure line
-HINGE_T = 1.0
-SW_GAP = 0.3
+HINGE_T = 0.6             # flexure skin: 3 layers at 0.2 mm, 5 mm long, so a click is light (PLA, ~0.1% strain)
+HINGE_W = 5.0
+FOOT_PIN = (-51.5, 1.35)   # locating pin on the pod's tail through the curl foot: x, radius
+SW_GAP = 0.2             # post to switch: little free play before the click
 SEAM = 0.6
 BANK = 10.0
 ROLL = 0.0                # thumb-edge roll (deg); 0 = clean edge, the pod waist is the thumb groove
@@ -96,8 +98,8 @@ def P(x, y):  # board coords -> mouse coords
 #  SHEET
 # =====================================================================
 CTRL = [(61.5, 15.8), (47.0, 19.1), (30.0, 22.4), (12.0, 27.0), (-6.0, 32.2), (-24.0, 34.2),
-        (-41.0, 32.6), (-53.5, 26.0), (-59.5, 18.0), (-57.5, TAIL_Z + 2.2), (-52.5, TAIL_Z + 1.4),
-        (-49.5, TAIL_Z + 1.4), (-46.3, TAIL_Z + 1.5)]
+        (-41.0, 32.6), (-53.5, 26.0), (-59.5, 18.0), (-57.5, TAIL_Z + 2.6), (-52.5, TAIL_Z + 2.0),
+        (-49.5, TAIL_Z + 2.0), (-46.3, TAIL_Z + 2.1)]   # foot rides 0.6 above the shelf
 
 
 def smooth(t):
@@ -225,18 +227,24 @@ def make_sheet(S, C, peak):
     # snap peg: clicks through a hole in the pod's roof (split, with a barb)
     zt = zmid(C, peak, SPINE_X) - 1.4
     zr = zt - 0.4 - WALL                     # underside of the pod roof
-    peg = Manifold.cylinder(zt - zr + 2.4, 2.9, quality=48).translate([SPINE_X, 0, zr - 2.4])
-    barb = Manifold.cylinder(1.4, 3.5, 2.9, quality=48).translate([SPINE_X, 0, zr - 2.4])
-    peg = (peg + barb) - F.box(SPINE_X - 4, SPINE_X + 4, -0.6, 0.6, zr - 3, zr + 2.0)
+    # solid press-fit peg (a split snap would bend across its print layers and break):
+    # four crush ribs 0.1 mm into the hole, a lead-in chamfer, a drop of glue if loose
+    zb = zr - 3.0
+    peg = Manifold.cylinder(zt - zb, 2.9, quality=48).translate([SPINE_X, 0, zb + 0.0])
+    peg = peg ^ Manifold.cylinder(zt - zb, 2.0, 2.0 + (zt - zb), quality=48).translate([SPINE_X, 0, zb])  # 45 deg lead-in
+    for a in range(4):
+        rib = F.box(-0.4, 0.4, 2.6, 3.15, zb + 0.9, zr + WALL).rotate([0, 0, 45 + 90 * a])
+        peg = peg + (rib.translate([SPINE_X, 0, 0]) ^ Manifold.cylinder(zt - zb, 2.0, 2.0 + (zt - zb), quality=48).translate([SPINE_X, 0, zb]))
     s = s + peg
-    # key-pin hole in the curl foot
+    # hole in the curl foot for the pod's locating pin
+    s = s - Manifold.cylinder(6.55, FOOT_PIN[1] + 0.3, quality=32).translate([FOOT_PIN[0], 0, TAIL_Z - 5])   # blind: 0.4 mm skin stays on top
     # centre split between the buttons, relief hole, wheel slot
     cut = F.box(HINGE_X, 80, -SEAM / 2, SEAM / 2, 12, 60) + \
         Manifold.cylinder(48, 0.9, quality=24).translate([HINGE_X, 0, 12])
-    cut = cut + F.stadium(wx, 21.5, WH_W + 1.6, 12, 60).translate([0, wy, 0])
+    cut = cut + F.stadium(wx, 23.5, WH_W + 2.6, 12, 60).translate([0, wy, 0])   # 1 mm round the original wheel
     s = s - cut
     # flexure: thin the sheet from below along the hinge line
-    groove = (S ^ S.translate([0, 0, -HINGE_T])) ^ F.box(HINGE_X - 1.2, HINGE_X + 1.2, -40, 40, 12, 60)
+    groove = (S ^ S.translate([0, 0, -HINGE_T])) ^ F.box(HINGE_X - HINGE_W / 2, HINGE_X + HINGE_W / 2, -40, 40, 12, 60)
     s = s - groove
     return s
 
@@ -346,23 +354,26 @@ def make_pod(S, C, peak, Sfull=None):
     outer = outer - back_neck_cut()
     # left rear (thumb side, seen from behind): round the crease where the side meets the back
     outer = soften_back(outer, r=4.0, vox=0.25, box=(-52.0, -14.0, 8.0, 40.0, TAIL_Z + 0.6, 34.0), lift=0.8)
-    cavity = (pod_form(WALL) ^ scoop_prism(C, peak, -WALL, WALL) ^ roofc) - stack.translate([0, 0, -WALL]) - thumb_scoop(WALL)
+    cavity = (pod_form(WALL) ^ scoop_prism(C, peak, -WALL, WALL) ^ roofc) - stack.translate([0, 0, -WALL]) - thumb_scoop(WALL + 0.9)   # (ellipsoid grown along its axes: a bit extra keeps the wall full)
     cavity = cavity - back_neck_cut(WALL)
     pod = outer - cavity - F.box(-80, 80, -80, 80, -5, POD_Z0)
     # open roof over the board (the sheet's buttons close it from above)
     sec = cavity.slice(12.0)
-    window = Manifold.extrude(sec, 60).translate([0, 0, 10.0]) ^ F.box(HINGE_X - 1.0, 90, -80, 80, 0, 90)
+    # (kept inside the cavity's own walls, so the waisted walls keep their full thickness)
+    window = (Manifold.extrude(sec, 60).translate([0, 0, 10.0]) ^ F.box(HINGE_X - 1.0, 90, -80, 80, 0, 90) ^ pod_form(WALL) ^ roofc) - thumb_scoop(WALL + 0.9)
     pod = pod - window
     # screw boss: the original screw comes up through the base into it
     boss = Manifold.cylinder(60, 3.2, quality=48).translate([SCREW[0], SCREW[1], BOSS_Z + 0.1]) ^ outer
     pod = pod + boss - Manifold.cylinder(60, 1.0, quality=24).translate([SCREW[0], SCREW[1], 0])
     # front tongues: hook into the two slots the old top used
     for tx, ty in FRONT_SLOTS:
-        pod = pod + F.box(tx - 0.6, tx + 0.6, ty - 3, ty + 3, POD_Z0 + 0.5, BASE_H + 3)
+        pod = pod + F.box(tx - 0.6, tx + 0.6, ty - 3, ty + 3, POD_Z0, BASE_H + 3)          # from the bed: prints without support
         pod = pod + (F.box(tx - 0.6, 62, ty - 3, ty + 3, BASE_H + 0.6, BASE_H + 3) ^ outer)   # bridge to the wall
-        pod = pod + F.box(tx + 0.6, tx + 1.4, ty - 3, ty + 3, 3.0, 4.2)
+        pod = pod + F.box(tx + 0.6, tx + 1.4, ty - 3, ty + 3, POD_Z0, 4.2)
     # hole for the sheet's snap peg, key pin on the tail
     pod = pod - Manifold.cylinder(60, 3.05, quality=48).translate([SPINE_X, 0, 0])
+    # locating pin up through the curl's foot (stops the sheet turning about its peg)
+    pod = pod + Manifold.cylinder(2.0, FOOT_PIN[1], quality=32).translate([FOOT_PIN[0], 0, TAIL_Z - 0.6])   # stops 0.15 under the hole's top: hidden
     pod = pod - curl_nest(S_real)
     return pod, cavity
 
