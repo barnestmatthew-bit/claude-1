@@ -5,6 +5,8 @@ the same PLA before the real parts.
               down onto its two pegs and click under the four hooks; the clear
               sensor lens drops into its pocket; the on/off switch's slider shows
               through its slot.
+  fit_lens  - a plain 12 x 15 x 5 mm stand-in for the clear lens, to check the board
+              height without the real lens.
   fit_slots - the two battery-contact slot sizes: the AA plates go in the wider one,
               the AAA plates in the narrower one.
   fit_peg, fit_hole - the white part's press-fit peg and the orange roof's hole.
@@ -58,7 +60,8 @@ peg = peg.mirror([0, 0, 1])
 b = peg.bounding_box(); peg = peg.translate([-E.SPINE_X, 0, -b[2]])
 hole = F.box(-8, 8, -8, 8, 0, E.WALL) - Manifold.cylinder(10, 3.05, quality=48).translate([0, 0, -1])
 
-PIECES = dict(fit_board=board, fit_slots=slots, fit_peg=peg, fit_hole=hole)
+lens = E.lens_model()                                     # 5 mm stand-in for the clear lens
+PIECES = dict(fit_board=board, fit_lens=lens, fit_slots=slots, fit_peg=peg, fit_hole=hole)
 
 if __name__ == "__main__":
     for n, m in PIECES.items():

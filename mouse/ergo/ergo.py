@@ -666,6 +666,15 @@ def make_base():
     return base
 
 
+def lens_model():
+    """Simplified clear sensor lens: a 12 x 15 x 5 mm block on the floor in its pocket,
+    with a through hole on the optical axis (under the sensor)."""
+    lx, ly = P(SEN_X, SEN_Y)
+    cy = ly + LENS["dy"]
+    m = F.box(lx - LENS["l"] / 2, lx + LENS["l"] / 2, cy - LENS["w"] / 2, cy + LENS["w"] / 2, FLOOR, FLOOR + LENS["h"])
+    return m - Manifold.cylinder(20, 1.5, quality=32).translate([lx, ly, 0])
+
+
 def battery_in_bay(kind="AA"):
     bx, by = BAY
     if kind == "AA":
@@ -703,6 +712,7 @@ def electronics():
     x, y = P(PADS[0] + 1, PADS[1] + 7.5)
     e["capacitor"] = Manifold.cylinder(5.6, 2.5, quality=32).translate([x, y, PCB_TOP])
     e["battery"] = battery_in_bay("AA")
+    e["lens"] = lens_model()
     e["pink_base"] = make_pink_base()
     return e
 
@@ -749,12 +759,12 @@ def main():
         F.to_trimesh(pm).export(os.path.join(STL, f"ergo_{pn}.stl"))
     EL = os.path.join(HERE, "electronics")
     os.makedirs(EL, exist_ok=True)
-    groups = dict(board=["board"], wheel=["wheel"], battery=["battery"],
+    groups = dict(board=["board"], wheel=["wheel"], battery=["battery"], lens=["lens"],
                   parts_on_board=["switchL", "switchR", "switchM", "encoder", "sensor", "capacitor"])
     for g, names in groups.items():
         m = Manifold.batch_boolean([elec[n] for n in names], OpType.Add)
         F.to_trimesh(m).export(os.path.join(EL, f"{g}.stl"))
-    ecol = dict(pink_base="#E9A3A8", board="#C9A46A", wheel="#F0A6B0", battery="#C98A2B", parts_on_board="#2B2B2B")
+    ecol = dict(lens="#DDEEF2", pink_base="#E9A3A8", board="#C9A46A", wheel="#F0A6B0", battery="#C98A2B", parts_on_board="#2B2B2B")
     scene_a, scene_x = [], []
     for pn, (pm, col) in parts.items():
         F.to_trimesh(pm).export(os.path.join(OUT, f"eg_{pn}.stl"))

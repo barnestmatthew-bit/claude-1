@@ -49,7 +49,7 @@ def plate(out, items):
 if __name__ == "__main__":
     os.makedirs(os.path.join(HERE, "print"), exist_ok=True)
     # the sizing test: every piece in one STL, laid out flat
-    a = plate("ergo_fit_test.3mf", dict(fit_board=(110, 128), fit_slots=(165, 150), fit_peg=(158, 112), fit_hole=(178, 112)))
+    a = plate("ergo_fit_test.3mf", dict(fit_board=(110, 128), fit_lens=(165, 128), fit_slots=(165, 152), fit_peg=(158, 108), fit_hole=(178, 108)))
     a.export(os.path.join(HERE, "print", "ergo_fit_all.stl"))
     b = plate("ergo_shell.3mf", dict(ergo_pod=(128, 70), ergo_sheet=(128, 172)))
     c = plate("ergo_base.3mf", dict(ergo_base=(128, 128)))
