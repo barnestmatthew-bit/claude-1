@@ -40,6 +40,16 @@ pocket and the switch slot.
 Report anything tight or loose ("about 1 mm too narrow" is plenty). Each fix is a
 single number.
 
+## One plate, one colour: `ergo_mouse_all.stl` (about 5¾ hours, about 100 g)
+
+All three parts (white top, middle shell, base) in one STL, already laid out and
+oriented for printing. Drag it in; if Bambu Studio asks whether to load it as one
+object with several parts, say no so each part becomes its own object. Don't rotate
+them. Turn on supports in Bambu Studio: **tree (auto)**, threshold angle 30 deg,
+"on build plate only" off. Plate: Textured PEI or Smooth PEI with glue.
+
+(The separate plates below are the same parts split up, if you'd rather print in turns.)
+
 ## 2. The base: `ergo_base.3mf` (about 47 minutes, about 21 g)
 
 Supports off: it prints flat on its bottom.

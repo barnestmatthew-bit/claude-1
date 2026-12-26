@@ -53,3 +53,7 @@ if __name__ == "__main__":
     a.export(os.path.join(HERE, "print", "ergo_fit_all.stl"))
     b = plate("ergo_shell.3mf", dict(ergo_pod=(128, 70), ergo_sheet=(128, 172)))
     c = plate("ergo_base.3mf", dict(ergo_base=(128, 128)))
+    # the whole mouse on one plate, one colour: all three parts in one STL
+    d = plate("ergo_mouse_all.3mf", dict(ergo_sheet=(128, 210), ergo_pod=(128, 128), ergo_base=(128, 44)))
+    d.export(os.path.join(HERE, "print", "ergo_mouse_all.stl"))
+    os.remove(os.path.join(HERE, "print", "ergo_mouse_all.3mf"))
