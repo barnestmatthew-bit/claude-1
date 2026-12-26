@@ -14,9 +14,9 @@ orange **pod**, and the white **sheet** (top with both buttons). The original pi
 base's side walls are about 21 mm tall in the middle, too tall for this shell, so
 the new base has low 9 mm walls with the same footprint and the same X battery bay.
 
-## 1. Sizing test first: `ergo_fit_all.stl` (one file, about 20 minutes, supports off)
+## 1. Sizing test first: `ergo_fit_all.stl` (one file, about 14 minutes, supports off)
 
-Drag it into Bambu Studio; it holds every test piece, already laid out.
+Drag it into Bambu Studio; it holds the board frame and the two contact-slot blocks, already laid out. Use your own lens (the 5 mm stand-in, peg and square are no longer in it).
 
 **The board frame:** the board's two front pegs, four springy side clips, the lens
 pocket and the switch slot.
@@ -36,9 +36,6 @@ pocket and the switch slot.
   the other. Slide an AA contact plate into the wider one and an AAA plate into the
   narrower one, with the contact facing the lip side (that is where the battery sits).
   Each should go in without forcing, stay put, and leave the contact uncovered.
-- `fit_peg` and `fit_hole`: push the disc's post into the square's round hole with
-  your thumb. It should go in firmly and stay. (They stand in for how the white top
-  pins into the orange part; they don't go with the board frame.)
 
 Report anything tight or loose ("about 1 mm too narrow" is plenty). Each fix is a
 single number.
