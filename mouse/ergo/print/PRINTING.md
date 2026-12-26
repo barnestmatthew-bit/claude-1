@@ -32,9 +32,10 @@ pocket and the switch slot.
 
 **The small pieces:**
 
-- `fit_slots`: two blocks, each with a thin slot. Slide an AA contact plate into the
-  wider one and an AAA plate into the narrower one. Each should go in without
-  forcing and not flop about.
+- `fit_slots`: two blocks, each with a thin slot: a full wall on one side, a low lip on
+  the other. Slide an AA contact plate into the wider one and an AAA plate into the
+  narrower one, with the contact facing the lip side (that is where the battery sits).
+  Each should go in without forcing, stay put, and leave the contact uncovered.
 - `fit_peg` and `fit_hole`: push the disc's post into the square's round hole with
   your thumb. It should go in firmly and stay. (They stand in for how the white top
   pins into the orange part; they don't go with the board frame.)

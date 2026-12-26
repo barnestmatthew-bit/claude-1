@@ -42,7 +42,7 @@ SWM_Y = -8.95                                           # middle switch under th
 ENC_Y = 9.35                                            # wheel encoder (pins in the photo)
 WH_X, WH_Y, WH_D, WH_W, WH_C = 7.6, 0.2, 20.0, 7.0, 8.9  # wheel: centre, dia, width, axle above board top (10.5 above its underside)
 SLOT = (0.75, 14.75, 13.1)                              # board window under the wheel: x from, x to, width
-SEN_X, SEN_Y = -7.75, 0.25                              # sensor: 10 mm from the back edge, 21 mm from the switch side
+SEN_X, SEN_Y = -7.75, 0.75   # +0.5 away from the switch side (sizing test 3: lens sat 0.5 mm off the sensor)                              # sensor: 10 mm from the back edge, 21 mm from the switch side
 K1 = (-7.25, -14.65, 2.0, 4.0)                          # on/off slider under the board: x, y, size y, travel x (1.5 mm slider)
 PADS = (-15.85, -17.05)                                 # battery wire pads, rear right corner (photo)
 HOLES = [(14.65, 13.0), (14.65, -13.0)]                 # board locating holes, 3.1 mm behind the front edge
@@ -575,10 +575,17 @@ CONTACT_GAP = dict(AA=3.5, AAA=2.5)
 FEET = [(44, 12), (44, -12), (-40, 14), (-40, -14), (0, 0)]
 
 
+LIP_T, LIP_H = 0.8, 1.2   # inner lip on the battery side of each contact slot: thickness, height above the slot floor
+
+
 def bay_tube(ang, r_in, length, zc, slot_w, slot_z0):
     """One open-top battery cradle. length: between the two contact plates. Each end has
-    a 0.8 mm slot (slot_w wide, from slot_z0 up) that a contact plate slides down into."""
+    a 0.8 mm slot (slot_w wide, from slot_z0 up) that a contact plate slides down into.
+    Behind the plate (away from the battery) the end wall is full height; on the battery
+    side only a low 0.8 mm lip holds the plate's bottom edge, so the contact is clear
+    (sizing test 3: a full inner wall blocked the terminal)."""
     bx, by = BAY
+    length = length + 2 * LIP_T                      # room for the two lips
     L = length + 2 * (0.8 + 1.4)                     # plate slots + end walls
     outer = tube(bx, by, ang, L, r_in + 1.4, zc)
     cut = tube(bx, by, ang, length, r_in, zc)
@@ -588,14 +595,24 @@ def bay_tube(ang, r_in, length, zc, slot_w, slot_z0):
         cut = cut + F.box(-0.4, 0.4, -slot_w / 2, slot_w / 2, slot_z0, 60).rotate([0, 0, ang]).translate([cx, cy, 0])
     # open top: cut above the centreline + 1 mm so the battery clicks in from above
     cut = cut + (tube(bx, by, ang, length + 1.6, r_in + 2.0, zc) ^ F.box(-90, 90, -90, 90, zc + 1.0, 60))
+    # battery-side wall of each slot: everything above a low lip goes; the lip itself stays
+    for sgn in (-1, 1):
+        lo, hi = sorted((sgn * (length / 2 - LIP_T), sgn * length / 2))
+        win = F.box(lo, hi, -slot_w / 2 - 0.6, slot_w / 2 + 0.6, slot_z0 + LIP_H, 60)
+        lip = F.box(lo, hi, -slot_w / 2 - 0.03, slot_w / 2 + 0.03, -10, slot_z0 + LIP_H)   # 0.03: no edge-on-edge touch
+        cut = cut + win.rotate([0, 0, ang]).translate([bx, by, 0])
+        cut = cut - lip.rotate([0, 0, ang]).translate([bx, by, 0])
     return outer, cut
+
+
+CLIP_IN = 0.425  # each clip in 0.425 mm, 0.85 mm closer together in total (sizing test 3)
 
 
 def snap_hook(x, y, n):
     """Springy board clip on a side edge at (x, y): n = +1 for the left edge, -1 for the right.
     A 1 mm arm 0.3 mm off the edge, a 45 deg ramp that the board pushes past, a 0.6 mm lip,
     and two separate ledges beside it that carry the board."""
-    face = y + n * 0.0                                # arm's inner face: at the board edge (0.3 gap was too loose)
+    face = y - n * CLIP_IN                            # arm's inner face, pulled in past the nominal board edge (sizing test 3)
     zb = PCB_TOP + 0.1
     arm = F.box(x - 2.5, x + 2.5, *sorted((face, face + n * 1.3)), FLOOR, zb + 1.2)   # 1.3 x 5 mm: sturdier
     # wedge: 0.9 mm lip at the bottom, sloping up 45 deg-ish to the arm at the top

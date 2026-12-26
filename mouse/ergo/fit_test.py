@@ -7,7 +7,7 @@ the same PLA before the real parts.
               through its slot.
   fit_lens  - a plain 12 x 15 x 5 mm stand-in for the clear lens, to check the board
               height without the real lens.
-  fit_slots - the two battery-contact slot sizes: the AA plates go in the wider one,
+  fit_slots - the two battery-contact slot sizes: the AA plates go in the wider one (the low lip faces the battery),
               the AAA plates in the narrower one.
   fit_peg, fit_hole - the white part's press-fit peg and the orange roof's hole.
 
@@ -51,6 +51,7 @@ board = board - F.box(kx - E.K1[3] / 2 - 0.6, kx + E.K1[3] / 2 + 0.6, ky - E.K1[
 slots = Manifold()
 for i, w in enumerate((12.2, 11.6)):
     blk = F.box(-w / 2 - 1.2, w / 2 + 1.2, -1.4, 1.4, 0, 4.5) - F.box(-w / 2, w / 2, -0.4, 0.4, 1.0, 10)
+    blk = blk - F.box(-w / 2 - 2, w / 2 + 2, -2, -0.4, 1.0 + E.LIP_H, 10)   # battery side: low lip only (outer wall stays full height)
     slots = slots + blk.translate([0, i * 6.0, 0])
 
 zt, zr = E.peg_levels(S)
