@@ -46,7 +46,7 @@ These are all taken from your photos, using the AA battery (50.5 mm) as the scal
 | board | 41 × 33 mm, front edge 14 mm behind the base's nose | good |
 | wheel | Ø 20 mm, axle 9.3 mm above the board | good |
 | original base walls | 9 mm at the ends, about 21 mm mid-length (side photo) | good (±1.5 mm) |
-| sensor lens | 13 × 11 × 5 mm | **estimate**: the sizing test checks it |
-| board height above desk | 7.4 mm | **estimate** |
+| sensor lens | 12 × 15 × 5 mm (measured) | good |
+| board height above desk | 6.8 mm: floor 1.8 + lens 5 (sensor flush with the board) | good (sizing test) |
 
 The sizing test checks the board, lens and switch slot before the real parts.

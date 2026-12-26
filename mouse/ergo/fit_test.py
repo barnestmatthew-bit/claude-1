@@ -37,13 +37,13 @@ cy = ly + E.LENS["dy"]
 kx, ky = E.P(E.K1[0], E.K1[1])
 frame = frame + F.box(lx - E.LENS["l"] / 2 - 1.4, lx + E.LENS["l"] / 2 + 1.4, cy - E.LENS["w"] / 2 - 1.4,
                       cy + E.LENS["w"] / 2 + 1.4, 0, 1.2)                       # floor under the lens
-frame = frame + F.box(kx - 3.4, kx + 3.4, ky - 2.6, ky + 2.6, 0, 1.2)             # floor round the switch slot
+frame = frame + F.box(kx - 4.0, kx + 4.0, ky - 3.2, ky + 3.2, 0, 1.2)             # floor round the switch collar
 frame = frame.translate([0, 0, E.FLOOR - 1.2])
 board = (board ^ F.box(-90, 90, -90, 90, E.FLOOR, 30)) + frame
 board = max(board.decompose(), key=lambda p: p.volume())   # (drop wall slivers at the corners)
 wy = ly + E.LENS["dy"] / 2
 board = board - F.box(lx - E.LENS["win"][0] / 2, lx + E.LENS["win"][0] / 2, wy - E.LENS["win"][1] / 2, wy + E.LENS["win"][1] / 2, -1, 5)
-board = board - F.box(kx - E.K1[3] / 2 - 0.6, kx + E.K1[3] / 2 + 0.6, ky - E.K1[2] / 2 - 0.6, ky + E.K1[2] / 2 + 0.6, -1, 5)
+board = board - F.box(kx - E.K1[3] / 2 - 0.6, kx + E.K1[3] / 2 + 0.6, ky - E.K1[2] / 2 - 0.6, ky + E.K1[2] / 2 + 0.6, -1, 20)
 
 # contact slots: one block per slot width, as in the cradle ends (AA 12.2, AAA 11.6, 0.8 mm)
 slots = Manifold()

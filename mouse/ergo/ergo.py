@@ -50,7 +50,7 @@ HOLES = [(14.65, 13.0), (14.65, -13.0)]                 # board locating holes, 
 # centre 6 mm from its right (switch-side) end: the lens body runs 1.5 mm toward the LED.
 LENS = dict(l=12.0, w=15.0, h=5.0, dy=-1.5, win=(6.0, 9.0))   # casing 5 mm tall (Atlas): sits on the floor, the sensor rests on it
 FLOOR = 1.8
-PCB_Z = FLOOR + LENS["h"] + PCB_UNDER                  # board underside above the desk: floor + lens + sensor = 9.2
+PCB_Z = FLOOR + LENS["h"]                              # board underside: floor + lens = 6.8 (the sensor is flush with the board underside; sizing test 2)
 AA_L, AA_D = 50.5, 14.5
 
 # The pink base (measured from the two base photos, AA = scale)
@@ -106,7 +106,7 @@ CTRL = [(61.5, 15.8), (47.0, 19.1), (30.0, 22.4), (12.0, 27.0), (-6.0, 32.2), (-
         (-49.5, TAIL_Z + 2.0), (-46.3, TAIL_Z + 2.1)]
 # the board sits 1.8 mm higher than first guessed and the switches are 8 mm tall (Atlas):
 # lift the sheet 2 mm over the buttons and palm, easing to nothing at the curl's foot
-SHEET_LIFT = 2.0
+SHEET_LIFT = 0.0          # not needed once the board came down 2.4 mm (sizing test 2)
 CTRL = [(x, z + SHEET_LIFT * min(max((x + 53.5) / 29.5, 0.0), 1.0)) for x, z in CTRL]   # foot rides 0.6 above the shelf
 
 
@@ -247,7 +247,7 @@ def make_sheet(S, C, peak):
     peg = Manifold.cylinder(zt - zb, 2.9, quality=48).translate([SPINE_X, 0, zb + 0.0])
     peg = peg ^ Manifold.cylinder(zt - zb, 2.0, 2.0 + (zt - zb), quality=48).translate([SPINE_X, 0, zb])  # 45 deg lead-in
     for a in range(4):
-        rib = F.box(-0.4, 0.4, 2.6, 3.15, zb + 0.9, zr + WALL).rotate([0, 0, 45 + 90 * a])
+        rib = F.box(-0.4, 0.4, 2.6, 3.08, zb + 0.9, zr + WALL).rotate([0, 0, 45 + 90 * a])   # 0.03 crush (0.1 was too hard)
         peg = peg + (rib.translate([SPINE_X, 0, 0]) ^ Manifold.cylinder(zt - zb, 2.0, 2.0 + (zt - zb), quality=48).translate([SPINE_X, 0, zb]))
     s = s + peg
     # hole in the curl foot for the pod's locating pin
@@ -595,15 +595,15 @@ def snap_hook(x, y, n):
     """Springy board clip on a side edge at (x, y): n = +1 for the left edge, -1 for the right.
     A 1 mm arm 0.3 mm off the edge, a 45 deg ramp that the board pushes past, a 0.6 mm lip,
     and two separate ledges beside it that carry the board."""
-    face = y + n * 0.3                                # arm's inner face
+    face = y + n * 0.0                                # arm's inner face: at the board edge (0.3 gap was too loose)
     zb = PCB_TOP + 0.1
-    arm = F.box(x - 2.0, x + 2.0, *sorted((face, face + n * 1.0)), FLOOR, zb + 1.2)
+    arm = F.box(x - 2.5, x + 2.5, *sorted((face, face + n * 1.3)), FLOOR, zb + 1.2)   # 1.3 x 5 mm: sturdier
     # wedge: 0.9 mm lip at the bottom, sloping up 45 deg-ish to the arm at the top
-    y0, y1 = sorted((face - n * 0.9, face + n * 0.05))
+    y0, y1 = sorted((face - n * 0.7, face + n * 0.05))
     ya, yb = sorted((face, face + n * 0.05))
-    lip = Manifold.hull(F.box(x - 2.0, x + 2.0, y0, y1, zb, zb + 0.05) + F.box(x - 2.0, x + 2.0, ya, yb, zb + 1.15, zb + 1.2))
+    lip = Manifold.hull(F.box(x - 2.5, x + 2.5, y0, y1, zb, zb + 0.05) + F.box(x - 2.5, x + 2.5, ya, yb, zb + 1.15, zb + 1.2))
     m = arm + lip
-    for dx in (-3.4, 3.4):                            # ledges under the board edge, free of the arm
+    for dx in (-3.9, 3.9):                            # ledges under the board edge, free of the arm
         m = m + F.box(x + dx - 0.9, x + dx + 0.9, *sorted((y - n * 1.0, y + n * 0.6)), FLOOR, PCB_Z)
     return m
 
@@ -655,9 +655,11 @@ def make_base():
     wy = ly + LENS["dy"] / 2                                          # between the optical centre and the lens middle
     base = base - F.box(lx - LENS["win"][0] / 2, lx + LENS["win"][0] / 2, wy - LENS["win"][1] / 2,
                         wy + LENS["win"][1] / 2, -1, FLOOR + 0.01)
-    # on/off switch: its slide pokes through the floor
+    # on/off switch: a raised collar brings the floor slot up to 0.2 mm under the slider
     kx, ky = P(K1[0], K1[1])
-    base = base - F.box(kx - K1[3] / 2 - 0.6, kx + K1[3] / 2 + 0.6, ky - K1[2] / 2 - 0.6, ky + K1[2] / 2 + 0.6, -1, 3)
+    sx, sy = K1[3] / 2 + 0.6, K1[2] / 2 + 0.6
+    base = base + F.box(kx - sx - 1.2, kx + sx + 1.2, ky - sy - 1.2, ky + sy + 1.2, FLOOR, PCB_Z - PCB_UNDER - 0.2)
+    base = base - F.box(kx - sx, kx + sx, ky - sy, ky + sy, -1, 20)
     # recesses for the original's PTFE feet (or stick-on ones): 10 mm, 0.4 deep
     for fx, fy in FEET:
         base = base - Manifold.cylinder(0.41, 5.2, quality=48).translate([fx, fy, -0.01])
